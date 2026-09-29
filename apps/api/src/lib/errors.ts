@@ -5,23 +5,27 @@ export interface AppErrorOptions {
   cause?: unknown;
   /** Send `message` and `details` to the client. Defaults to true for 4xx, false for 5xx. */
   expose?: boolean;
+  /** Response headers to send with the error, e.g. `Retry-After`. */
+  headers?: Readonly<Record<string, string>>;
 }
 
 /** An error with a stable code and HTTP status; rendered by middleware/error-handler.ts. */
 export class AppError extends Error {
   readonly details: unknown;
   readonly expose: boolean;
+  readonly headers: Readonly<Record<string, string>>;
 
   constructor(
     readonly code: ErrorCode,
     readonly status: number,
     message: string,
-    { details, cause, expose = status < 500 }: AppErrorOptions = {},
+    { details, cause, expose = status < 500, headers = {} }: AppErrorOptions = {},
   ) {
     super(message, { cause });
     this.name = new.target.name;
     this.details = details;
     this.expose = expose;
+    this.headers = headers;
   }
 }
 

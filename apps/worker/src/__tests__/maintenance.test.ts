@@ -138,6 +138,40 @@ describe('maintenance processor', () => {
     ]);
   });
 
+  it('purge-verification-tokens removes tokens used or expired > N days ago, keeps the rest', async () => {
+    const processor = createMaintenanceProcessor(redis);
+    const { user } = await createOwner(prisma);
+    const daysAgo = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    const inHours = (hours: number) => new Date(Date.now() + hours * 60 * 60 * 1000);
+    const token = (tokenHash: string, expiresAt: Date, usedAt: Date | null = null) => ({
+      userId: user.id,
+      purpose: 'EMAIL_VERIFY' as const,
+      tokenHash,
+      expiresAt,
+      usedAt,
+    });
+    await prisma.verificationToken.createMany({
+      data: [
+        token('live', inHours(12)),
+        token('expired-recently', daysAgo(2)),
+        token('expired-long-ago', daysAgo(10)),
+        token('used-recently', inHours(12), daysAgo(2)),
+        token('used-long-ago', daysAgo(9), daysAgo(10)),
+      ],
+    });
+    const job = { name: 'purge-verification-tokens', data: { olderThanDays: 7 } } as Job;
+
+    const result = await processor(job, { prisma, logger: silentLogger });
+
+    expect(result).toEqual({ purgedCount: 2 });
+    const remaining = await prisma.verificationToken.findMany({ select: { tokenHash: true } });
+    expect(remaining.map((row) => row.tokenHash).sort()).toEqual([
+      'expired-recently',
+      'live',
+      'used-recently',
+    ]);
+  });
+
   it('handles unknown maintenance job names gracefully', async () => {
     const processor = createMaintenanceProcessor(redis);
     const mockJob = { name: 'unrecognized-job', data: {} } as Job;

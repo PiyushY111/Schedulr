@@ -1,7 +1,7 @@
 import type { Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
 
-import { createQueue, createRedisConnection, QUEUE_NAMES } from '@scheduler/jobs';
+import { createQueue, createRedisConnection, QUEUE_NAMES, QueueName } from '@scheduler/jobs';
 import type { ApiEnv } from '@scheduler/shared/env';
 
 import { createDatabase } from './lib/db';
@@ -15,6 +15,7 @@ export interface RuntimeDeps {
   prisma: Database;
   redis: Redis;
   queues: readonly Queue[];
+  emailQueue: Queue;
   /** Closed in this order during graceful shutdown. */
   closers: readonly Closer[];
 }
@@ -27,12 +28,15 @@ export function buildDeps(env: ApiEnv): RuntimeDeps {
     logger.warn({ err: error }, 'Redis connection error');
   });
   const queues = QUEUE_NAMES.map((name) => createQueue(name, redis));
+  const emailQueue = queues.find((queue) => queue.name === QueueName.EMAIL);
+  if (emailQueue === undefined) throw new Error('The email queue is missing from QUEUE_NAMES');
 
   return {
     logger,
     prisma,
     redis,
     queues,
+    emailQueue,
     closers: [
       { name: 'queues', close: () => Promise.all(queues.map((queue) => queue.close())) },
       { name: 'redis', close: () => redis.quit() },

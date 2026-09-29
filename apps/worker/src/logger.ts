@@ -5,12 +5,16 @@ import type { WorkerEnv } from '@scheduler/shared/env';
 
 export type { Logger };
 
-const REDACT_PATHS = [
+/** Auth email payloads carry live token links (`data.link`); they must never reach the logs. */
+export const REDACT_PATHS = [
   'req.headers.authorization',
   'req.headers.cookie',
   '*.password',
   '*.token',
   '*.secret',
+  'link',
+  '*.link',
+  '*.data.link',
 ];
 
 export function createLogger(env: Pick<WorkerEnv, 'LOG_LEVEL' | 'NODE_ENV'>): Logger {

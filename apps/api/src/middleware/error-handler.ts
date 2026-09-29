@@ -46,6 +46,7 @@ export function errorHandler(logger: Logger): ErrorRequestHandler {
       log.error({ err: error, requestId: req.requestId }, appError.message);
     else log.warn({ code: appError.code, requestId: req.requestId }, appError.message);
 
+    res.set(appError.headers);
     res.status(appError.status).json(
       apiFailure({
         code: appError.code,

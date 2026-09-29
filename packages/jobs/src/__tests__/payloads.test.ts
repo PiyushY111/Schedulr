@@ -24,6 +24,12 @@ describe('parseJobPayload', () => {
     expect(payload).toEqual({ olderThanDays: 30 });
   });
 
+  it('accepts a valid purge-verification-tokens payload', () => {
+    expect(
+      parseJobPayload(QueueName.MAINTENANCE, 'purge-verification-tokens', { olderThanDays: 7 }),
+    ).toEqual({ olderThanDays: 7 });
+  });
+
   it('accepts a valid purge-expired-sessions payload', () => {
     expect(
       parseJobPayload(QueueName.MAINTENANCE, 'purge-expired-sessions', { olderThanDays: 30 }),
@@ -38,6 +44,28 @@ describe('parseJobPayload', () => {
       );
     },
   );
+
+  describe('email/send-auth', () => {
+    const valid = {
+      kind: 'verify-email',
+      to: 'jane@example.com',
+      data: { name: 'Jane', link: 'http://localhost:5173/auth/verify?token=abc' },
+    };
+
+    it('accepts a valid payload', () => {
+      expect(parseJobPayload(QueueName.EMAIL, 'send-auth', valid)).toEqual(valid);
+    });
+
+    it.each([
+      ['an unknown kind', { ...valid, kind: 'welcome' }],
+      ['a bad address', { ...valid, to: 'nope' }],
+      ['a non-http link', { ...valid, data: { name: 'J', link: 'javascript:alert(1)' } }],
+      ['a missing name', { ...valid, data: {} }],
+      ['extra keys', { ...valid, extra: true }],
+    ])('rejects %s', (_label, data) => {
+      expect(() => parseJobPayload(QueueName.EMAIL, 'send-auth', data)).toThrow(JobPayloadError);
+    });
+  });
 
   it('accepts an empty heartbeat payload', () => {
     expect(parseJobPayload(QueueName.MAINTENANCE, 'heartbeat', {})).toEqual({});

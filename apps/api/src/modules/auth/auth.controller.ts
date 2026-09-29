@@ -1,0 +1,52 @@
+import type { RequestHandler } from 'express';
+
+import { apiSuccess } from '@scheduler/shared';
+import type { LoginInput, SignupInput } from '@scheduler/shared';
+
+import { clearSessionCookie } from '../../lib/cookies';
+import { UnauthorizedError } from '../../lib/errors';
+import type { Csrf } from '../../middleware/csrf';
+
+import { authRequestContext, respondSignedIn } from './auth-http';
+import type { AuthCookieEnv } from './auth-http';
+import { toMe } from './auth.mapper';
+import type { AuthService, SignedIn } from './auth.service';
+
+export interface AuthControllerDeps {
+  auth: AuthService;
+  csrf: Csrf;
+  env: AuthCookieEnv;
+}
+
+export function createAuthController({ auth, csrf, env }: AuthControllerDeps) {
+  const requestContext = (req: Parameters<RequestHandler>[0]) => authRequestContext(req, env);
+  const signIn = (res: Parameters<RequestHandler>[1], status: number, signedIn: SignedIn) => {
+    respondSignedIn(res, { env, csrf }, status, signedIn);
+  };
+
+  const setupStatus: RequestHandler = async (_req, res) => {
+    res.json(apiSuccess(await auth.setupStatus()));
+  };
+
+  const signup: RequestHandler = async (req, res) => {
+    signIn(res, 201, await auth.signup(req.valid.body as SignupInput, requestContext(req)));
+  };
+
+  const login: RequestHandler = async (req, res) => {
+    signIn(res, 200, await auth.login(req.valid.body as LoginInput, requestContext(req)));
+  };
+
+  const logout: RequestHandler = async (req, res) => {
+    await auth.logout(req.auth);
+    clearSessionCookie(res, env);
+    csrf.issueToken(res, undefined);
+    res.status(204).end();
+  };
+
+  const me: RequestHandler = async (req, res) => {
+    if (req.auth === undefined) throw new UnauthorizedError();
+    res.json(apiSuccess({ me: toMe(await auth.me(req.auth)) }));
+  };
+
+  return { setupStatus, signup, login, logout, me };
+}

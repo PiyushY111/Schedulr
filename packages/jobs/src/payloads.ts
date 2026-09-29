@@ -5,9 +5,35 @@ import type { QueueName } from './names';
 const MAX_DEAD_LETTER_AGE_DAYS = 365;
 const MAX_SESSION_RETENTION_DAYS = 365;
 
+/** Auth emails the worker can render (apps/worker/src/mail/auth-templates.ts). */
+export const AUTH_EMAIL_KINDS = [
+  'verify-email',
+  'reset-password',
+  'email-change',
+  'password-changed',
+  'email-changed-notice',
+] as const;
+
+export type AuthEmailKind = (typeof AUTH_EMAIL_KINDS)[number];
+
+const sendAuthEmailSchema = z.strictObject({
+  kind: z.enum(AUTH_EMAIL_KINDS),
+  to: z.email(),
+  data: z.strictObject({
+    name: z.string().min(1),
+    link: z.url({ protocol: /^https?$/ }).optional(),
+    newEmail: z.email().optional(),
+  }),
+});
+
+export type SendAuthEmailPayload = z.infer<typeof sendAuthEmailSchema>;
+
 /** Payload schema for every job, per queue. Queues without jobs yet stay empty until their phase. */
 export const jobPayloadSchemas = {
-  email: {},
+  email: {
+    /** Holds a live token link: enqueue with removeOnComplete (apps/api/src/lib/auth-mail.ts). */
+    'send-auth': sendAuthEmailSchema,
+  },
   reminders: {},
   'calendar-sync': {},
   'calendar-write': {},
@@ -15,6 +41,10 @@ export const jobPayloadSchemas = {
     heartbeat: z.strictObject({}),
     'purge-dead-letters': z.strictObject({
       olderThanDays: z.int().min(1).max(MAX_DEAD_LETTER_AGE_DAYS),
+    }),
+    /** Deletes verification tokens used or expired more than `olderThanDays` ago. */
+    'purge-verification-tokens': z.strictObject({
+      olderThanDays: z.int().min(1).max(MAX_SESSION_RETENTION_DAYS),
     }),
     /** Deletes sessions that expired or were revoked more than `olderThanDays` ago. */
     'purge-expired-sessions': z.strictObject({

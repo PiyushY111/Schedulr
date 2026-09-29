@@ -22,6 +22,7 @@
   },
   "dependencies": {
     "@scheduler/db": "workspace:*",
+    "@scheduler/email-engine": "workspace:*",
     "@scheduler/jobs": "workspace:*",
     "@scheduler/shared": "workspace:*",
     "bullmq": "6.3.9",

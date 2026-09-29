@@ -11,6 +11,16 @@ export interface DeadLetterJobInput {
   attemptsMade: number;
 }
 
+const REDACTED = '[redacted]';
+
+/** Strips token links (auth email payloads) so dead-letter rows never hold a usable token. */
+export function redactJobData(data: unknown): unknown {
+  if (typeof data !== 'object' || data === null || !('data' in data)) return data;
+  const inner = data.data;
+  if (typeof inner !== 'object' || inner === null || !('link' in inner)) return data;
+  return { ...data, data: { ...inner, link: REDACTED } };
+}
+
 export async function recordDeadLetter(
   prisma: PrismaClient,
   job: DeadLetterJobInput,
@@ -38,14 +48,14 @@ export async function recordDeadLetter(
         queue: job.queueName,
         jobId,
         name: job.name,
-        data: job.data ?? {},
+        data: redactJobData(job.data) ?? {},
         failedReason,
         stacktrace,
         attemptsMade: job.attemptsMade,
       },
       update: {
         name: job.name,
-        data: job.data ?? {},
+        data: redactJobData(job.data) ?? {},
         failedReason,
         stacktrace,
         attemptsMade: job.attemptsMade,

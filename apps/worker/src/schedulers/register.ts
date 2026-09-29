@@ -5,6 +5,7 @@ export const SCHEDULER_IDS = {
   HEARTBEAT: 'maintenance:heartbeat',
   PURGE_DEAD_LETTERS: 'maintenance:purge-dead-letters',
   PURGE_EXPIRED_SESSIONS: 'maintenance:purge-expired-sessions',
+  PURGE_VERIFICATION_TOKENS: 'maintenance:purge-verification-tokens',
 } as const;
 
 export async function registerSchedulers(maintenanceQueue: Queue, logger: Logger): Promise<void> {
@@ -35,6 +36,16 @@ export async function registerSchedulers(maintenanceQueue: Queue, logger: Logger
     {
       name: 'purge-expired-sessions',
       data: { olderThanDays: 30 },
+    },
+  );
+
+  // 4. Daily at 03:45 UTC: drop verification tokens used or expired more than 7 days ago
+  await maintenanceQueue.upsertJobScheduler(
+    SCHEDULER_IDS.PURGE_VERIFICATION_TOKENS,
+    { pattern: '45 3 * * *', tz: 'UTC' },
+    {
+      name: 'purge-verification-tokens',
+      data: { olderThanDays: 7 },
     },
   );
 

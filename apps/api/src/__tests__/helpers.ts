@@ -24,6 +24,8 @@ export function testEnv(overrides: Record<string, string> = {}): ApiEnv {
     API_PUBLIC_URL: 'http://localhost:3000',
     WEB_PUBLIC_URL: 'http://localhost:5173',
     CORS_ORIGINS: 'http://localhost:5173',
+    // Cheap hashing keeps the auth suites fast; parameters are covered in lib/__tests__/password.
+    ARGON2_MEMORY_KIB: '1024',
     ...overrides,
   });
 }
@@ -36,6 +38,8 @@ export function stubDeps(overrides: Partial<AppDeps> = {}): AppDeps {
     prisma: { $queryRaw: () => Promise.resolve([{ '?column?': 1 }]) } as unknown as PrismaClient,
     redis: { ping: () => Promise.resolve('PONG') } as unknown as Redis,
     queues: [] as Queue[],
+    // Enqueues go nowhere; tests that inspect jobs pass a real email queue.
+    emailQueue: { name: 'email', add: () => Promise.resolve(undefined) } as unknown as Queue,
     lifecycle: { isShuttingDown: () => false },
     ...overrides,
   };

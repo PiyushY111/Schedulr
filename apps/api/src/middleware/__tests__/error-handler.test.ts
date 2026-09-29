@@ -2,8 +2,10 @@ import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
+import { ErrorCode } from '@scheduler/shared';
+
 import { appThrowing } from '../../__tests__/helpers';
-import { ConflictError, NotFoundError, ServiceUnavailableError } from '../../lib/errors';
+import { AppError, ConflictError, NotFoundError, ServiceUnavailableError } from '../../lib/errors';
 
 describe('errorHandler', () => {
   it('renders an AppError as the failure envelope with the request id', async () => {
@@ -22,6 +24,19 @@ describe('errorHandler', () => {
         requestId: res.headers['x-request-id'],
       },
     });
+  });
+
+  it('sends the response headers an AppError carries (e.g. Retry-After)', async () => {
+    const app = appThrowing(() => {
+      throw new AppError(ErrorCode.ACCOUNT_LOCKED, 429, 'Locked', {
+        headers: { 'Retry-After': '120' },
+      });
+    });
+
+    const res = await request(app).get('/boom');
+
+    expect(res.status).toBe(429);
+    expect(res.headers['retry-after']).toBe('120');
   });
 
   it('includes details for client errors', async () => {

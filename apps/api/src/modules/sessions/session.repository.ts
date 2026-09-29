@@ -40,6 +40,9 @@ export interface SessionRepository {
   revoke(sessionId: string, at: Date): Promise<string[]>;
   revokeByTokenHash(tokenHash: string, at: Date): Promise<string[]>;
   revokeAllExcept(userId: string, keepSessionId: string, at: Date): Promise<string[]>;
+  revokeAll(userId: string, at: Date): Promise<string[]>;
+  /** Revokes `sessionId` only if it belongs to `userId`. */
+  revokeForUser(userId: string, sessionId: string, at: Date): Promise<string[]>;
   listActive(userId: string, window: LiveWindow): Promise<ActiveSession[]>;
 }
 
@@ -95,6 +98,8 @@ export function createSessionRepository(prisma: Database): SessionRepository {
     revokeByTokenHash: (tokenHash, at) => revokeWhere({ tokenHash }, at),
     revokeAllExcept: (userId, keepSessionId, at) =>
       revokeWhere({ userId, id: { not: keepSessionId } }, at),
+    revokeAll: (userId, at) => revokeWhere({ userId }, at),
+    revokeForUser: (userId, sessionId, at) => revokeWhere({ userId, id: sessionId }, at),
     listActive: (userId, window) =>
       prisma.session.findMany({
         where: { userId, ...liveWhere(window) },

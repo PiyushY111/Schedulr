@@ -22,6 +22,12 @@ import { apiRoutes } from './routes';
 
 const JSON_BODY_LIMIT = '100kb';
 
+/** Drops the query (string and parsed object) from request logs. */
+function withoutQueryString<T extends { url?: string; query?: unknown }>(req: T): T {
+  const { query: _query, ...rest } = req;
+  return { ...rest, ...(req.url === undefined ? {} : { url: req.url.split('?')[0] }) } as T;
+}
+
 export type { AppDeps } from './app-deps';
 
 /** Builds the Express app without listening, so tests can drive it with Supertest. */
@@ -31,7 +37,14 @@ export function createApp(deps: AppDeps): Express {
   app.set('trust proxy', deps.env.TRUST_PROXY);
 
   app.use(requestId());
-  app.use(pinoHttp({ logger: deps.logger, genReqId: (req) => (req as express.Request).requestId }));
+  app.use(
+    pinoHttp({
+      logger: deps.logger,
+      genReqId: (req) => (req as express.Request).requestId,
+      // Query strings can carry credentials (OAuth code/state); log paths only.
+      serializers: { req: withoutQueryString },
+    }),
+  );
   app.use(helmet());
   app.use(cors(deps.env.CORS_ORIGINS));
   app.use(express.json({ limit: JSON_BODY_LIMIT }));

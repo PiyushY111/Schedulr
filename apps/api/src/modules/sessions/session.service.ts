@@ -152,9 +152,28 @@ export function createSessionService({
       await dropFromCache(await repository.revoke(sessionId, now()));
     },
 
-    /** "Log out other devices" and password reset. */
-    async revokeAllExcept(userId: string, keepSessionId: string): Promise<void> {
-      await dropFromCache(await repository.revokeAllExcept(userId, keepSessionId, now()));
+    /** Drops cache entries for sessions already revoked in Postgres (e.g. inside a transaction). */
+    async forgetRevoked(tokenHashes: readonly string[]): Promise<void> {
+      await dropFromCache(tokenHashes);
+    },
+
+    /** Password reset: every device is signed out before the new session is issued. */
+    async revokeAllForUser(userId: string): Promise<void> {
+      await dropFromCache(await repository.revokeAll(userId, now()));
+    },
+
+    /** "Log out other devices". Returns how many sessions were revoked. */
+    async revokeAllExcept(userId: string, keepSessionId: string): Promise<number> {
+      const revoked = await repository.revokeAllExcept(userId, keepSessionId, now());
+      await dropFromCache(revoked);
+      return revoked.length;
+    },
+
+    /** False when the session is unknown, already revoked, or not the user's. */
+    async revokeOwned(userId: string, sessionId: string): Promise<boolean> {
+      const revoked = await repository.revokeForUser(userId, sessionId, now());
+      await dropFromCache(revoked);
+      return revoked.length > 0;
     },
 
     /**

@@ -5,6 +5,8 @@ import { RateLimiterMemory, RateLimiterRedis, RateLimiterRes } from 'rate-limite
 import { RateLimitError } from '../lib/errors';
 import { hashToken } from '../lib/tokens';
 
+export type { RateLimiterRedis };
+
 export interface RateLimitRule {
   keyPrefix: string;
   points: number;
@@ -32,6 +34,10 @@ export const RATE_LIMITS = {
   verifyResendUser: { keyPrefix: 'verify-resend:user', points: 3, durationSec: HOUR },
   usernameCheckIp: { keyPrefix: 'username-check:ip', points: 60, durationSec: MINUTE },
   avatarUser: { keyPrefix: 'avatar:user', points: 10, durationSec: HOUR },
+  /** Google sign-in starts: each one stores a 10-minute state in Redis. */
+  googleStartIp: { keyPrefix: 'google-start:ip', points: 20, durationSec: 15 * MINUTE },
+  /** Emailed-token submissions (verify / reset): cheap to send, a reset costs an argon2 hash. */
+  tokenIp: { keyPrefix: 'token:ip', points: 10, durationSec: 15 * MINUTE },
 } as const satisfies Record<string, RateLimitRule>;
 
 const REDIS_KEY_PREFIX = 'rl';

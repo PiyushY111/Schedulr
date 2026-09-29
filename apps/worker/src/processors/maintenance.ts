@@ -51,6 +51,21 @@ export function createMaintenanceProcessor(redis: Redis): JobProcessor {
       return { purgedCount: result.count };
     }
 
+    if (job.name === 'purge-verification-tokens') {
+      const { olderThanDays } = job.data as { olderThanDays: number };
+      const cutoff = new Date(Date.now() - olderThanDays * DAY_MS);
+
+      const result = await context.prisma.verificationToken.deleteMany({
+        where: { OR: [{ usedAt: { lt: cutoff } }, { expiresAt: { lt: cutoff } }] },
+      });
+
+      context.logger.info(
+        { purgedCount: result.count, cutoff: cutoff.toISOString(), olderThanDays },
+        'Purged used and expired verification tokens',
+      );
+      return { purgedCount: result.count };
+    }
+
     context.logger.warn({ jobName: job.name }, 'Unknown maintenance job name received');
     return { status: 'unknown_job' };
   };

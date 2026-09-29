@@ -5,12 +5,14 @@ import type { ApiEnv } from '@scheduler/shared/env';
 
 export type { Logger };
 
-const REDACT_PATHS = [
+export const REDACT_PATHS = [
   'req.headers.authorization',
   'req.headers.cookie',
   'req.headers["x-csrf-token"]',
   'res.headers["set-cookie"]',
   'res.headers["x-csrf-token"]',
+  // Redirects to Google carry state / nonce / PKCE challenge.
+  'res.headers.location',
   '*.password',
   '*.token',
 ];

@@ -1,0 +1,42 @@
+import type { RequestHandler } from 'express';
+
+import { apiSuccess } from '@scheduler/shared';
+import type { ResetPasswordInput } from '@scheduler/shared';
+
+import type { BackgroundTasks } from '../../lib/background';
+import type { Csrf } from '../../middleware/csrf';
+
+import { authRequestContext, respondSignedIn } from './auth-http';
+import type { AuthCookieEnv } from './auth-http';
+import type { PasswordResetService } from './password-reset.service';
+
+export interface PasswordResetControllerDeps {
+  service: PasswordResetService;
+  background: BackgroundTasks;
+  csrf: Csrf;
+  env: AuthCookieEnv;
+}
+
+export function createPasswordResetController({
+  service,
+  background,
+  csrf,
+  env,
+}: PasswordResetControllerDeps) {
+  /** Always 202, same body, before any lookup: no account enumeration by content or timing. */
+  const forgot: RequestHandler = (req, res) => {
+    const { email } = req.valid.body as { email: string };
+    background.run('password-reset-request', () => service.requestReset(email));
+    res.status(202).json(apiSuccess({ accepted: true }));
+  };
+
+  const reset: RequestHandler = async (req, res) => {
+    const signedIn = await service.reset(
+      req.valid.body as ResetPasswordInput,
+      authRequestContext(req, env),
+    );
+    respondSignedIn(res, { env, csrf }, 200, signedIn);
+  };
+
+  return { forgot, reset };
+}

@@ -12,11 +12,12 @@ import type { WorkerEnv } from '@scheduler/shared/env';
 
 import { createDatabase, type Database } from './lib/db';
 import { createLogger, type Logger } from './logger';
+import { createMailer } from './mail/mailer';
 import {
   calendarSyncProcessor,
   calendarWriteProcessor,
   createMaintenanceProcessor,
-  emailProcessor,
+  createEmailProcessor,
   remindersProcessor,
 } from './processors';
 import { registerSchedulers } from './schedulers/register';
@@ -58,7 +59,7 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
   }
 
   const processorMap: Record<QueueName, JobProcessor> = {
-    [QueueName.EMAIL]: emailProcessor,
+    [QueueName.EMAIL]: createEmailProcessor(createMailer(env)),
     [QueueName.REMINDERS]: remindersProcessor,
     [QueueName.CALENDAR_SYNC]: calendarSyncProcessor,
     [QueueName.CALENDAR_WRITE]: calendarWriteProcessor,

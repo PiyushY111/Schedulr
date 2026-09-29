@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./global-setup": "./src/global-setup.ts"
+    "./global-setup": "./src/global-setup.ts",
+    "./oidc": "./src/fake-oidc.ts"
   },
   "scripts": {
     "lint": "eslint .",
@@ -24,6 +25,7 @@
     "@testcontainers/redis": "12.2.0",
     "argon2": "0.45.1",
     "ioredis": "6.0.0",
+    "jose": "6.2.12",
     "testcontainers": "12.2.0"
   }
 }

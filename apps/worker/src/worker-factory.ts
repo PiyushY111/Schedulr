@@ -11,7 +11,7 @@ import {
   type QueueName,
 } from '@scheduler/jobs';
 
-import { recordDeadLetter } from './dead-letter';
+import { recordDeadLetter, redactJobData } from './dead-letter';
 import type { Database } from './lib/db';
 
 export interface WorkerContext {
@@ -27,6 +27,20 @@ export interface WorkerDeps {
   prisma: Database;
   concurrency?: number;
   skipPayloadValidation?: boolean;
+}
+
+/**
+ * A failed job stays in Redis (and Bull Board) for a while; strip any token link from it so the
+ * raw token cannot be read there. Best effort: the job may already have been removed.
+ */
+async function scrubFailedJob(job: Job, logger: Logger): Promise<void> {
+  const redacted = redactJobData(job.data);
+  if (redacted === job.data) return;
+  try {
+    await job.updateData(redacted);
+  } catch (error) {
+    logger.warn({ err: error }, 'Could not scrub the failed job payload');
+  }
 }
 
 export function createWorker(queueName: string, processor: JobProcessor, deps: WorkerDeps): Worker {
@@ -77,6 +91,7 @@ export function createWorker(queueName: string, processor: JobProcessor, deps: W
 
       if (isUnrecoverable || isExhausted) {
         await recordDeadLetter(deps.prisma, job, err, jobLogger);
+        await scrubFailedJob(job, jobLogger);
       } else {
         jobLogger.warn(
           {

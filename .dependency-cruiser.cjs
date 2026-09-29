@@ -37,6 +37,14 @@ module.exports = {
       },
     },
     {
+      name: 'api-no-mail-adapters',
+      comment:
+        'apps/api queues email; only the worker sends it. The API may use the MailerPort types, never an adapter.',
+      severity: 'error',
+      from: { path: '^apps/api/' },
+      to: { path: '^packages/email-engine/src/adapters/' },
+    },
+    {
       name: 'only-repositories-use-db',
       comment: 'Repositories are the only Prisma callers.',
       severity: 'error',
