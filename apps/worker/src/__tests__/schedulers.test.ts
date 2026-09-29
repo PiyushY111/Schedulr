@@ -36,9 +36,15 @@ describe('registerSchedulers', () => {
 
     const schedulers = await queue.getJobSchedulers();
 
-    expect(schedulers).toHaveLength(2);
+    expect(schedulers).toHaveLength(3);
     const keys = schedulers.map((s) => s.key).sort();
-    expect(keys).toEqual([SCHEDULER_IDS.HEARTBEAT, SCHEDULER_IDS.PURGE_DEAD_LETTERS].sort());
+    expect(keys).toEqual(
+      [
+        SCHEDULER_IDS.HEARTBEAT,
+        SCHEDULER_IDS.PURGE_DEAD_LETTERS,
+        SCHEDULER_IDS.PURGE_EXPIRED_SESSIONS,
+      ].sort(),
+    );
 
     const heartbeatScheduler = schedulers.find((s) => s.key === SCHEDULER_IDS.HEARTBEAT);
     expect(Number(heartbeatScheduler?.every)).toBe(5 * 60 * 1000);
@@ -48,5 +54,10 @@ describe('registerSchedulers', () => {
     expect(purgeScheduler?.pattern).toBe('0 3 * * *');
     expect(purgeScheduler?.tz).toBe('UTC');
     expect(purgeScheduler?.name).toBe('purge-dead-letters');
+
+    const sessions = schedulers.find((s) => s.key === SCHEDULER_IDS.PURGE_EXPIRED_SESSIONS);
+    expect(sessions?.pattern).toBe('30 3 * * *');
+    expect(sessions?.tz).toBe('UTC');
+    expect(sessions?.name).toBe('purge-expired-sessions');
   });
 });

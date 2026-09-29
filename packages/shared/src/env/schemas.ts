@@ -2,18 +2,32 @@ import { z } from 'zod';
 
 import {
   booleanString,
+  cookieName,
   csvUrls,
   httpUrl,
   isHttps,
   logLevel,
+  mailbox,
+  mailboxDomain,
   nodeEnv,
+  optional,
   port,
+  positiveInt,
   postgresUrl,
   redisUrl,
 } from './parsers';
 
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 10_000;
 const DEFAULT_WORKER_CONCURRENCY = 5;
+const MIN_CSRF_SECRET_LENGTH = 32;
+/** OWASP Password Storage Cheat Sheet: argon2id m=19 MiB, t=2, p=1. */
+const OWASP_ARGON2_MEMORY_KIB = 19_456;
+const MIN_ARGON2_MEMORY_KIB = 1_024;
+const MAX_ARGON2_MEMORY_KIB = 1_048_576;
+const HOST_COOKIE_PREFIX = '__Host-';
+/** Dev: the Vite proxy is the one hop in front of the API. */
+const DEFAULT_TRUST_PROXY_HOPS = 1;
+const MAX_TRUST_PROXY_HOPS = 10;
 
 const shutdownTimeoutMs = z.coerce
   .number()
@@ -29,15 +43,122 @@ export const baseEnvSchema = z.object({
   REDIS_URL: redisUrl,
 });
 
-export const apiEnvSchema = baseEnvSchema
-  .extend({
-    API_PORT: port.default(3100),
-    API_PUBLIC_URL: httpUrl,
-    WEB_PUBLIC_URL: httpUrl,
-    CORS_ORIGINS: csvUrls,
-    BULL_BOARD_ENABLED: booleanString.default(false),
-    SHUTDOWN_TIMEOUT_MS: shutdownTimeoutMs,
-  })
+const CLOUDINARY_CREDENTIALS = [
+  'CLOUDINARY_CLOUD_NAME',
+  'CLOUDINARY_API_KEY',
+  'CLOUDINARY_API_SECRET',
+] as const;
+
+const apiEnvObject = baseEnvSchema.extend({
+  API_PORT: port.default(3100),
+  API_PUBLIC_URL: httpUrl,
+  WEB_PUBLIC_URL: httpUrl,
+  CORS_ORIGINS: csvUrls,
+  BULL_BOARD_ENABLED: booleanString.default(false),
+  SHUTDOWN_TIMEOUT_MS: shutdownTimeoutMs,
+  /** Reverse-proxy hops in front of the API (Express `trust proxy`); decides the client IP. */
+  TRUST_PROXY: optional(z.coerce.number().int().min(0).max(MAX_TRUST_PROXY_HOPS)),
+
+  // Sessions and CSRF
+  SESSION_COOKIE_NAME: cookieName.default('sid'),
+  SESSION_IDLE_DAYS: positiveInt.max(365).default(14),
+  SESSION_ABSOLUTE_DAYS: positiveInt.max(365).default(30),
+  CSRF_SECRET: optional(z.string().min(MIN_CSRF_SECRET_LENGTH)),
+  ARGON2_MEMORY_KIB: z.coerce
+    .number()
+    .int()
+    .min(MIN_ARGON2_MEMORY_KIB)
+    .max(MAX_ARGON2_MEMORY_KIB)
+    .default(OWASP_ARGON2_MEMORY_KIB),
+
+  // Google sign-in: disabled unless both credentials are set
+  GOOGLE_CLIENT_ID: optional(z.string()),
+  GOOGLE_CLIENT_SECRET: optional(z.string()),
+  GOOGLE_REDIRECT_URI: optional(httpUrl),
+
+  // Avatars (Cloudinary): credentials all or none; FakeMedia outside production when absent
+  CLOUDINARY_CLOUD_NAME: optional(z.string()),
+  CLOUDINARY_API_KEY: optional(z.string()),
+  CLOUDINARY_API_SECRET: optional(z.string()),
+  CLOUDINARY_AVATAR_FOLDER: z.string().min(1).default('scheduler/avatars'),
+});
+
+type ApiEnvShape = z.infer<typeof apiEnvObject>;
+
+function refineSessions(env: ApiEnvShape, ctx: z.RefinementCtx): void {
+  if (env.SESSION_ABSOLUTE_DAYS < env.SESSION_IDLE_DAYS) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['SESSION_ABSOLUTE_DAYS'],
+      message: 'Must be greater than or equal to SESSION_IDLE_DAYS',
+    });
+  }
+}
+
+function refineGoogle(env: ApiEnvShape, ctx: z.RefinementCtx): void {
+  const hasId = env.GOOGLE_CLIENT_ID !== undefined;
+  const hasSecret = env.GOOGLE_CLIENT_SECRET !== undefined;
+  if (hasId !== hasSecret) {
+    ctx.addIssue({
+      code: 'custom',
+      path: [hasId ? 'GOOGLE_CLIENT_SECRET' : 'GOOGLE_CLIENT_ID'],
+      message: 'Set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or neither',
+    });
+  }
+  if (hasId && hasSecret && env.GOOGLE_REDIRECT_URI === undefined) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['GOOGLE_REDIRECT_URI'],
+      message: 'Required when Google sign-in is enabled',
+    });
+  }
+}
+
+function refineCloudinary(env: ApiEnvShape, ctx: z.RefinementCtx): void {
+  const missing = CLOUDINARY_CREDENTIALS.filter((key) => env[key] === undefined);
+  const partial = missing.length > 0 && missing.length < CLOUDINARY_CREDENTIALS.length;
+  if (!partial && !(missing.length > 0 && env.NODE_ENV === 'production')) return;
+
+  const message = partial ? 'Set every Cloudinary credential, or none' : 'Required in production';
+  for (const key of missing) ctx.addIssue({ code: 'custom', path: [key], message });
+}
+
+function refineApiProduction(env: ApiEnvShape, ctx: z.RefinementCtx): void {
+  if (env.NODE_ENV !== 'production') return;
+
+  if (!env.SESSION_COOKIE_NAME.startsWith(HOST_COOKIE_PREFIX)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['SESSION_COOKIE_NAME'],
+      message: `Must start with ${HOST_COOKIE_PREFIX} in production`,
+    });
+  }
+  for (const key of ['CSRF_SECRET', 'TRUST_PROXY'] as const) {
+    if (env[key] === undefined) {
+      ctx.addIssue({ code: 'custom', path: [key], message: 'Required in production' });
+    }
+  }
+  if (env.ARGON2_MEMORY_KIB < OWASP_ARGON2_MEMORY_KIB) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['ARGON2_MEMORY_KIB'],
+      message: `Must be at least ${String(OWASP_ARGON2_MEMORY_KIB)} in production`,
+    });
+  }
+  if (env.GOOGLE_REDIRECT_URI !== undefined && !isHttps(env.GOOGLE_REDIRECT_URI)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['GOOGLE_REDIRECT_URI'],
+      message: 'Must use https in production',
+    });
+  }
+}
+
+export const apiEnvSchema = apiEnvObject
+  .superRefine(refineSessions)
+  .superRefine(refineGoogle)
+  .superRefine(refineCloudinary)
+  .superRefine(refineApiProduction)
   .superRefine((env, ctx) => {
     if (env.NODE_ENV !== 'production') return;
 
@@ -53,20 +174,33 @@ export const apiEnvSchema = baseEnvSchema
         message: 'Every origin must use https in production',
       });
     }
-    // Phase 2 lifts this once Bull Board sits behind the owner session.
-    if (env.BULL_BOARD_ENABLED) {
+  })
+  // A wrong hop count lets clients spoof their IP (too high) or share one bucket (too low),
+  // so production must state it; development defaults to the Vite proxy.
+  .transform((env) => ({ ...env, TRUST_PROXY: env.TRUST_PROXY ?? DEFAULT_TRUST_PROXY_HOPS }));
+
+const DEV_MAIL_FROM = 'Scheduler <no-reply@localhost>';
+const isLocalDomain = (domain: string) => domain === 'localhost' || domain.endsWith('.localhost');
+
+export const workerEnvSchema = baseEnvSchema
+  .extend({
+    WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(100).default(DEFAULT_WORKER_CONCURRENCY),
+    SHUTDOWN_TIMEOUT_MS: shutdownTimeoutMs,
+
+    // Mail: dev relays through Mailpit (infra/compose/docker-compose.dev.yml)
+    MAIL_FROM: mailbox.default(DEV_MAIL_FROM),
+    SMTP_HOST: z.string().min(1).default('localhost'),
+    SMTP_PORT: port.default(1025),
+  })
+  .superRefine((env, ctx) => {
+    if (env.NODE_ENV === 'production' && isLocalDomain(mailboxDomain(env.MAIL_FROM))) {
       ctx.addIssue({
         code: 'custom',
-        path: ['BULL_BOARD_ENABLED'],
-        message: 'Must be false in production',
+        path: ['MAIL_FROM'],
+        message: 'Must use a real sender domain in production',
       });
     }
   });
-
-export const workerEnvSchema = baseEnvSchema.extend({
-  WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(100).default(DEFAULT_WORKER_CONCURRENCY),
-  SHUTDOWN_TIMEOUT_MS: shutdownTimeoutMs,
-});
 
 export type BaseEnv = z.infer<typeof baseEnvSchema>;
 export type ApiEnv = z.infer<typeof apiEnvSchema>;

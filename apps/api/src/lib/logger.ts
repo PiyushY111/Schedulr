@@ -8,7 +8,9 @@ export type { Logger };
 const REDACT_PATHS = [
   'req.headers.authorization',
   'req.headers.cookie',
+  'req.headers["x-csrf-token"]',
   'res.headers["set-cookie"]',
+  'res.headers["x-csrf-token"]',
   '*.password',
   '*.token',
 ];

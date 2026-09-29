@@ -1,14 +1,20 @@
+import cookieParser from 'cookie-parser';
 import express from 'express';
 import type { Express } from 'express';
 import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
 
 import type { AppDeps } from './app-deps';
+import { buildServices } from './app-services';
 import { BULL_BOARD_PATH, bullBoardRouter } from './lib/bull-board';
 import { cors } from './middleware/cors';
 import { errorHandler } from './middleware/error-handler';
 import { notFound } from './middleware/not-found';
 import { requestId } from './middleware/request-id';
+import { requireAuth } from './middleware/require-auth';
+import { requireOwner } from './middleware/require-owner';
+import { requireSameOrigin } from './middleware/same-origin';
+import { sessionMiddleware } from './middleware/session';
 import { createHealthRepository } from './modules/health/repository';
 import { healthRoutes } from './modules/health/routes';
 import { createHealthService } from './modules/health/service';
@@ -22,22 +28,40 @@ export type { AppDeps } from './app-deps';
 export function createApp(deps: AppDeps): Express {
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', 1);
+  app.set('trust proxy', deps.env.TRUST_PROXY);
 
   app.use(requestId());
   app.use(pinoHttp({ logger: deps.logger, genReqId: (req) => (req as express.Request).requestId }));
   app.use(helmet());
   app.use(cors(deps.env.CORS_ORIGINS));
   app.use(express.json({ limit: JSON_BODY_LIMIT }));
+  app.use(cookieParser());
 
   const health = createHealthService({
     repository: createHealthRepository(deps.prisma),
     redis: deps.redis,
     lifecycle: deps.lifecycle,
   });
+  // Probes stay dependency-light: registered before the session lookup.
   app.use(healthRoutes(health));
-  app.use('/api/v1', apiRoutes(deps));
-  if (deps.env.BULL_BOARD_ENABLED) app.use(BULL_BOARD_PATH, bullBoardRouter(deps.queues));
+
+  const services = buildServices(deps);
+  app.use(sessionMiddleware(services.sessions, deps.env));
+  app.use('/api/v1', apiRoutes(deps, services));
+  // Bull Board's own UI cannot send X-CSRF-Token, so its unsafe requests get an Origin check.
+  if (deps.env.BULL_BOARD_ENABLED) {
+    app.use(
+      BULL_BOARD_PATH,
+      requireAuth,
+      requireOwner,
+      requireSameOrigin([
+        deps.env.API_PUBLIC_URL,
+        deps.env.WEB_PUBLIC_URL,
+        ...deps.env.CORS_ORIGINS,
+      ]),
+      bullBoardRouter(deps.queues),
+    );
+  }
 
   app.use(notFound);
   app.use(errorHandler(deps.logger));

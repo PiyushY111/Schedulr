@@ -5,6 +5,7 @@ import type { JobProcessor, WorkerContext } from '../worker-factory';
 
 export const HEARTBEAT_KEY = 'worker:heartbeat';
 export const HEARTBEAT_TTL_SECONDS = 600; // 10 minutes
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export function createMaintenanceProcessor(redis: Redis): JobProcessor {
   return async (job: Job, context: WorkerContext) => {
@@ -31,6 +32,21 @@ export function createMaintenanceProcessor(redis: Redis): JobProcessor {
       context.logger.info(
         { purgedCount: result.count, cutoff: cutoff.toISOString(), olderThanDays: days },
         'Purged expired dead-letter jobs',
+      );
+      return { purgedCount: result.count };
+    }
+
+    if (job.name === 'purge-expired-sessions') {
+      const { olderThanDays } = job.data as { olderThanDays: number };
+      const cutoff = new Date(Date.now() - olderThanDays * DAY_MS);
+
+      const result = await context.prisma.session.deleteMany({
+        where: { OR: [{ expiresAt: { lt: cutoff } }, { revokedAt: { lt: cutoff } }] },
+      });
+
+      context.logger.info(
+        { purgedCount: result.count, cutoff: cutoff.toISOString(), olderThanDays },
+        'Purged expired and revoked sessions',
       );
       return { purgedCount: result.count };
     }

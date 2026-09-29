@@ -1,3 +1,5 @@
+import type { AuthContext } from '../modules/sessions/auth-context';
+
 declare global {
   namespace Express {
     interface Request {
@@ -5,6 +7,8 @@ declare global {
       requestId: string;
       /** Parsed input from `validate()`; each part is set only when a schema was given. */
       valid: { body?: unknown; query?: unknown; params?: unknown };
+      /** Set by middleware/session.ts for a valid session; undefined for anonymous requests. */
+      auth?: AuthContext;
     }
   }
 }

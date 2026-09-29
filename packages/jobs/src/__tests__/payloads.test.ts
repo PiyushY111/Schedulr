@@ -24,6 +24,21 @@ describe('parseJobPayload', () => {
     expect(payload).toEqual({ olderThanDays: 30 });
   });
 
+  it('accepts a valid purge-expired-sessions payload', () => {
+    expect(
+      parseJobPayload(QueueName.MAINTENANCE, 'purge-expired-sessions', { olderThanDays: 30 }),
+    ).toEqual({ olderThanDays: 30 });
+  });
+
+  it.each([{}, { olderThanDays: 0 }, { olderThanDays: 366 }])(
+    'rejects purge-expired-sessions payload %j',
+    (data) => {
+      expect(() => parseJobPayload(QueueName.MAINTENANCE, 'purge-expired-sessions', data)).toThrow(
+        JobPayloadError,
+      );
+    },
+  );
+
   it('accepts an empty heartbeat payload', () => {
     expect(parseJobPayload(QueueName.MAINTENANCE, 'heartbeat', {})).toEqual({});
   });

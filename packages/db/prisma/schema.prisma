@@ -26,3 +26,104 @@ model DeadLetterJob {
   @@index([failedAt])
   @@map("dead_letter_jobs")
 }
+
+// --- Phase 2: owner account ---------------------------------------------------------------
+// Raw SQL in migration *_single_owner_index (not expressible in Prisma): at most one OWNER row,
+// username format check, bio length check.
+
+enum UserRole {
+  OWNER // CO_HOST added in Phase 13
+
+  @@map("user_role")
+}
+
+enum TimeFormat {
+  H12
+  H24
+
+  @@map("time_format")
+}
+
+enum WeekStart {
+  MONDAY
+  SUNDAY
+
+  @@map("week_start")
+}
+
+enum TokenPurpose {
+  EMAIL_VERIFY
+  PASSWORD_RESET
+  EMAIL_CHANGE
+
+  @@map("token_purpose")
+}
+
+/// The owner account (single row until Phase 13 adds co-hosts).
+model User {
+  id                String     @id @default(uuid()) @db.Uuid
+  email             String     @unique @db.Citext
+  emailVerifiedAt   DateTime?  @map("email_verified_at") @db.Timestamptz(3)
+  /// Null for Google-only accounts.
+  passwordHash      String?    @map("password_hash")
+  passwordChangedAt DateTime?  @map("password_changed_at") @db.Timestamptz(3)
+  googleSub         String?    @unique @map("google_sub")
+  username          String     @unique @db.Citext
+  name              String     @db.VarChar(80)
+  bio               String?    @db.VarChar(500)
+  /// Cloudinary public_id; the avatar URL is derived in the mapper, never stored.
+  avatarPublicId    String?    @map("avatar_public_id")
+  /// Cloudinary version, busts CDN caches.
+  avatarVersion     Int?       @map("avatar_version")
+  /// IANA zone (ADR 0002).
+  timeZone          String     @default("UTC") @map("time_zone")
+  locale            String     @default("en")
+  weekStart         WeekStart  @default(MONDAY) @map("week_start")
+  timeFormat        TimeFormat @default(H24) @map("time_format")
+  role              UserRole   @default(OWNER)
+  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  sessions           Session[]
+  verificationTokens VerificationToken[]
+
+  @@map("users")
+}
+
+model Session {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  /// sha256(cookie value), hex. The raw cookie value is never stored.
+  tokenHash  String    @unique @map("token_hash")
+  userAgent  String?   @map("user_agent") @db.VarChar(512)
+  /// /24 (IPv4) or /48 (IPv6) — full IPs are never stored.
+  ipPrefix   String?   @map("ip_prefix")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastSeenAt DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  /// Absolute expiry; idle expiry is computed from lastSeenAt.
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@map("sessions")
+}
+
+model VerificationToken {
+  id        String       @id @default(uuid()) @db.Uuid
+  userId    String       @map("user_id") @db.Uuid
+  purpose   TokenPurpose
+  /// sha256(token), hex.
+  tokenHash String       @unique @map("token_hash")
+  /// EMAIL_CHANGE only.
+  newEmail  String?      @map("new_email") @db.Citext
+  expiresAt DateTime     @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime?    @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose])
+  @@map("verification_tokens")
+}

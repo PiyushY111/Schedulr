@@ -19,6 +19,12 @@ const productionSource = {
   API_PUBLIC_URL: 'https://api.example.com',
   WEB_PUBLIC_URL: 'https://app.example.com',
   CORS_ORIGINS: 'https://app.example.com',
+  SESSION_COOKIE_NAME: '__Host-sid',
+  CSRF_SECRET: 'x'.repeat(32),
+  TRUST_PROXY: '1',
+  CLOUDINARY_CLOUD_NAME: 'demo',
+  CLOUDINARY_API_KEY: '123456789012345',
+  CLOUDINARY_API_SECRET: 'cloudinary-secret',
 };
 
 function captureError(fn: () => unknown): EnvValidationError {
@@ -161,12 +167,10 @@ describe('loadEnv', () => {
     ]);
   });
 
-  it('rejects Bull Board in production', () => {
-    const error = captureError(() =>
-      loadEnv(apiEnvSchema, { ...productionSource, BULL_BOARD_ENABLED: 'true' }),
-    );
+  it('allows Bull Board in production (it sits behind the owner session)', () => {
+    const env = loadEnv(apiEnvSchema, { ...productionSource, BULL_BOARD_ENABLED: 'true' });
 
-    expect(error.issues.map((issue) => issue.key)).toEqual(['BULL_BOARD_ENABLED']);
+    expect(env.BULL_BOARD_ENABLED).toBe(true);
   });
 
   it('rejects an unknown NODE_ENV', () => {

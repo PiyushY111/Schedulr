@@ -3,7 +3,7 @@ import type { Redis } from 'ioredis';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type { PrismaClient } from '@scheduler/db';
-import { flushTestRedis, truncateAll } from '@scheduler/testing';
+import { createOwner, flushTestRedis, truncateAll } from '@scheduler/testing';
 
 import {
   createMaintenanceProcessor,
@@ -100,6 +100,42 @@ describe('maintenance processor', () => {
     });
     expect(remaining).toHaveLength(1);
     expect(remaining[0]?.jobId).toBe('recent-job');
+  });
+
+  it('purge-expired-sessions removes sessions expired or revoked > N days ago, keeps the rest', async () => {
+    // Arrange
+    const processor = createMaintenanceProcessor(redis);
+    const { user } = await createOwner(prisma);
+    const daysAgo = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    const inDays = (days: number) => new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+    const session = (tokenHash: string, expiresAt: Date, revokedAt: Date | null = null) => ({
+      userId: user.id,
+      tokenHash,
+      expiresAt,
+      revokedAt,
+    });
+    await prisma.session.createMany({
+      data: [
+        session('active', inDays(10)),
+        session('expired-recently', daysAgo(5)),
+        session('expired-long-ago', daysAgo(40)),
+        session('revoked-recently', inDays(10), daysAgo(5)),
+        session('revoked-long-ago', inDays(10), daysAgo(40)),
+      ],
+    });
+    const job = { name: 'purge-expired-sessions', data: { olderThanDays: 30 } } as Job;
+
+    // Act
+    const result = await processor(job, { prisma, logger: silentLogger });
+
+    // Assert
+    expect(result).toEqual({ purgedCount: 2 });
+    const remaining = await prisma.session.findMany({ select: { tokenHash: true } });
+    expect(remaining.map((row) => row.tokenHash).sort()).toEqual([
+      'active',
+      'expired-recently',
+      'revoked-recently',
+    ]);
   });
 
   it('handles unknown maintenance job names gracefully', async () => {

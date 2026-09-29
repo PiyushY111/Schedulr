@@ -19,14 +19,13 @@ describe('createApp', () => {
     expect(res.headers['x-content-type-options']).toBe('nosniff');
   });
 
-  it('mounts Bull Board only when enabled', async () => {
+  it('mounts Bull Board only when enabled, behind the owner session', async () => {
     const off = await request(appWith()).get('/admin/queues');
     const on = await request(appWith({ env: testEnv({ BULL_BOARD_ENABLED: 'true' }) })).get(
       '/admin/queues',
     );
 
     expect(off.status).toBe(404);
-    expect(on.status).toBe(200);
-    expect(on.headers['content-type']).toMatch(/html/);
+    expect(on.status).toBe(401);
   });
 });

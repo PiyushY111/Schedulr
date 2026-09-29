@@ -8,6 +8,21 @@ export const ErrorCode = {
   RATE_LIMITED: 'RATE_LIMITED',
   SERVICE_UNAVAILABLE: 'SERVICE_UNAVAILABLE',
   INTERNAL: 'INTERNAL',
+
+  // Phase 2 — owner account
+  INVALID_CREDENTIALS: 'INVALID_CREDENTIALS',
+  ACCOUNT_LOCKED: 'ACCOUNT_LOCKED',
+  OWNER_EXISTS: 'OWNER_EXISTS',
+  /** Expired, used or unknown token — deliberately never says which. */
+  TOKEN_INVALID: 'TOKEN_INVALID',
+  CSRF_INVALID: 'CSRF_INVALID',
+  EMAIL_TAKEN: 'EMAIL_TAKEN',
+  USERNAME_TAKEN: 'USERNAME_TAKEN',
+  GOOGLE_NOT_LINKED: 'GOOGLE_NOT_LINKED',
+  GOOGLE_ALREADY_LINKED: 'GOOGLE_ALREADY_LINKED',
+  /** Unlinking Google would leave the account without any way to sign in. */
+  PASSWORD_REQUIRED: 'PASSWORD_REQUIRED',
+  UNSUPPORTED_MEDIA: 'UNSUPPORTED_MEDIA',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

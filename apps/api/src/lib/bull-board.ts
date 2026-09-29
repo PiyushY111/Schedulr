@@ -6,7 +6,7 @@ import type { Router } from 'express';
 
 export const BULL_BOARD_PATH = '/admin/queues';
 
-/** Queue dashboard. Dev only until Phase 2 puts it behind the owner session (env forbids it in production). */
+/** Queue dashboard. app.ts mounts it behind requireAuth + requireOwner. */
 export function bullBoardRouter(queues: readonly Queue[]): Router {
   const serverAdapter = new ExpressAdapter();
   serverAdapter.setBasePath(BULL_BOARD_PATH);

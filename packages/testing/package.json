@@ -22,6 +22,7 @@
     "@scheduler/shared": "workspace:*",
     "@testcontainers/postgresql": "12.2.0",
     "@testcontainers/redis": "12.2.0",
+    "argon2": "0.45.1",
     "ioredis": "6.0.0",
     "testcontainers": "12.2.0"
   }

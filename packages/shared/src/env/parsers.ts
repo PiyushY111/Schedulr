@@ -29,3 +29,32 @@ export const csvUrls = z
   .pipe(z.array(httpUrl.transform(withoutTrailingSlash)).min(1));
 
 export const isHttps = (url: string) => url.startsWith('https://');
+
+const blankToUndefined = (value: unknown) =>
+  typeof value === 'string' && value.trim() === '' ? undefined : value;
+
+/** Optional var where blank (`KEY=` in .env) counts as unset. */
+export const optional = <Schema extends z.ZodType>(schema: Schema) =>
+  z.preprocess(blankToUndefined, schema.optional());
+
+export const positiveInt = z.coerce.number().int().min(1);
+
+/** RFC 6265 cookie-name token. */
+export const cookieName = z
+  .string()
+  .regex(/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/, 'Must be a valid cookie name');
+
+const MAILBOX = /^(?:"[^"]+"|[^<>"]*[^\s<>"])\s*<([^\s<>]+)>$/;
+
+/** `Name <address>`; the display name may be quoted. */
+export const mailbox = z
+  .string()
+  .trim()
+  .refine(
+    (value) => z.email().safeParse(MAILBOX.exec(value)?.[1]).success,
+    'Must look like "Name <address@example.com>"',
+  );
+
+/** Domain of an already-validated mailbox: `Name <a@example.com>` → `example.com`. */
+export const mailboxDomain = (value: string) =>
+  value.slice(value.lastIndexOf('@') + 1, -1).toLowerCase();

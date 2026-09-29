@@ -4,6 +4,7 @@ import type { Logger } from 'pino';
 export const SCHEDULER_IDS = {
   HEARTBEAT: 'maintenance:heartbeat',
   PURGE_DEAD_LETTERS: 'maintenance:purge-dead-letters',
+  PURGE_EXPIRED_SESSIONS: 'maintenance:purge-expired-sessions',
 } as const;
 
 export async function registerSchedulers(maintenanceQueue: Queue, logger: Logger): Promise<void> {
@@ -23,6 +24,16 @@ export async function registerSchedulers(maintenanceQueue: Queue, logger: Logger
     { pattern: '0 3 * * *', tz: 'UTC' },
     {
       name: 'purge-dead-letters',
+      data: { olderThanDays: 30 },
+    },
+  );
+
+  // 3. Daily at 03:30 UTC: drop sessions expired or revoked more than 30 days ago
+  await maintenanceQueue.upsertJobScheduler(
+    SCHEDULER_IDS.PURGE_EXPIRED_SESSIONS,
+    { pattern: '30 3 * * *', tz: 'UTC' },
+    {
+      name: 'purge-expired-sessions',
       data: { olderThanDays: 30 },
     },
   );

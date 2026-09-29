@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { QueueName } from './names';
 
 const MAX_DEAD_LETTER_AGE_DAYS = 365;
+const MAX_SESSION_RETENTION_DAYS = 365;
 
 /** Payload schema for every job, per queue. Queues without jobs yet stay empty until their phase. */
 export const jobPayloadSchemas = {
@@ -14,6 +15,10 @@ export const jobPayloadSchemas = {
     heartbeat: z.strictObject({}),
     'purge-dead-letters': z.strictObject({
       olderThanDays: z.int().min(1).max(MAX_DEAD_LETTER_AGE_DAYS),
+    }),
+    /** Deletes sessions that expired or were revoked more than `olderThanDays` ago. */
+    'purge-expired-sessions': z.strictObject({
+      olderThanDays: z.int().min(1).max(MAX_SESSION_RETENTION_DAYS),
     }),
   },
 } as const satisfies Record<QueueName, Record<string, z.ZodType>>;
