@@ -1,0 +1,34 @@
+/** Usernames that would collide with app routes or look official. Phase 2 adds to this list. */
+export const RESERVED_USERNAMES = [
+  'auth',
+  'app',
+  'api',
+  'admin',
+  'l',
+  'q',
+  'embed',
+  'static',
+  'assets',
+  'health',
+  'ready',
+  'settings',
+  'help',
+  'docs',
+  'www',
+  'mail',
+  // Top-level web routes planned in later phases
+  'booking',
+  'manage',
+  'unsubscribe',
+  'a',
+  'p',
+  'f',
+  'w',
+  'privacy',
+  'terms',
+] as const;
+
+const reserved: ReadonlySet<string> = new Set(RESERVED_USERNAMES);
+
+export const isReservedUsername = (username: string): boolean =>
+  reserved.has(username.trim().toLowerCase());

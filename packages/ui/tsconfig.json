@@ -1,0 +1,7 @@
+{
+  "extends": "@scheduler/config/tsconfig/react.json",
+  "compilerOptions": {
+    "types": ["@testing-library/jest-dom/vitest"]
+  },
+  "include": ["src", "vitest.config.ts"]
+}

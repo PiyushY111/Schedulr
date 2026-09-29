@@ -1,0 +1,28 @@
+// Conventions (see ../sql/README.md): tables snake_case plural via @@map, columns snake_case via @map,
+// every timestamp is timestamptz(3) in UTC. Models are added in the phase that first needs them.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// A BullMQ job that exhausted its retries (or had an unrecoverable payload). Written by apps/worker.
+model DeadLetterJob {
+  id           String   @id @default(uuid()) @db.Uuid
+  queue        String
+  jobId        String   @map("job_id")
+  name         String
+  data         Json
+  failedReason String   @map("failed_reason")
+  stacktrace   String[]
+  attemptsMade Int      @map("attempts_made")
+  failedAt     DateTime @default(now()) @map("failed_at") @db.Timestamptz(3)
+
+  @@unique([queue, jobId])
+  @@index([failedAt])
+  @@map("dead_letter_jobs")
+}

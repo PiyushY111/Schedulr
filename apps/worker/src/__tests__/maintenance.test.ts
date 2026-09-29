@@ -1,0 +1,112 @@
+import type { Job } from 'bullmq';
+import type { Redis } from 'ioredis';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import type { PrismaClient } from '@scheduler/db';
+import { flushTestRedis, truncateAll } from '@scheduler/testing';
+
+import {
+  createMaintenanceProcessor,
+  HEARTBEAT_KEY,
+  HEARTBEAT_TTL_SECONDS,
+} from '../processors/maintenance';
+
+import { getTestPrisma, getTestRedis, silentLogger } from './helpers';
+
+describe('maintenance processor', () => {
+  let prisma: PrismaClient;
+  let redis: Redis;
+
+  beforeAll(() => {
+    prisma = getTestPrisma();
+    redis = getTestRedis();
+  });
+
+  afterAll(async () => {
+    await prisma.$disconnect();
+    await redis.quit();
+  });
+
+  beforeEach(async () => {
+    await truncateAll(prisma);
+    await flushTestRedis(redis);
+  });
+
+  it('heartbeat sets the Redis key with expected TTL', async () => {
+    const processor = createMaintenanceProcessor(redis);
+    const mockJob = { name: 'heartbeat', data: {} } as Job;
+
+    const result = (await processor(mockJob, { prisma, logger: silentLogger })) as {
+      timestamp: string;
+    };
+
+    expect(result.timestamp).toBeDefined();
+
+    const stored = await redis.get(HEARTBEAT_KEY);
+    expect(stored).toBe(result.timestamp);
+
+    const ttl = await redis.ttl(HEARTBEAT_KEY);
+    expect(ttl).toBeGreaterThan(0);
+    expect(ttl).toBeLessThanOrEqual(HEARTBEAT_TTL_SECONDS);
+  });
+
+  it('purge-dead-letters deletes rows older than N days and keeps newer ones', async () => {
+    const processor = createMaintenanceProcessor(redis);
+
+    const oldDate = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000); // 40 days old
+    const recentDate = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000); // 5 days old
+
+    // Seed 2 dead-letter rows
+    await prisma.deadLetterJob.createMany({
+      data: [
+        {
+          queue: 'maintenance',
+          jobId: 'old-job',
+          name: 'test',
+          data: {},
+          failedReason: 'old failure',
+          stacktrace: [],
+          attemptsMade: 3,
+          failedAt: oldDate,
+        },
+        {
+          queue: 'maintenance',
+          jobId: 'recent-job',
+          name: 'test',
+          data: {},
+          failedReason: 'recent failure',
+          stacktrace: [],
+          attemptsMade: 3,
+          failedAt: recentDate,
+        },
+      ],
+    });
+
+    const mockJob = {
+      name: 'purge-dead-letters',
+      data: { olderThanDays: 30 },
+    } as Job;
+
+    const result = (await processor(mockJob, { prisma, logger: silentLogger })) as {
+      purgedCount: number;
+    };
+
+    expect(result.purgedCount).toBe(1);
+
+    const remaining = await prisma.deadLetterJob.findMany({
+      where: {
+        jobId: { in: ['old-job', 'recent-job'] },
+      },
+    });
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0]?.jobId).toBe('recent-job');
+  });
+
+  it('handles unknown maintenance job names gracefully', async () => {
+    const processor = createMaintenanceProcessor(redis);
+    const mockJob = { name: 'unrecognized-job', data: {} } as Job;
+
+    const result = await processor(mockJob, { prisma, logger: silentLogger });
+    expect(result).toEqual({ status: 'unknown_job' });
+  });
+});

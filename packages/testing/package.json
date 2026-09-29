@@ -1,0 +1,28 @@
+{
+  "name": "@scheduler/testing",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./global-setup": "./src/global-setup.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
+  },
+  "devDependencies": {
+    "@scheduler/config": "workspace:*",
+    "vitest": "5.0.2"
+  },
+  "dependencies": {
+    "@scheduler/db": "workspace:*",
+    "@scheduler/shared": "workspace:*",
+    "@testcontainers/postgresql": "12.2.0",
+    "@testcontainers/redis": "12.2.0",
+    "ioredis": "6.0.0",
+    "testcontainers": "12.2.0"
+  }
+}

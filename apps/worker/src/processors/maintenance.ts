@@ -1,0 +1,41 @@
+import type { Job } from 'bullmq';
+import type { Redis } from 'ioredis';
+
+import type { JobProcessor, WorkerContext } from '../worker-factory';
+
+export const HEARTBEAT_KEY = 'worker:heartbeat';
+export const HEARTBEAT_TTL_SECONDS = 600; // 10 minutes
+
+export function createMaintenanceProcessor(redis: Redis): JobProcessor {
+  return async (job: Job, context: WorkerContext) => {
+    if (job.name === 'heartbeat') {
+      const timestamp = new Date().toISOString();
+      await redis.set(HEARTBEAT_KEY, timestamp, 'EX', HEARTBEAT_TTL_SECONDS);
+      context.logger.debug({ timestamp }, 'Worker heartbeat recorded');
+      return { timestamp };
+    }
+
+    if (job.name === 'purge-dead-letters') {
+      const { olderThanDays } = (job.data ?? {}) as { olderThanDays?: number };
+      const days = typeof olderThanDays === 'number' ? olderThanDays : 30;
+      const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+
+      const result = await context.prisma.deadLetterJob.deleteMany({
+        where: {
+          failedAt: {
+            lt: cutoff,
+          },
+        },
+      });
+
+      context.logger.info(
+        { purgedCount: result.count, cutoff: cutoff.toISOString(), olderThanDays: days },
+        'Purged expired dead-letter jobs',
+      );
+      return { purgedCount: result.count };
+    }
+
+    context.logger.warn({ jobName: job.name }, 'Unknown maintenance job name received');
+    return { status: 'unknown_job' };
+  };
+}

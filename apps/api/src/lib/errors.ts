@@ -1,0 +1,68 @@
+import { ErrorCode } from '@scheduler/shared';
+
+export interface AppErrorOptions {
+  details?: unknown;
+  cause?: unknown;
+  /** Send `message` and `details` to the client. Defaults to true for 4xx, false for 5xx. */
+  expose?: boolean;
+}
+
+/** An error with a stable code and HTTP status; rendered by middleware/error-handler.ts. */
+export class AppError extends Error {
+  readonly details: unknown;
+  readonly expose: boolean;
+
+  constructor(
+    readonly code: ErrorCode,
+    readonly status: number,
+    message: string,
+    { details, cause, expose = status < 500 }: AppErrorOptions = {},
+  ) {
+    super(message, { cause });
+    this.name = new.target.name;
+    this.details = details;
+    this.expose = expose;
+  }
+}
+
+export class ValidationError extends AppError {
+  constructor(message: string, options?: AppErrorOptions) {
+    super(ErrorCode.VALIDATION_FAILED, 400, message, options);
+  }
+}
+
+export class UnauthorizedError extends AppError {
+  constructor(message = 'Authentication required', options?: AppErrorOptions) {
+    super(ErrorCode.UNAUTHORIZED, 401, message, options);
+  }
+}
+
+export class ForbiddenError extends AppError {
+  constructor(message = 'Not allowed', options?: AppErrorOptions) {
+    super(ErrorCode.FORBIDDEN, 403, message, options);
+  }
+}
+
+export class NotFoundError extends AppError {
+  constructor(message = 'Not found', options?: AppErrorOptions) {
+    super(ErrorCode.NOT_FOUND, 404, message, options);
+  }
+}
+
+export class ConflictError extends AppError {
+  constructor(message: string, options?: AppErrorOptions) {
+    super(ErrorCode.CONFLICT, 409, message, options);
+  }
+}
+
+export class RateLimitError extends AppError {
+  constructor(message = 'Too many requests', options?: AppErrorOptions) {
+    super(ErrorCode.RATE_LIMITED, 429, message, options);
+  }
+}
+
+export class ServiceUnavailableError extends AppError {
+  constructor(message = 'Service unavailable', options?: AppErrorOptions) {
+    super(ErrorCode.SERVICE_UNAVAILABLE, 503, message, options);
+  }
+}

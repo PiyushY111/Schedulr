@@ -1,0 +1,59 @@
+{
+  "name": "scheduler",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.12.4",
+  "engines": {
+    "node": ">=22.22.1 <23"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "test:coverage": "turbo run test:coverage",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "prepare": "husky",
+    "depcruise": "depcruise apps packages --config .dependency-cruiser.cjs",
+    "bootstrap": "node infra/scripts/setup.mjs",
+    "infra:up": "docker compose -f infra/compose/docker-compose.dev.yml up -d --wait",
+    "infra:down": "docker compose -f infra/compose/docker-compose.dev.yml down",
+    "infra:reset": "docker compose -f infra/compose/docker-compose.dev.yml down -v",
+    "infra:logs": "docker compose -f infra/compose/docker-compose.dev.yml logs -f",
+    "infra:ps": "docker compose -f infra/compose/docker-compose.dev.yml ps",
+    "db:generate": "pnpm --filter @scheduler/db db:generate",
+    "db:migrate": "pnpm --filter @scheduler/db db:migrate",
+    "db:migrate:create": "pnpm --filter @scheduler/db db:migrate:create",
+    "db:migrate:deploy": "pnpm --filter @scheduler/db db:migrate:deploy",
+    "db:seed": "pnpm --filter @scheduler/db db:seed",
+    "db:studio": "pnpm --filter @scheduler/db db:studio",
+    "db:reset": "pnpm --filter @scheduler/db db:reset",
+    "db:check-drift": "pnpm --filter @scheduler/db db:check-drift"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "21.2.3",
+    "@commitlint/config-conventional": "21.2.3",
+    "@scheduler/config": "workspace:*",
+    "@types/node": "22.20.4",
+    "dependency-cruiser": "18.4.0",
+    "eslint": "9.39.5",
+    "husky": "9.1.7",
+    "lint-staged": "17.6.0",
+    "prettier": "3.9.9",
+    "turbo": "2.11.5",
+    "typescript": "6.0.3",
+    "vitest": "5.0.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "unrs-resolver"
+    ],
+    "ignoredBuiltDependencies": [
+      "cpu-features",
+      "protobufjs",
+      "ssh2"
+    ]
+  }
+}

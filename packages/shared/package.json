@@ -1,0 +1,22 @@
+{
+  "name": "@scheduler/shared",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./env": "./src/env/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
+  },
+  "devDependencies": {
+    "@scheduler/config": "workspace:*"
+  },
+  "dependencies": {
+    "zod": "4.6.5"
+  }
+}

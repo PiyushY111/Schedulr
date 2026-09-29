@@ -1,0 +1,52 @@
+import type { Queue } from 'bullmq';
+import type { Redis } from 'ioredis';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import { flushTestRedis } from '@scheduler/testing';
+
+import { registerSchedulers, SCHEDULER_IDS } from '../schedulers/register';
+
+import { createTestQueue, getTestRedis, silentLogger } from './helpers';
+
+describe('registerSchedulers', () => {
+  let redis: Redis;
+  let queue: Queue;
+
+  beforeAll(() => {
+    redis = getTestRedis();
+  });
+
+  afterAll(async () => {
+    await redis.quit();
+  });
+
+  beforeEach(async () => {
+    await flushTestRedis(redis);
+    queue = createTestQueue('maintenance', redis);
+  });
+
+  afterEach(async () => {
+    await queue.close();
+  });
+
+  it('registers the expected repeatable schedulers idempotently', async () => {
+    // Calling register twice simulates worker reboots
+    await registerSchedulers(queue, silentLogger);
+    await registerSchedulers(queue, silentLogger);
+
+    const schedulers = await queue.getJobSchedulers();
+
+    expect(schedulers).toHaveLength(2);
+    const keys = schedulers.map((s) => s.key).sort();
+    expect(keys).toEqual([SCHEDULER_IDS.HEARTBEAT, SCHEDULER_IDS.PURGE_DEAD_LETTERS].sort());
+
+    const heartbeatScheduler = schedulers.find((s) => s.key === SCHEDULER_IDS.HEARTBEAT);
+    expect(Number(heartbeatScheduler?.every)).toBe(5 * 60 * 1000);
+    expect(heartbeatScheduler?.name).toBe('heartbeat');
+
+    const purgeScheduler = schedulers.find((s) => s.key === SCHEDULER_IDS.PURGE_DEAD_LETTERS);
+    expect(purgeScheduler?.pattern).toBe('0 3 * * *');
+    expect(purgeScheduler?.tz).toBe('UTC');
+    expect(purgeScheduler?.name).toBe('purge-dead-letters');
+  });
+});
