@@ -293,6 +293,9 @@ describe('signup intent', () => {
       hasPassword: false,
       emailVerified: true,
     });
+    const schedule = await prisma.schedule.findFirstOrThrow({ include: { rules: true } });
+    expect(schedule).toMatchObject({ ownerId: user.id, isDefault: true, timeZone: 'Asia/Kolkata' });
+    expect(schedule.rules).toHaveLength(5);
   });
 
   it('falls back to UTC for a missing or invalid tz', async () => {

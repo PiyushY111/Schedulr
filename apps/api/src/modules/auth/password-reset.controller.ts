@@ -8,6 +8,7 @@ import type { Csrf } from '../../middleware/csrf';
 
 import { authRequestContext, respondSignedIn } from './auth-http';
 import type { AuthCookieEnv } from './auth-http';
+import type { UserViews } from './auth.mapper';
 import type { PasswordResetService } from './password-reset.service';
 
 export interface PasswordResetControllerDeps {
@@ -15,6 +16,7 @@ export interface PasswordResetControllerDeps {
   background: BackgroundTasks;
   csrf: Csrf;
   env: AuthCookieEnv;
+  views: UserViews;
 }
 
 export function createPasswordResetController({
@@ -22,6 +24,7 @@ export function createPasswordResetController({
   background,
   csrf,
   env,
+  views,
 }: PasswordResetControllerDeps) {
   /** Always 202, same body, before any lookup: no account enumeration by content or timing. */
   const forgot: RequestHandler = (req, res) => {
@@ -35,7 +38,7 @@ export function createPasswordResetController({
       req.valid.body as ResetPasswordInput,
       authRequestContext(req, env),
     );
-    respondSignedIn(res, { env, csrf }, 200, signedIn);
+    respondSignedIn(res, { env, csrf, views }, 200, signedIn);
   };
 
   return { forgot, reset };

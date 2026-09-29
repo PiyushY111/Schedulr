@@ -1,10 +1,15 @@
 import { createGoogleIdentityClient } from '@scheduler/integrations';
 import type { GoogleIdentityClient } from '@scheduler/integrations';
+import type { ApiEnv } from '@scheduler/shared/env';
 
 import type { AppDeps } from './app-deps';
 import { createBackgroundTasks } from './lib/background';
 import type { BackgroundTasks } from './lib/background';
 import { isSecureCookieEnv } from './lib/cookies';
+import type { Logger } from './lib/logger';
+import { createCloudinaryMedia } from './lib/media/cloudinary-media';
+import { createFakeMedia } from './lib/media/fake-media';
+import type { MediaPort } from './lib/media/media-port';
 import { createPasswordHasher } from './lib/password';
 import { createCsrf, resolveCsrfSecret } from './middleware/csrf';
 import type { Csrf } from './middleware/csrf';
@@ -13,6 +18,8 @@ import type { RateLimiterRedis } from './middleware/rate-limit';
 import type { AccountService } from './modules/account/account.service';
 import { createAccountService } from './modules/account/account.service';
 import { createAuthEmails } from './modules/auth/auth-emails';
+import type { UserViews } from './modules/auth/auth.mapper';
+import { createUserViews } from './modules/auth/auth.mapper';
 import type { AuthLimiters } from './modules/auth/auth.routes';
 import { createAuthService } from './modules/auth/auth.service';
 import type { AuthService } from './modules/auth/auth.service';
@@ -25,11 +32,22 @@ import { createLockout } from './modules/auth/lockout';
 import { createPasswordResetService } from './modules/auth/password-reset.service';
 import type { PasswordResetService } from './modules/auth/password-reset.service';
 import { createUserRepository } from './modules/auth/user.repository';
+import type { AvatarService } from './modules/avatar/avatar.service';
+import { createAvatarService } from './modules/avatar/avatar.service';
+import { createEventSettingsRepository } from './modules/event-types/event-settings.repository';
+import { createEventSettingsService } from './modules/event-types/event-settings.service';
+import type { EventSettingsService } from './modules/event-types/event-settings.service';
+import { createEventTypeRepository } from './modules/event-types/event-types.repository';
+import { createEventTypeService } from './modules/event-types/event-types.service';
+import type { EventTypeService } from './modules/event-types/event-types.service';
 import { createProfileRepository } from './modules/profile/profile.repository';
-import type { ProfileService } from './modules/profile/profile.service';
 import { createProfileService } from './modules/profile/profile.service';
+import type { ProfileService } from './modules/profile/profile.service';
 import type { PublicProfileService } from './modules/public-profile/public-profile.service';
 import { createPublicProfileService } from './modules/public-profile/public-profile.service';
+import { createScheduleRepository } from './modules/schedules/schedules.repository';
+import type { ScheduleService } from './modules/schedules/schedules.service';
+import { createScheduleService } from './modules/schedules/schedules.service';
 import { createSessionCache } from './modules/sessions/session.cache';
 import { createSessionRepository } from './modules/sessions/session.repository';
 import { createSessionService } from './modules/sessions/session.service';
@@ -48,10 +66,35 @@ export interface AppServices {
   account: AccountService;
   profile: ProfileService;
   publicProfile: PublicProfileService;
+  schedules: ScheduleService;
+  eventTypes: EventTypeService;
+  eventSettings: EventSettingsService;
   usernameCheckLimiter: RateLimiterRedis;
+  avatars: AvatarService;
+  avatarLimiter: RateLimiterRedis;
+  views: UserViews;
   background: BackgroundTasks;
   limiters: AuthLimiters;
   googleStartLimiter: RateLimiterRedis;
+}
+
+/**
+ * Cloudinary when configured (production requires it: env schema); otherwise an in-memory
+ * FakeMedia, so development and tests run without an account (avatar uploads cannot complete).
+ */
+export function selectMedia(env: ApiEnv, logger: Logger): MediaPort {
+  const { CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET } = env;
+  if (CLOUDINARY_CLOUD_NAME && CLOUDINARY_API_KEY && CLOUDINARY_API_SECRET) {
+    return createCloudinaryMedia({
+      cloudName: CLOUDINARY_CLOUD_NAME,
+      apiKey: CLOUDINARY_API_KEY,
+      apiSecret: CLOUDINARY_API_SECRET,
+    });
+  }
+  if (env.NODE_ENV === 'development') {
+    logger.warn('Cloudinary is not configured: using FakeMedia, avatar uploads will not work');
+  }
+  return createFakeMedia();
 }
 
 /** Google sign-in is off unless both credentials are set (env schema enforces the pair). */
@@ -86,19 +129,32 @@ export function buildServices(deps: AppDeps): AppServices {
     webUrl: env.WEB_PUBLIC_URL,
   });
 
+  const schedules = createScheduleService({
+    schedules: createScheduleRepository(prisma, logger),
+    logger,
+  });
+
   const google = createGoogleAuthService({
     google: googleIdentityFrom(deps),
     states: createOAuthStateStore(redis),
     users,
     sessions,
     logger,
+    onOwnerCreated: (user) => schedules.ensureDefault(user.id, user.timeZone),
   });
 
   const profiles = createProfileRepository(prisma);
+  const media = deps.media ?? selectMedia(env, logger);
+  const views = createUserViews((publicId, version) => media.deliveryUrl(publicId, version));
 
   return {
     sessions,
     google,
+    schedules,
+    eventTypes: createEventTypeService(createEventTypeRepository(prisma, logger)),
+    eventSettings: createEventSettingsService({
+      settings: createEventSettingsRepository(prisma, logger),
+    }),
     account: createAccountService({
       users,
       sessions,
@@ -109,7 +165,16 @@ export function buildServices(deps: AppDeps): AppServices {
       logger,
     }),
     profile: createProfileService({ profiles, logger }),
-    publicProfile: createPublicProfileService(profiles),
+    publicProfile: createPublicProfileService(profiles, views),
+    views,
+    avatars: createAvatarService({
+      media,
+      users,
+      profiles,
+      folder: env.CLOUDINARY_AVATAR_FOLDER,
+      logger,
+    }),
+    avatarLimiter: createRateLimiter(redis, RATE_LIMITS.avatarUser),
     usernameCheckLimiter: createRateLimiter(redis, RATE_LIMITS.usernameCheckIp),
     background,
     csrf: createCsrf({ secret: resolveCsrfSecret(env), secureCookie: isSecureCookieEnv(env) }),
@@ -122,6 +187,7 @@ export function buildServices(deps: AppDeps): AppServices {
       googleEnabled: google.enabled,
       // Signup succeeds even if the email cannot be queued right now: the owner can resend.
       onOwnerCreated: async (user) => {
+        await schedules.ensureDefault(user.id, user.timeZone);
         try {
           await emails.sendVerification(user);
         } catch (error) {

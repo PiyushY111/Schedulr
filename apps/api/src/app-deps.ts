@@ -7,6 +7,7 @@ import type { ApiEnv } from '@scheduler/shared/env';
 import type { BackgroundTasks } from './lib/background';
 import type { Database } from './lib/db';
 import type { Logger } from './lib/logger';
+import type { MediaPort } from './lib/media/media-port';
 import type { Lifecycle } from './lib/shutdown';
 
 /** Everything the Express app needs; injected so tests can pass stubs or real test containers. */
@@ -24,4 +25,6 @@ export interface AppDeps {
   background?: BackgroundTasks;
   /** Google OIDC client; tests inject one backed by a fake issuer. Defaults from GOOGLE_* env. */
   googleIdentity?: GoogleIdentityClient;
+  /** Media storage; tests inject FakeMedia. Defaults from CLOUDINARY_* env. */
+  media?: MediaPort;
 }

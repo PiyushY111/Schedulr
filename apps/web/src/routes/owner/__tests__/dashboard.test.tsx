@@ -1,12 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { setupServer } from 'msw/node';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
+import { server } from '../../../test/server.ts';
 import { Dashboard } from '../dashboard.tsx';
-
-const server = setupServer();
 
 function renderDashboard(client?: QueryClient) {
   const queryClient =
@@ -25,16 +23,6 @@ function renderDashboard(client?: QueryClient) {
 }
 
 describe('Dashboard component', () => {
-  beforeAll(() => {
-    server.listen();
-  });
-  afterEach(() => {
-    server.resetHandlers();
-  });
-  afterAll(() => {
-    server.close();
-  });
-
   it('renders API connected badge when health query succeeds', async () => {
     server.use(
       http.get('*/health', () => {

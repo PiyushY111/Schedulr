@@ -1,10 +1,20 @@
+import type { QueryClient } from '@tanstack/react-query';
 import { createBrowserRouter, Navigate, type RouteObject } from 'react-router-dom';
 
+import { ME_KEY } from '../features/auth/api.ts';
+import {
+  redirectIfAuthedLoader,
+  requireOwnerLoader,
+  signupLoader,
+} from '../features/auth/loaders.ts';
+import { queryClient as appQueryClient, onSessionLost } from '../lib/query-client.ts';
+import { Forgot } from '../routes/auth/forgot.tsx';
 import { Login } from '../routes/auth/login.tsx';
+import { Reset } from '../routes/auth/reset.tsx';
 import { Signup } from '../routes/auth/signup.tsx';
+import { Verify } from '../routes/auth/verify.tsx';
 import { NotFound } from '../routes/not-found.tsx';
 import { Dashboard } from '../routes/owner/dashboard.tsx';
-import { Settings } from '../routes/owner/settings.tsx';
 import { Profile } from '../routes/public/profile.tsx';
 
 import { AuthLayout } from './layouts/auth-layout.tsx';
@@ -13,63 +23,94 @@ import { PublicLayout } from './layouts/public-layout.tsx';
 import { RootLayout } from './layouts/root-layout.tsx';
 import { RouteError } from './route-error.tsx';
 
-export const routes: RouteObject[] = [
-  {
-    path: '/',
-    element: <RootLayout />,
-    errorElement: <RouteError />,
-    children: [
-      {
-        index: true,
-        element: <Navigate to="/app" replace />,
-      },
-      {
-        path: 'auth',
-        element: <AuthLayout />,
-        errorElement: <RouteError />,
-        children: [
-          {
-            path: 'login',
-            element: <Login />,
-          },
-          {
-            path: 'signup',
-            element: <Signup />,
-          },
-        ],
-      },
-      {
-        path: 'app',
-        element: <OwnerLayout />,
-        errorElement: <RouteError />,
-        children: [
-          {
-            index: true,
-            element: <Dashboard />,
-          },
-          {
-            path: 'settings',
-            element: <Settings />,
-          },
-        ],
-      },
-      {
-        path: ':username',
-        element: <PublicLayout />,
-        errorElement: <RouteError />,
-        children: [
-          {
-            index: true,
-            element: <Profile />,
-          },
-        ],
-      },
-      {
-        path: '*',
-        element: <NotFound />,
-      },
-    ],
-  },
-];
+/** Settings pages are lazy: they are not needed for the first paint of the app. */
+const settingsRoutes: RouteObject = {
+  path: 'settings',
+  lazy: async () => ({
+    Component: (await import('../routes/owner/settings/layout.tsx')).SettingsLayout,
+  }),
+  children: [
+    { index: true, element: <Navigate to="profile" replace /> },
+    {
+      path: 'profile',
+      lazy: async () => ({
+        Component: (await import('../routes/owner/settings/profile.tsx')).ProfileSettings,
+      }),
+    },
+    {
+      path: 'preferences',
+      lazy: async () => ({
+        Component: (await import('../routes/owner/settings/preferences.tsx')).PreferencesSettings,
+      }),
+    },
+    {
+      path: 'security',
+      lazy: async () => ({
+        Component: (await import('../routes/owner/settings/security.tsx')).SecuritySettings,
+      }),
+    },
+    {
+      path: 'confirm-email',
+      lazy: async () => ({
+        Component: (await import('../routes/owner/settings/confirm-email.tsx')).ConfirmEmail,
+      }),
+    },
+  ],
+};
 
-export const router = createBrowserRouter(routes);
+export function createRoutes(queryClient: QueryClient): RouteObject[] {
+  return [
+    {
+      path: '/',
+      element: <RootLayout />,
+      errorElement: <RouteError />,
+      children: [
+        { index: true, element: <Navigate to="/app" replace /> },
+        {
+          path: 'auth',
+          element: <AuthLayout />,
+          errorElement: <RouteError />,
+          children: [
+            { path: 'login', element: <Login />, loader: redirectIfAuthedLoader(queryClient) },
+            { path: 'signup', element: <Signup />, loader: signupLoader(queryClient) },
+            { path: 'verify', element: <Verify /> },
+            { path: 'forgot', element: <Forgot /> },
+            { path: 'reset', element: <Reset /> },
+          ],
+        },
+        {
+          path: 'app',
+          element: <OwnerLayout />,
+          errorElement: <RouteError />,
+          loader: requireOwnerLoader(queryClient),
+          children: [{ index: true, element: <Dashboard /> }, settingsRoutes],
+        },
+        {
+          path: ':username',
+          element: <PublicLayout />,
+          errorElement: <RouteError />,
+          children: [{ index: true, element: <Profile /> }],
+        },
+        { path: '*', element: <NotFound /> },
+      ],
+    },
+  ];
+}
+
+type AppRouter = Pick<ReturnType<typeof createBrowserRouter>, 'navigate' | 'state'>;
+
+/** A request found the session gone: forget everything and ask to sign in again, keeping the page. */
+export function registerSessionExpiry(queryClient: QueryClient, router: AppRouter): void {
+  onSessionLost(queryClient, () => {
+    const { pathname, search } = router.state.location;
+    if (!pathname.startsWith('/app')) return;
+    queryClient.clear();
+    queryClient.setQueryData(ME_KEY, null);
+    void router.navigate(`/auth/login?next=${encodeURIComponent(pathname + search)}`, {
+      replace: true,
+    });
+  });
+}
+
+export const router = createBrowserRouter(createRoutes(appQueryClient));
+registerSessionExpiry(appQueryClient, router);

@@ -1,67 +1,105 @@
-import { Link } from 'react-router-dom';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useQuery } from '@tanstack/react-query';
+import { useForm } from 'react-hook-form';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import type { z } from 'zod';
 
-import {
-  Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@scheduler/ui';
+import { loginSchema } from '@scheduler/shared';
+import { Alert, Button } from '@scheduler/ui';
+
+import { FormAlert, PasswordField, TextField } from '../../components/form-field.tsx';
+import { setupStatusQueryOptions, useLogin } from '../../features/auth/api.ts';
+import { AuthCard } from '../../features/auth/components/auth-card.tsx';
+import { GoogleButton } from '../../features/auth/components/google-button.tsx';
+import { formErrorMessage } from '../../lib/form-errors.ts';
+import { safeNext } from '../../lib/safe-next.ts';
+
+/** `?error=` from the Google callback and `?notice=` from redirects. */
+const NOTICES: Readonly<Record<string, string>> = {
+  owner_exists: 'This site already has an owner. Sign in instead.',
+  google_not_linked:
+    'That Google account is not linked to this account. Sign in with your password, then link Google in Settings.',
+  oauth_state: 'Google sign-in expired or was interrupted. Please try again.',
+  oauth_denied: 'Google sign-in was cancelled.',
+  oauth_failed: 'Google sign-in failed. Please try again.',
+  email_unverified: 'Your Google email address is not verified.',
+};
+
+type LoginForm = z.input<typeof loginSchema>;
 
 export function Login() {
+  const [search] = useSearchParams();
+  const navigate = useNavigate();
+  const next = safeNext(search.get('next'));
+  const noticeKey = search.get('error') ?? search.get('notice') ?? '';
+  const notice = Object.hasOwn(NOTICES, noticeKey) ? NOTICES[noticeKey] : undefined;
+  const { data: status } = useQuery(setupStatusQueryOptions);
+  const login = useLogin();
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = useForm<LoginForm, unknown, z.output<typeof loginSchema>>({
+    resolver: zodResolver(loginSchema),
+  });
+
+  const onSubmit = handleSubmit((values) => {
+    login.mutate(values, {
+      onSuccess: () => {
+        void navigate(next, { replace: true });
+      },
+    });
+  });
+
   return (
-    <Card className="shadow-lg">
-      <CardHeader className="space-y-1 text-center">
-        <CardTitle className="text-2xl font-bold tracking-tight">Welcome back</CardTitle>
-        <CardDescription>
-          Enter your credentials to access your scheduling dashboard
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="space-y-2">
-          <label
-            htmlFor="email"
-            className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
+    <AuthCard
+      title="Welcome back"
+      description="Sign in to manage your scheduling page"
+      footer={
+        <>
+          <Link
+            to="/auth/forgot"
+            className="font-medium text-primary underline-offset-4 hover:underline"
           >
-            Email address
-          </label>
-          <input
-            id="email"
-            type="email"
-            placeholder="owner@example.com"
-            className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-            disabled
-          />
-        </div>
-        <div className="space-y-2">
-          <label
-            htmlFor="password"
-            className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
-          >
-            Password
-          </label>
-          <input
-            id="password"
-            type="password"
-            className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-            disabled
-          />
-        </div>
-        <Button className="w-full" disabled>
-          Sign In (Phase 2)
+            Forgot your password?
+          </Link>
+          {status?.ownerExists === false && (
+            <span>
+              New here?{' '}
+              <Link
+                to="/auth/signup"
+                className="font-medium text-primary underline-offset-4 hover:underline"
+              >
+                Create the owner account
+              </Link>
+            </span>
+          )}
+        </>
+      }
+    >
+      {notice && <Alert variant="warning">{notice}</Alert>}
+      <FormAlert message={login.isError ? formErrorMessage(login.error) : undefined} />
+      <form noValidate onSubmit={(event) => void onSubmit(event)} className="space-y-4">
+        <TextField
+          id="email"
+          label="Email"
+          type="email"
+          autoComplete="email"
+          error={errors.email?.message}
+          {...register('email')}
+        />
+        <PasswordField
+          id="password"
+          label="Password"
+          autoComplete="current-password"
+          error={errors.password?.message}
+          {...register('password')}
+        />
+        <Button type="submit" className="w-full" disabled={login.isPending}>
+          {login.isPending ? 'Signing in…' : 'Sign in'}
         </Button>
-      </CardContent>
-      <CardFooter className="flex justify-center text-sm text-muted-foreground">
-        <span>Don&apos;t have an account? </span>
-        <Link
-          to="/auth/signup"
-          className="ml-1 font-semibold text-primary underline-offset-4 hover:underline"
-        >
-          Sign up
-        </Link>
-      </CardFooter>
-    </Card>
+      </form>
+      {status?.googleEnabled && <GoogleButton intent="login" next={next} />}
+    </AuthCard>
   );
 }

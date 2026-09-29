@@ -7,7 +7,7 @@ import { setSessionCookie } from '../../lib/cookies';
 import { clientIp } from '../../lib/ip';
 import type { Csrf } from '../../middleware/csrf';
 
-import { toMe } from './auth.mapper';
+import type { UserViews } from './auth.mapper';
 import type { AuthRequestContext, SignedIn } from './auth.service';
 
 export type AuthCookieEnv = Pick<
@@ -28,11 +28,11 @@ export function authRequestContext(req: Request, env: AuthCookieEnv): AuthReques
 /** New session → new cookie, a CSRF token bound to it (X-CSRF-Token header), and `{ me }`. */
 export function respondSignedIn(
   res: Response,
-  { env, csrf }: { env: AuthCookieEnv; csrf: Csrf },
+  { env, csrf, views }: { env: AuthCookieEnv; csrf: Csrf; views: UserViews },
   status: number,
   { user, session }: SignedIn,
 ): void {
   setSessionCookie(res, env, session.token);
   csrf.issueToken(res, session.auth.sessionId);
-  res.status(status).json(apiSuccess({ me: toMe(user) }));
+  res.status(status).json(apiSuccess({ me: views.me(user) }));
 }

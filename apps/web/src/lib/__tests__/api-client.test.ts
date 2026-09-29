@@ -1,12 +1,16 @@
 import { http, HttpResponse } from 'msw';
-import { setupServer } from 'msw/node';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
+import { server } from '../../test/server.ts';
 import { ApiClient, ApiError } from '../api-client.ts';
 
 const baseUrl = 'http://localhost:5173/api/v1';
 
-const server = setupServer(
+const handlers = [
+  // Unsafe methods fetch a CSRF token first (see api-client-csrf.test.ts).
+  http.get(`${baseUrl}/auth/csrf`, () =>
+    HttpResponse.json({ success: true, data: { token: 't' } }),
+  ),
   http.get(`${baseUrl}/success`, () => {
     return HttpResponse.json({
       success: true,
@@ -79,19 +83,13 @@ const server = setupServer(
       data: { queryReceived: search },
     });
   }),
-);
+];
 
 describe('ApiClient', () => {
   const client = new ApiClient(baseUrl);
 
-  beforeAll(() => {
-    server.listen();
-  });
-  afterEach(() => {
-    server.resetHandlers();
-  });
-  afterAll(() => {
-    server.close();
+  beforeEach(() => {
+    server.use(...handlers);
   });
 
   it('unwraps success envelope data on GET', async () => {

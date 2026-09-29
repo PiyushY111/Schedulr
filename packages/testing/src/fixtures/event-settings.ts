@@ -1,0 +1,95 @@
+import type { EventSettings } from '@scheduler/shared';
+
+/** What a new event type gets (the column defaults). */
+export const DEFAULT_EVENT_SETTINGS: EventSettings = {
+  bufferBeforeMin: 0,
+  bufferAfterMin: 0,
+  minNoticeMin: 240,
+  window: { type: 'ROLLING', days: 60, businessDays: false },
+  slotStepMin: null,
+  dailyLimit: null,
+  weeklyLimit: null,
+  scheduleId: null,
+  guests: { allow: false },
+  redirectUrl: null,
+  timeZone: { mode: 'INVITEE' },
+  reschedulePolicy: {
+    rescheduleMinNoticeMin: null,
+    cancelMinNoticeMin: null,
+    maxReschedules: null,
+  },
+};
+
+const settings = (patch: Partial<EventSettings>): EventSettings => ({
+  ...DEFAULT_EVENT_SETTINGS,
+  ...patch,
+});
+
+/**
+ * Valid settings that must come back from PUT → GET unchanged: every union branch, nulls and
+ * values, edge values. `scheduleId` stays null (a real schedule id is test-specific). RANGE dates
+ * are far in the future so "not in the past" always holds.
+ */
+export const EVENT_SETTINGS_ROUND_TRIP: readonly (readonly [string, EventSettings])[] = [
+  ['the defaults', DEFAULT_EVENT_SETTINGS],
+  ['zero buffers and no notice', settings({ minNoticeMin: 0 })],
+  ['4-hour buffers', settings({ bufferBeforeMin: 240, bufferAfterMin: 240 })],
+  [
+    'a 1-day rolling window',
+    settings({ window: { type: 'ROLLING', days: 1, businessDays: false }, minNoticeMin: 60 }),
+  ],
+  [
+    'a 365-day rolling window',
+    settings({ window: { type: 'ROLLING', days: 365, businessDays: false } }),
+  ],
+  ['10 business days', settings({ window: { type: 'ROLLING', days: 10, businessDays: true } })],
+  [
+    'a one-day range',
+    settings({ window: { type: 'RANGE', start: '2099-03-01', end: '2099-03-01' } }),
+  ],
+  [
+    'a range across a year end',
+    settings({ window: { type: 'RANGE', start: '2098-12-20', end: '2099-01-10' } }),
+  ],
+  [
+    'a leap-day range',
+    settings({ window: { type: 'RANGE', start: '2096-02-29', end: '2096-03-01' } }),
+  ],
+  [
+    'an indefinite window with 90 days notice',
+    settings({ window: { type: 'INDEFINITE' }, minNoticeMin: 129_600 }),
+  ],
+  ['a 5-minute slot step', settings({ slotStepMin: 5 })],
+  ['a 120-minute slot step', settings({ slotStepMin: 120 })],
+  ['daily and weekly limits', settings({ dailyLimit: 1, weeklyLimit: 1 })],
+  ['maximum limits', settings({ dailyLimit: 50, weeklyLimit: 250 })],
+  ['a weekly limit alone', settings({ weeklyLimit: 3 })],
+  ['1 guest', settings({ guests: { allow: true, max: 1 } })],
+  ['10 guests', settings({ guests: { allow: true, max: 10 } })],
+  ['a redirect link', settings({ redirectUrl: 'https://example.com/thanks?from=scheduler' })],
+  ['a fixed time zone', settings({ timeZone: { mode: 'FIXED', zone: 'Asia/Kolkata' } })],
+  [
+    'a fixed zone east of UTC+12',
+    settings({ timeZone: { mode: 'FIXED', zone: 'Pacific/Kiritimati' } }),
+  ],
+  [
+    'every policy set, edge values',
+    settings({
+      reschedulePolicy: {
+        rescheduleMinNoticeMin: 0,
+        cancelMinNoticeMin: 43_200,
+        maxReschedules: 10,
+      },
+    }),
+  ],
+  [
+    'a policy with some nulls',
+    settings({
+      reschedulePolicy: {
+        rescheduleMinNoticeMin: 1440,
+        cancelMinNoticeMin: null,
+        maxReschedules: 0,
+      },
+    }),
+  ],
+];

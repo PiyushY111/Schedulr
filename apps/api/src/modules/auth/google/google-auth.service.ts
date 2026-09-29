@@ -54,6 +54,8 @@ export interface GoogleAuthServiceDeps {
   sessions: SessionService;
   logger: Logger;
   now?: () => Date;
+  /** Runs after a Google signup creates the owner (M4: the default schedule). */
+  onOwnerCreated?: (user: UserRecord) => Promise<void>;
 }
 
 const failed = (error: GoogleErrorCode, intent?: GoogleIntent): GoogleCallbackResult => ({
@@ -70,6 +72,7 @@ export function createGoogleAuthService({
   sessions,
   logger,
   now = () => new Date(),
+  onOwnerCreated = () => Promise.resolve(),
 }: GoogleAuthServiceDeps) {
   const requireGoogle = () => {
     if (google === undefined) throw new NotFoundError('Google sign-in is not configured');
@@ -101,6 +104,7 @@ export function createGoogleAuthService({
       throw error;
     }
     logger.info({ event: 'auth.signup_google', userId: user.id }, 'Owner signed up with Google');
+    await onOwnerCreated(user);
     return signedIn(user, saved, request);
   }
 

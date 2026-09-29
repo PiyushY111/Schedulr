@@ -1,0 +1,32 @@
+import { http, HttpResponse } from 'msw';
+import { setupServer } from 'msw/node';
+
+import { API, failure, janePublic, owner } from './fixtures.ts';
+
+/** Signed-in owner, setup done, Google off. Tests override with `server.use(...)`. */
+export const defaultHandlers = [
+  http.get(`${API}/auth/me`, () => HttpResponse.json({ success: true, data: { me: owner } })),
+  http.get(`${API}/auth/setup-status`, () =>
+    HttpResponse.json({ success: true, data: { ownerExists: true, googleEnabled: false } }),
+  ),
+  http.get(`${API}/auth/csrf`, () =>
+    HttpResponse.json(
+      { success: true, data: { token: 'csrf-anon' } },
+      { headers: { 'X-CSRF-Token': 'csrf-anon' } },
+    ),
+  ),
+  http.get(`${API}/health`, () => HttpResponse.json({ status: 'ok', uptime: 1 })),
+  http.get(`${API}/public/users/:username`, ({ params }) =>
+    params.username === 'jane'
+      ? HttpResponse.json({ success: true, data: janePublic })
+      : HttpResponse.json(failure('NOT_FOUND', 'Profile not found'), { status: 404 }),
+  ),
+];
+
+export const server = setupServer(...defaultHandlers);
+
+/** The anonymous user: `/auth/me` answers 401. */
+export const signedOut = () =>
+  http.get(`${API}/auth/me`, () =>
+    HttpResponse.json(failure('UNAUTHORIZED', 'Authentication required'), { status: 401 }),
+  );

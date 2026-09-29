@@ -70,3 +70,16 @@ export class ServiceUnavailableError extends AppError {
     super(ErrorCode.SERVICE_UNAVAILABLE, 503, message, options);
   }
 }
+
+/**
+ * A 400 for one body field, shaped like the validate middleware's details, for rules the shared
+ * schema cannot check (they need stored data or the owner's clock).
+ */
+export function fieldError(path: readonly (string | number)[], message: string): ValidationError {
+  const field = String(path[0]);
+  return new ValidationError('Invalid request', {
+    details: {
+      body: { formErrors: [], fieldErrors: { [field]: [message] }, issues: [{ path, message }] },
+    },
+  });
+}

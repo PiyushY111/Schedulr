@@ -1,9 +1,27 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup } from '@testing-library/react';
-import { afterEach, vi } from 'vitest';
+import { cleanup, configure } from '@testing-library/react';
+import { afterAll, afterEach, beforeAll, vi } from 'vitest';
+
+import { apiClient } from '../lib/api-client.ts';
+
+import { server } from './server.ts';
+
+// Whole-app renders (lazy routes, loaders, jsdom) can exceed the 1 s default under parallel runs.
+configure({ asyncUtilTimeout: 10_000 });
+
+beforeAll(() => {
+  // An unmocked request is a test bug: fail loudly instead of passing silently.
+  server.listen({ onUnhandledRequest: 'error' });
+});
 
 afterEach(() => {
   cleanup();
+  server.resetHandlers();
+  apiClient.resetCsrf();
+});
+
+afterAll(() => {
+  server.close();
 });
 
 Object.defineProperty(window, 'matchMedia', {

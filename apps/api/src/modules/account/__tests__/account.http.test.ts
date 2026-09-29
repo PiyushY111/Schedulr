@@ -287,7 +287,7 @@ describe('change email', () => {
 
     expect(requested.status).toBe(202);
     expect(sent?.to).toBe('new@example.com');
-    expect(sent?.data.link).toMatch(/\/auth\/confirm-email\?token=[\w-]{43}$/);
+    expect(sent?.data.link).toMatch(/\/app\/settings\/confirm-email\?token=[\w-]{43}$/);
     expect(confirmed.status).toBe(200);
     expect(confirmed.body.data.me).toMatchObject({ email: 'new@example.com', emailVerified: true });
     const [notice] = await emails('email-changed-notice');

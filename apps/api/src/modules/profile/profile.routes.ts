@@ -14,7 +14,7 @@ import { ipKey } from '../../lib/ip';
 import { rateLimit } from '../../middleware/rate-limit';
 import type { RateLimiterRedis } from '../../middleware/rate-limit';
 import { validate } from '../../middleware/validate';
-import { toMe } from '../auth/auth.mapper';
+import type { UserViews } from '../auth/auth.mapper';
 import type { AuthContext } from '../sessions/auth-context';
 
 import type { ProfileService } from './profile.service';
@@ -28,17 +28,18 @@ const authOf = (req: Request): AuthContext => {
 export function profileRoutes(
   profile: ProfileService,
   usernameCheckLimiter: RateLimiterRedis,
+  views: UserViews,
 ): Router {
   const router = Router();
 
   router.patch('/me/profile', validate({ body: profileUpdateSchema }), async (req, res) => {
     const user = await profile.updateProfile(authOf(req), req.valid.body as ProfileUpdate);
-    res.json(apiSuccess({ me: toMe(user) }));
+    res.json(apiSuccess({ me: views.me(user) }));
   });
 
   router.patch('/me/preferences', validate({ body: preferencesUpdateSchema }), async (req, res) => {
     const user = await profile.updatePreferences(authOf(req), req.valid.body as PreferencesUpdate);
-    res.json(apiSuccess({ me: toMe(user) }));
+    res.json(apiSuccess({ me: views.me(user) }));
   });
 
   router.get(

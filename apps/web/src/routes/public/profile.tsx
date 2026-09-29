@@ -1,56 +1,87 @@
-import { Calendar, Clock, User } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { CalendarDays } from 'lucide-react';
+import { useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 
-import { isReservedUsername } from '@scheduler/shared';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@scheduler/ui';
+import { usernameIssue } from '@scheduler/shared';
+import type { PublicProfile } from '@scheduler/shared';
+import { Alert, Avatar, Button, Card, CardContent, CardHeader, Skeleton } from '@scheduler/ui';
 
+import { ApiError, apiClient } from '../../lib/api-client.ts';
 import { NotFound } from '../not-found.tsx';
 
-export function Profile() {
-  const { username } = useParams<{ username: string }>();
+const publicProfileQuery = (username: string) => ({
+  queryKey: ['public-profile', username] as const,
+  queryFn: () => apiClient.get<PublicProfile>(`/public/users/${encodeURIComponent(username)}`),
+});
 
-  if (!username || isReservedUsername(username)) {
-    return <NotFound />;
+/** The tab title is the owner's name while this page is open. */
+function useDocumentTitle(title: string | undefined) {
+  useEffect(() => {
+    if (title === undefined) return;
+    const previous = document.title;
+    document.title = title;
+    return () => {
+      document.title = previous;
+    };
+  }, [title]);
+}
+
+export function Profile() {
+  const { username = '' } = useParams<{ username: string }>();
+  const valid = usernameIssue(username) === undefined; // reserved / malformed: no request at all
+  const {
+    data: profile,
+    error,
+    isPending,
+    refetch,
+  } = useQuery({
+    ...publicProfileQuery(username.toLowerCase()),
+    enabled: valid,
+  });
+  useDocumentTitle(profile?.name);
+
+  if (!valid || (error instanceof ApiError && error.status === 404)) return <NotFound />;
+  if (error) {
+    return (
+      <Alert role="alert" className="mx-auto flex max-w-xl items-center justify-between gap-4">
+        <span>This page could not be loaded.</span>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            void refetch();
+          }}
+        >
+          Try again
+        </Button>
+      </Alert>
+    );
   }
+  if (isPending) return <Skeleton className="h-64 w-full" />;
 
   return (
-    <div className="space-y-6">
-      <Card className="shadow-lg">
-        <CardHeader className="text-center sm:text-left sm:flex-row sm:items-center sm:gap-4">
-          <div className="mx-auto sm:mx-0 flex h-16 w-16 items-center justify-center rounded-full bg-primary/10 text-primary">
-            <User className="h-8 w-8" />
-          </div>
-          <div>
-            <CardTitle className="text-2xl font-bold tracking-tight">@{username}</CardTitle>
-            <CardDescription>
-              Welcome to my scheduling page. Please select an event type below to book time.
-            </CardDescription>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4 pt-4 border-t">
-          <div className="rounded-lg border p-4 hover:border-primary/50 transition-colors">
-            <div className="flex items-start justify-between">
-              <div>
-                <h3 className="font-semibold text-base">30-Minute Meeting</h3>
-                <p className="text-sm text-muted-foreground mt-1">
-                  Quick discussion or initial introductory sync.
-                </p>
-                <div className="flex items-center gap-4 mt-3 text-xs text-muted-foreground">
-                  <span className="flex items-center gap-1">
-                    <Clock className="h-3.5 w-3.5" /> 30 min
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <Calendar className="h-3.5 w-3.5" /> Google Meet
-                  </span>
-                </div>
-              </div>
-              <span className="rounded-full bg-secondary px-3 py-1 text-xs font-medium text-secondary-foreground">
-                Coming in Phase 3
-              </span>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
+    <Card className="mx-auto max-w-xl shadow-lg">
+      <CardHeader className="items-center gap-3 text-center">
+        <Avatar
+          src={profile.avatarUrl}
+          name={profile.name}
+          decorative
+          className="h-24 w-24 text-2xl"
+        />
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">{profile.name}</h1>
+          <p className="text-sm text-muted-foreground">@{profile.username}</p>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-6">
+        {/* Plain text only: React escapes it, and newlines are kept by CSS. */}
+        {profile.bio && <p className="whitespace-pre-line text-center">{profile.bio}</p>}
+        <div className="flex items-center justify-center gap-2 rounded-lg border border-dashed p-6 text-sm text-muted-foreground">
+          <CalendarDays className="h-4 w-4" aria-hidden="true" />
+          Event types will appear here.
+        </div>
+      </CardContent>
+    </Card>
   );
 }

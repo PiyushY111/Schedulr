@@ -1,0 +1,126 @@
+import { ErrorCode, slugify } from '@scheduler/shared';
+import type { EventTypeCreate, EventTypeUpdate } from '@scheduler/shared';
+
+import { AppError, fieldError, NotFoundError } from '../../lib/errors';
+
+import { SlugTakenError } from './event-types.repository';
+import type { EventTypeRepository, SlugChoice } from './event-types.repository';
+import {
+  candidatePrefix,
+  copyBase,
+  copySlugCandidates,
+  copyTitle,
+  firstFree,
+  slugCandidates,
+} from './slug';
+
+/** A lost slug race is retried a few times before surfacing. */
+const SLUG_ATTEMPTS = 3;
+
+const notFound = () => new NotFoundError('Event type not found');
+
+const slugTaken = (suggestion: string) =>
+  new AppError(ErrorCode.SLUG_TAKEN, 409, 'This link is already used by another event type', {
+    details: { suggestion },
+  });
+
+const found = <T>(value: T | null): T => {
+  if (value === null) throw notFound();
+  return value;
+};
+
+export function createEventTypeService(eventTypes: EventTypeRepository) {
+  const freeSlug = async (ownerId: string, candidates: () => Iterable<string>, base: string) =>
+    firstFree(candidates(), await eventTypes.slugsStartingWith(ownerId, candidatePrefix(base)));
+
+  /** The first free candidate, chosen by the repository under the owner lock. */
+  const firstFreeOf = (candidates: () => Iterable<string>, base: string): SlugChoice => ({
+    prefix: candidatePrefix(base),
+    pick: (taken) => firstFree(candidates(), taken),
+  });
+
+  /** A slug update (not under the owner lock) can still take the chosen slug: pick again. */
+  async function retryingSlug<T>(write: () => Promise<T>): Promise<T> {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await write();
+      } catch (error) {
+        if (!(error instanceof SlugTakenError) || attempt >= SLUG_ATTEMPTS) throw error;
+      }
+    }
+  }
+
+  /** An explicit slug is never changed silently: a clash is a 409 with a free suggestion. */
+  async function withExplicitSlug<T>(ownerId: string, slug: string, write: () => Promise<T>) {
+    try {
+      return await write();
+    } catch (error) {
+      if (!(error instanceof SlugTakenError)) throw error;
+      throw slugTaken(await freeSlug(ownerId, () => slugCandidates(slug), slug));
+    }
+  }
+
+  /** Durations or default sent alone must still agree with the stored other half. */
+  async function checkDurations(ownerId: string, id: string, patch: EventTypeUpdate) {
+    if (patch.durations === undefined && patch.defaultDuration === undefined) return;
+    const current = found(await eventTypes.findById(ownerId, id));
+    const durations = patch.durations ?? current.durations;
+    const defaultDuration = patch.defaultDuration ?? current.defaultDuration;
+    if (!durations.includes(defaultDuration)) {
+      throw fieldError(['defaultDuration'], 'The default duration must be one of the durations');
+    }
+  }
+
+  return {
+    list: (ownerId: string) => eventTypes.list(ownerId),
+
+    get: async (ownerId: string, id: string) => found(await eventTypes.findById(ownerId, id)),
+
+    async create(ownerId: string, { slug, description, ...input }: EventTypeCreate) {
+      const create = (choice: SlugChoice) =>
+        eventTypes.create(ownerId, { ...input, description: description ?? null, slug: choice });
+      // Phase 4: invalidate slot cache
+      if (slug !== undefined) return withExplicitSlug(ownerId, slug, () => create(slug));
+      const base = slugify(input.title);
+      return retryingSlug(() => create(firstFreeOf(() => slugCandidates(base), base)));
+    },
+
+    async update(ownerId: string, id: string, patch: EventTypeUpdate) {
+      await checkDurations(ownerId, id, patch);
+      const write = async () => found(await eventTypes.update(ownerId, id, patch));
+      // Phase 4: invalidate slot cache
+      return patch.slug === undefined ? write() : withExplicitSlug(ownerId, patch.slug, write);
+    },
+
+    setActive: async (ownerId: string, id: string, active: boolean) =>
+      // Phase 4: invalidate slot cache
+      found(await eventTypes.setActive(ownerId, id, active)),
+
+    async duplicate(ownerId: string, id: string) {
+      const source = found(await eventTypes.findById(ownerId, id));
+      const slug = firstFreeOf(() => copySlugCandidates(source.slug), copyBase(source.slug));
+      return retryingSlug(async () =>
+        found(await eventTypes.duplicate(ownerId, id, { slug, title: copyTitle(source.title) })),
+      );
+    },
+
+    async delete(ownerId: string, id: string): Promise<void> {
+      if (!(await eventTypes.softDelete(ownerId, id))) throw notFound();
+      // Phase 4: invalidate slot cache
+    },
+
+    async reorder(ownerId: string, ids: readonly string[]) {
+      const reordered = await eventTypes.reorder(ownerId, ids);
+      if (reordered === null) {
+        throw new AppError(
+          ErrorCode.ORDER_MISMATCH,
+          400,
+          'Send every event type exactly once; the list changed, so reload it',
+        );
+      }
+      return reordered;
+    },
+  };
+}
+
+export type EventTypeService = ReturnType<typeof createEventTypeService>;

@@ -23,6 +23,11 @@ export const ErrorCode = {
   /** Unlinking Google would leave the account without any way to sign in. */
   PASSWORD_REQUIRED: 'PASSWORD_REQUIRED',
   UNSUPPORTED_MEDIA: 'UNSUPPORTED_MEDIA',
+
+  // Phase 3 — event types and availability
+  SLUG_TAKEN: 'SLUG_TAKEN',
+  ORDER_MISMATCH: 'ORDER_MISMATCH',
+  SCHEDULE_IS_DEFAULT: 'SCHEDULE_IS_DEFAULT',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

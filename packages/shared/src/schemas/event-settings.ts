@@ -1,0 +1,200 @@
+import { z } from 'zod';
+
+import { httpsUrl, ianaTimeZone, isoDate } from './common';
+
+/** Allowed "start a slot every N minutes" values; null means "every booked duration". */
+export const SLOT_STEPS = [5, 10, 15, 20, 30, 45, 60, 90, 120] as const;
+
+const NINETY_DAYS_MIN = 129_600;
+const THIRTY_DAYS_MIN = 43_200;
+
+const buffer = z
+  .number()
+  .int()
+  .min(0, 'Use 0 or more minutes')
+  .max(240, 'Use at most 4 hours')
+  .multipleOf(5, 'Use a multiple of 5 minutes');
+
+const policyNotice = z.number().int().min(0).max(THIRTY_DAYS_MIN, 'Use at most 30 days').nullable();
+
+const window = z.discriminatedUnion('type', [
+  z.strictObject({
+    type: z.literal('ROLLING'),
+    days: z.number().int().min(1, 'Use at least 1 day').max(365, 'Use at most 365 days'),
+    businessDays: z.boolean(),
+  }),
+  z
+    .strictObject({ type: z.literal('RANGE'), start: isoDate, end: isoDate })
+    .refine((range) => range.end >= range.start, {
+      path: ['end'],
+      message: 'The end date must be on or after the start date',
+    }),
+  z.strictObject({ type: z.literal('INDEFINITE') }),
+]);
+
+const guests = z.discriminatedUnion('allow', [
+  z.strictObject({ allow: z.literal(false) }),
+  z.strictObject({
+    allow: z.literal(true),
+    max: z.number().int().min(1, 'Allow at least 1 guest').max(10, 'Allow at most 10 guests'),
+  }),
+]);
+
+const timeZone = z.discriminatedUnion('mode', [
+  z.strictObject({ mode: z.literal('INVITEE') }),
+  z.strictObject({ mode: z.literal('FIXED'), zone: ianaTimeZone }),
+]);
+
+/**
+ * The full settings object (PUT semantics). Nested unions make invalid combinations
+ * unrepresentable; `toSettingsRow` / `fromSettingsRow` flatten to and from the table columns.
+ */
+export const eventSettingsSchema = z
+  .strictObject({
+    bufferBeforeMin: buffer,
+    bufferAfterMin: buffer,
+    minNoticeMin: z
+      .number()
+      .int()
+      .min(0, 'Use 0 or more minutes')
+      .max(NINETY_DAYS_MIN, 'Use at most 90 days'),
+    window,
+    slotStepMin: z
+      .number()
+      .int()
+      .refine((step) => (SLOT_STEPS as readonly number[]).includes(step), 'Choose a listed step')
+      .nullable(),
+    dailyLimit: z.number().int().min(1, 'Use at least 1').max(50, 'Use at most 50').nullable(),
+    weeklyLimit: z.number().int().min(1, 'Use at least 1').max(250, 'Use at most 250').nullable(),
+    scheduleId: z.uuid('Choose a schedule').nullable(),
+    guests,
+    redirectUrl: httpsUrl.nullable(),
+    timeZone,
+    reschedulePolicy: z.strictObject({
+      rescheduleMinNoticeMin: policyNotice,
+      cancelMinNoticeMin: policyNotice,
+      maxReschedules: z.number().int().min(0).max(10, 'Use at most 10').nullable(),
+    }),
+  })
+  .superRefine((settings, ctx) => {
+    if (
+      settings.dailyLimit !== null &&
+      settings.weeklyLimit !== null &&
+      settings.weeklyLimit < settings.dailyLimit
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['weeklyLimit'],
+        message: 'Weekly limit must be at least the daily limit',
+      });
+    }
+  });
+
+export type EventSettingsInput = z.input<typeof eventSettingsSchema>;
+export type EventSettings = z.output<typeof eventSettingsSchema>;
+
+/** The `event_type_settings` columns (dates as YYYY-MM-DD; the repository converts to Date). */
+export interface SettingsRow {
+  bufferBeforeMin: number;
+  bufferAfterMin: number;
+  minNoticeMin: number;
+  windowType: 'ROLLING' | 'RANGE' | 'INDEFINITE';
+  windowRollingDays: number | null;
+  windowBusinessDays: boolean;
+  windowStartDate: string | null;
+  windowEndDate: string | null;
+  slotStepMin: number | null;
+  dailyLimit: number | null;
+  weeklyLimit: number | null;
+  scheduleId: string | null;
+  allowGuests: boolean;
+  maxGuests: number;
+  redirectUrl: string | null;
+  timeZoneMode: 'INVITEE' | 'FIXED';
+  fixedTimeZone: string | null;
+  rescheduleMinNoticeMin: number | null;
+  cancelMinNoticeMin: number | null;
+  maxReschedules: number | null;
+}
+
+function windowColumns(settingsWindow: EventSettings['window']) {
+  switch (settingsWindow.type) {
+    case 'ROLLING':
+      return {
+        windowType: 'ROLLING' as const,
+        windowRollingDays: settingsWindow.days,
+        windowBusinessDays: settingsWindow.businessDays,
+        windowStartDate: null,
+        windowEndDate: null,
+      };
+    case 'RANGE':
+      return {
+        windowType: 'RANGE' as const,
+        windowRollingDays: null,
+        windowBusinessDays: false,
+        windowStartDate: settingsWindow.start,
+        windowEndDate: settingsWindow.end,
+      };
+    case 'INDEFINITE':
+      return {
+        windowType: 'INDEFINITE' as const,
+        windowRollingDays: null,
+        windowBusinessDays: false,
+        windowStartDate: null,
+        windowEndDate: null,
+      };
+  }
+}
+
+export function toSettingsRow(settings: EventSettings): SettingsRow {
+  return {
+    bufferBeforeMin: settings.bufferBeforeMin,
+    bufferAfterMin: settings.bufferAfterMin,
+    minNoticeMin: settings.minNoticeMin,
+    ...windowColumns(settings.window),
+    slotStepMin: settings.slotStepMin,
+    dailyLimit: settings.dailyLimit,
+    weeklyLimit: settings.weeklyLimit,
+    scheduleId: settings.scheduleId,
+    allowGuests: settings.guests.allow,
+    maxGuests: settings.guests.allow ? settings.guests.max : 0,
+    redirectUrl: settings.redirectUrl,
+    timeZoneMode: settings.timeZone.mode,
+    fixedTimeZone: settings.timeZone.mode === 'FIXED' ? settings.timeZone.zone : null,
+    ...settings.reschedulePolicy,
+  };
+}
+
+function windowOf(row: SettingsRow): EventSettings['window'] {
+  if (row.windowType === 'RANGE' && row.windowStartDate !== null && row.windowEndDate !== null) {
+    return { type: 'RANGE', start: row.windowStartDate, end: row.windowEndDate };
+  }
+  if (row.windowType === 'ROLLING' && row.windowRollingDays !== null) {
+    return { type: 'ROLLING', days: row.windowRollingDays, businessDays: row.windowBusinessDays };
+  }
+  return { type: 'INDEFINITE' };
+}
+
+export function fromSettingsRow(row: SettingsRow): EventSettings {
+  return {
+    bufferBeforeMin: row.bufferBeforeMin,
+    bufferAfterMin: row.bufferAfterMin,
+    minNoticeMin: row.minNoticeMin,
+    window: windowOf(row),
+    slotStepMin: row.slotStepMin,
+    dailyLimit: row.dailyLimit,
+    weeklyLimit: row.weeklyLimit,
+    scheduleId: row.scheduleId,
+    guests: row.allowGuests ? { allow: true, max: row.maxGuests } : { allow: false },
+    redirectUrl: row.redirectUrl,
+    timeZone:
+      row.timeZoneMode === 'FIXED' && row.fixedTimeZone !== null
+        ? { mode: 'FIXED', zone: row.fixedTimeZone }
+        : { mode: 'INVITEE' },
+    reschedulePolicy: {
+      rescheduleMinNoticeMin: row.rescheduleMinNoticeMin,
+      cancelMinNoticeMin: row.cancelMinNoticeMin,
+      maxReschedules: row.maxReschedules,
+    },
+  };
+}

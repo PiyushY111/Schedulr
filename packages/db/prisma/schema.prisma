@@ -86,6 +86,8 @@ model User {
 
   sessions           Session[]
   verificationTokens VerificationToken[]
+  eventTypes         EventType[]
+  schedules          Schedule[]
 
   @@map("users")
 }
@@ -126,4 +128,160 @@ model VerificationToken {
 
   @@index([userId, purpose])
   @@map("verification_tokens")
+}
+
+// --- Phase 3: event types and availability ------------------------------------------------
+// Raw SQL in migration *_scheduling_constraints: partial unique slug index, check constraints,
+// one default schedule per owner, and the btree_gist exclusion constraint on weekly rules.
+// Wall-clock data (weekday + minutes, dates) is stored as-is with the schedule's IANA zone.
+
+enum EventKind {
+  ONE_ON_ONE // GROUP (Phase 12), COLLECTIVE / ROUND_ROBIN (Phase 13)
+
+  @@map("event_kind")
+}
+
+enum EventVisibility {
+  PUBLIC
+  SECRET
+
+  @@map("event_visibility")
+}
+
+enum WindowType {
+  ROLLING
+  RANGE
+  INDEFINITE
+
+  @@map("window_type")
+}
+
+enum TimeZoneMode {
+  INVITEE
+  FIXED
+
+  @@map("time_zone_mode")
+}
+
+enum OverrideSource {
+  MANUAL
+  HOLIDAY // written in Phase 9
+
+  @@map("override_source")
+}
+
+model EventType {
+  id              String          @id @default(uuid()) @db.Uuid
+  ownerId         String          @map("owner_id") @db.Uuid
+  /// Unique per owner among non-deleted rows (partial index).
+  slug            String          @db.Citext
+  title           String          @db.VarChar(120)
+  description     String?         @db.VarChar(5000)
+  /// Minutes, sorted ascending.
+  durations       Int[]
+  defaultDuration Int             @map("default_duration")
+  kind            EventKind       @default(ONE_ON_ONE)
+  visibility      EventVisibility @default(PUBLIC)
+  color           String          @default("#2563eb") @db.Char(7)
+  /// Phase 5 (conferencing); not editable before then.
+  locations       Json            @default("[]")
+  position        Int
+  active          Boolean         @default(true)
+  deletedAt       DateTime?       @map("deleted_at") @db.Timestamptz(3)
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  owner    User               @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  settings EventTypeSettings?
+
+  @@index([ownerId, position])
+  @@map("event_types")
+}
+
+model EventTypeSettings {
+  eventTypeId            String       @id @map("event_type_id") @db.Uuid
+  bufferBeforeMin        Int          @default(0) @map("buffer_before_min")
+  bufferAfterMin         Int          @default(0) @map("buffer_after_min")
+  minNoticeMin           Int          @default(240) @map("min_notice_min")
+  windowType             WindowType   @default(ROLLING) @map("window_type")
+  windowRollingDays      Int?         @default(60) @map("window_rolling_days")
+  windowBusinessDays     Boolean      @default(false) @map("window_business_days")
+  windowStartDate        DateTime?    @map("window_start_date") @db.Date
+  windowEndDate          DateTime?    @map("window_end_date") @db.Date
+  /// Null = step by the booked duration.
+  slotStepMin            Int?         @map("slot_step_min")
+  dailyLimit             Int?         @map("daily_limit")
+  weeklyLimit            Int?         @map("weekly_limit")
+  /// Null = the owner's default schedule.
+  scheduleId             String?      @map("schedule_id") @db.Uuid
+  allowGuests            Boolean      @default(false) @map("allow_guests")
+  maxGuests              Int          @default(0) @map("max_guests")
+  redirectUrl            String?      @map("redirect_url") @db.VarChar(2048)
+  timeZoneMode           TimeZoneMode @default(INVITEE) @map("time_zone_mode")
+  fixedTimeZone          String?      @map("fixed_time_zone")
+  rescheduleMinNoticeMin Int?         @map("reschedule_min_notice_min")
+  cancelMinNoticeMin     Int?         @map("cancel_min_notice_min")
+  maxReschedules         Int?         @map("max_reschedules")
+  updatedAt              DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  eventType EventType @relation(fields: [eventTypeId], references: [id], onDelete: Cascade)
+  schedule  Schedule? @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+
+  @@index([scheduleId])
+  @@map("event_type_settings")
+}
+
+model Schedule {
+  id        String   @id @default(uuid()) @db.Uuid
+  ownerId   String   @map("owner_id") @db.Uuid
+  name      String   @db.VarChar(80)
+  /// IANA zone the weekly rules and override dates are written in.
+  timeZone  String   @map("time_zone")
+  /// At most one per owner (partial unique index).
+  isDefault Boolean  @default(false) @map("is_default")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  owner         User                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  rules         AvailabilityRule[]
+  overrides     DateOverride[]
+  eventSettings EventTypeSettings[]
+
+  @@index([ownerId])
+  @@map("schedules")
+}
+
+model AvailabilityRule {
+  id          String @id @default(uuid()) @db.Uuid
+  scheduleId  String @map("schedule_id") @db.Uuid
+  /// ISO weekday: 1 (Mon) … 7 (Sun).
+  weekday     Int
+  /// 0 … 1439
+  startMinute Int    @map("start_minute")
+  /// 1 … 1440 (1440 = 24:00)
+  endMinute   Int    @map("end_minute")
+
+  schedule Schedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+
+  /// Serves "rules for a schedule and weekday, ordered by start".
+  @@index([scheduleId, weekday, startMinute])
+  @@map("availability_rules")
+}
+
+model DateOverride {
+  id          String         @id @default(uuid()) @db.Uuid
+  scheduleId  String         @map("schedule_id") @db.Uuid
+  /// Wall-clock date in schedule.timeZone (UTC-midnight Date in JS: use toIsoDate / fromIsoDate).
+  date        DateTime       @db.Date
+  unavailable Boolean
+  /// [{ startMinute, endMinute }]
+  ranges      Json           @default("[]")
+  source      OverrideSource @default(MANUAL)
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  schedule Schedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+
+  @@unique([scheduleId, date])
+  @@map("date_overrides")
 }

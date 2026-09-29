@@ -1,8 +1,10 @@
-import { Calendar, LayoutDashboard, Menu, Settings } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { Calendar, LayoutDashboard, LogOut, Menu, Settings } from 'lucide-react';
 import * as React from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
+import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 
 import {
+  Alert,
   Button,
   Sheet,
   SheetContent,
@@ -10,9 +12,66 @@ import {
   SheetHeader,
   SheetTitle,
   SheetTrigger,
+  toast,
 } from '@scheduler/ui';
 
 import { ThemeToggle } from '../../components/theme-toggle.tsx';
+import { meQueryOptions, useLogout, useResendVerification } from '../../features/auth/api.ts';
+import { formErrorMessage } from '../../lib/form-errors.ts';
+
+/** Decision D5: unverified owners can use the dashboard; this banner nudges them. */
+function UnverifiedBanner({ email }: { email: string }) {
+  const resend = useResendVerification();
+  return (
+    <Alert
+      variant="warning"
+      className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+    >
+      <p aria-live="polite">
+        {resend.isSuccess
+          ? `We sent a new verification link to ${email}.`
+          : resend.isError
+            ? formErrorMessage(resend.error)
+            : `Please verify ${email}. Check your inbox for the link.`}
+      </p>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={resend.isPending || resend.isSuccess}
+        onClick={() => {
+          resend.mutate();
+        }}
+      >
+        Resend email
+      </Button>
+    </Alert>
+  );
+}
+
+function LogoutButton() {
+  const navigate = useNavigate();
+  const logout = useLogout();
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      disabled={logout.isPending}
+      onClick={() => {
+        logout.mutate(undefined, {
+          onSuccess: () => {
+            void navigate('/auth/login', { replace: true });
+          },
+          onError: () => {
+            toast.error('Could not log out. Please try again.');
+          },
+        });
+      }}
+    >
+      <LogOut className="h-4 w-4" aria-hidden="true" />
+      <span>Log out</span>
+    </Button>
+  );
+}
 
 const navItems = [
   { label: 'Dashboard', href: '/app', icon: LayoutDashboard },
@@ -21,6 +80,7 @@ const navItems = [
 
 export function OwnerLayout() {
   const [mobileOpen, setMobileOpen] = React.useState(false);
+  const { data: me } = useQuery(meQueryOptions);
 
   return (
     <div className="flex min-h-screen flex-col lg:flex-row bg-background">
@@ -118,11 +178,13 @@ export function OwnerLayout() {
           </div>
           <div className="flex items-center gap-3">
             <ThemeToggle />
+            <LogoutButton />
           </div>
         </header>
 
         {/* Content body */}
         <main id="main" className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+          {me && !me.emailVerified && <UnverifiedBanner email={me.email} />}
           <Outlet />
         </main>
       </div>

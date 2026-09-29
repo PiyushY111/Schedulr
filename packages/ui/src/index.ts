@@ -6,3 +6,8 @@ export * from './components/dropdown-menu.tsx';
 export * from './components/skeleton.tsx';
 export * from './components/sonner.tsx';
 export { toast } from 'sonner';
+export * from './components/input.tsx';
+export * from './components/badge.tsx';
+export * from './components/alert.tsx';
+export * from './components/avatar.tsx';
+export * from './components/dialog.tsx';

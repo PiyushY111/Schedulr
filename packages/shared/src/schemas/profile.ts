@@ -73,6 +73,14 @@ export const publicProfileSchema = z.strictObject({
   timeZone: z.string(),
 });
 
+/** Cloudinary's upload response, forwarded by the browser to prove the upload happened. */
+export const avatarCompleteSchema = z.strictObject({
+  publicId: z.string().min(1).max(255),
+  version: z.int().positive(),
+  signature: z.string().regex(/^[\da-f]{40,128}$/),
+});
+
+export type AvatarComplete = z.infer<typeof avatarCompleteSchema>;
 export type ProfileUpdate = z.infer<typeof profileUpdateSchema>;
 export type PreferencesUpdate = z.infer<typeof preferencesUpdateSchema>;
 export type PublicProfile = z.infer<typeof publicProfileSchema>;

@@ -1,9 +1,17 @@
-import type { Me } from '@scheduler/shared';
+import type { Me, PublicProfile } from '@scheduler/shared';
 
 import type { UserRecord } from './user.repository';
 
+/** Delivery URL for a stored avatar (MediaPort.deliveryUrl); null when media is not configured. */
+export type AvatarUrlFn = (publicId: string, version: number) => string | null;
+
+const avatarOf = (user: UserRecord, avatarUrl: AvatarUrlFn) =>
+  user.avatarPublicId === null || user.avatarVersion === null
+    ? null
+    : avatarUrl(user.avatarPublicId, user.avatarVersion);
+
 /** The API's view of the signed-in user. Never includes the password hash or Google subject. */
-export function toMe(user: UserRecord): Me {
+export function toMe(user: UserRecord, avatarUrl: AvatarUrlFn): Me {
   return {
     id: user.id,
     email: user.email,
@@ -11,8 +19,7 @@ export function toMe(user: UserRecord): Me {
     name: user.name,
     username: user.username,
     bio: user.bio,
-    // Derived from avatarPublicId/avatarVersion by the Cloudinary URL builder in M9.
-    avatarUrl: null,
+    avatarUrl: avatarOf(user, avatarUrl),
     timeZone: user.timeZone,
     locale: user.locale,
     weekStart: user.weekStart,
@@ -21,3 +28,28 @@ export function toMe(user: UserRecord): Me {
     googleLinked: user.googleSub !== null,
   };
 }
+
+/**
+ * The ONLY way user data reaches public routes. Picks fields explicitly (never spreads the row),
+ * so a new column can never leak by accident: no email, id, googleSub or password hash.
+ */
+export function toPublicProfile(user: UserRecord, avatarUrl: AvatarUrlFn): PublicProfile {
+  return {
+    username: user.username,
+    name: user.name,
+    bio: user.bio,
+    avatarUrl: avatarOf(user, avatarUrl),
+    timeZone: user.timeZone,
+  };
+}
+
+/** Mappers bound to the configured media, injected wherever users are rendered. */
+export interface UserViews {
+  me(user: UserRecord): Me;
+  publicProfile(user: UserRecord): PublicProfile;
+}
+
+export const createUserViews = (avatarUrl: AvatarUrlFn): UserViews => ({
+  me: (user) => toMe(user, avatarUrl),
+  publicProfile: (user) => toPublicProfile(user, avatarUrl),
+});

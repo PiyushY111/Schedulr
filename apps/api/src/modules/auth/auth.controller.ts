@@ -9,19 +9,20 @@ import type { Csrf } from '../../middleware/csrf';
 
 import { authRequestContext, respondSignedIn } from './auth-http';
 import type { AuthCookieEnv } from './auth-http';
-import { toMe } from './auth.mapper';
+import type { UserViews } from './auth.mapper';
 import type { AuthService, SignedIn } from './auth.service';
 
 export interface AuthControllerDeps {
   auth: AuthService;
   csrf: Csrf;
   env: AuthCookieEnv;
+  views: UserViews;
 }
 
-export function createAuthController({ auth, csrf, env }: AuthControllerDeps) {
+export function createAuthController({ auth, csrf, env, views }: AuthControllerDeps) {
   const requestContext = (req: Parameters<RequestHandler>[0]) => authRequestContext(req, env);
   const signIn = (res: Parameters<RequestHandler>[1], status: number, signedIn: SignedIn) => {
-    respondSignedIn(res, { env, csrf }, status, signedIn);
+    respondSignedIn(res, { env, csrf, views }, status, signedIn);
   };
 
   const setupStatus: RequestHandler = async (_req, res) => {
@@ -45,7 +46,7 @@ export function createAuthController({ auth, csrf, env }: AuthControllerDeps) {
 
   const me: RequestHandler = async (req, res) => {
     if (req.auth === undefined) throw new UnauthorizedError();
-    res.json(apiSuccess({ me: toMe(await auth.me(req.auth)) }));
+    res.json(apiSuccess({ me: views.me(await auth.me(req.auth)) }));
   };
 
   return { setupStatus, signup, login, logout, me };

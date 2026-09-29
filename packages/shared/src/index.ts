@@ -21,6 +21,7 @@ export { AUTH_TOKEN_TTL_MINUTES } from './constants/auth-tokens';
 export type { AuthTokenPurpose } from './constants/auth-tokens';
 export { normaliseUsername } from './schemas/username';
 export {
+  avatarCompleteSchema,
   BIO_MAX_LENGTH,
   LOCALES,
   preferencesUpdateSchema,
@@ -36,6 +37,7 @@ export type {
   ProfileUpdate,
   PublicProfile,
   UsernameIssue,
+  AvatarComplete,
 } from './schemas/profile';
 export {
   changeEmailSchema,
@@ -43,3 +45,76 @@ export {
   confirmEmailChangeSchema,
 } from './schemas/account';
 export type { ChangeEmailInput, ChangePasswordInput } from './schemas/account';
+export {
+  AVATAR_FORMATS,
+  AVATAR_MAX_BYTES,
+  AVATAR_MAX_DIMENSION,
+  AVATAR_MIME_TYPES,
+  AVATAR_MIN_DIMENSION,
+  buildAvatarUrl,
+} from './media/avatar';
+export { formatMinute, MINUTES_PER_DAY, normaliseRanges, parseTime } from './time-of-day';
+export type { MinuteRange } from './time-of-day';
+export { slugify } from './slugify';
+export {
+  hexColor,
+  httpsUrl,
+  ianaTimeZone,
+  isoDate,
+  minuteOfDay,
+  slug,
+  SLUG_MAX_LENGTH,
+  timeRange,
+} from './schemas/common';
+export {
+  DEFAULT_EVENT_COLOR,
+  DURATION_MAX,
+  DURATION_MIN,
+  DURATIONS_MAX_COUNT,
+  EVENT_KINDS,
+  EVENT_VISIBILITIES,
+  eventTypeActiveSchema,
+  eventTypeCreateSchema,
+  eventTypeOrderSchema,
+  eventTypeSchema,
+  eventTypeUpdateSchema,
+  MAX_EVENT_TYPES,
+} from './schemas/event-type';
+export type {
+  EventTypeCreate,
+  EventTypeOrder,
+  EventTypeUpdate,
+  EventTypeView,
+} from './schemas/event-type';
+export {
+  eventSettingsSchema,
+  fromSettingsRow,
+  SLOT_STEPS,
+  toSettingsRow,
+} from './schemas/event-settings';
+export type { EventSettings, EventSettingsInput, SettingsRow } from './schemas/event-settings';
+export {
+  MAX_RANGES_PER_DAY,
+  MAX_WEEKLY_RULES,
+  scheduleCreateSchema,
+  scheduleUpdateSchema,
+  weeklyRuleSchema,
+  weeklyRulesBodySchema,
+  weeklyRulesSchema,
+} from './schemas/schedule';
+export type { ScheduleCreate, ScheduleUpdate, WeeklyRule } from './schemas/schedule';
+export {
+  MAX_OVERRIDE_DATES,
+  MAX_OVERRIDE_RANGE_DAYS,
+  overrideBulkSchema,
+  overrideDatesSchema,
+  overrideRangeQuerySchema,
+  overrideSchema,
+} from './schemas/date-override';
+export type {
+  OverrideBulk,
+  OverrideDates,
+  OverrideRangeQuery,
+  OverrideView,
+} from './schemas/date-override';
+export { addDays, daysBetween, isoWeekday, todayIn } from './calendar-date';

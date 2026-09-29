@@ -47,7 +47,7 @@ export function createAuthEmails({ verification, emailQueue, webUrl }: AuthEmail
       await enqueueAuthEmail(emailQueue, {
         kind: 'email-change',
         to: newEmail,
-        data: { name: user.name, link: link('/auth/confirm-email', token) },
+        data: { name: user.name, link: link('/app/settings/confirm-email', token) },
         dedupeId: tokenId,
       });
     },

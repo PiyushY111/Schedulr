@@ -12,9 +12,16 @@ import { authRoutes } from './modules/auth/auth.routes';
 import { createEmailVerificationController } from './modules/auth/email-verification.controller';
 import { googleAuthRoutes } from './modules/auth/google/google-auth.routes';
 import { createPasswordResetController } from './modules/auth/password-reset.controller';
+import { avatarRoutes } from './modules/avatar/avatar.routes';
+import { createEventSettingsController } from './modules/event-types/event-settings.controller';
+import { createEventTypesController } from './modules/event-types/event-types.controller';
+import { createEventTypeViews } from './modules/event-types/event-types.mapper';
+import { eventTypesRoutes } from './modules/event-types/event-types.routes';
 import { metaRoutes } from './modules/meta/routes';
 import { profileRoutes } from './modules/profile/profile.routes';
 import { publicProfileRoutes } from './modules/public-profile/public-profile.routes';
+import { createSchedulesController } from './modules/schedules/schedules.controller';
+import { schedulesRoutes } from './modules/schedules/schedules.routes';
 
 /**
  * Everything under /api/v1. Secure by default: only the routers mounted before the owner guard
@@ -27,22 +34,24 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
 
   // Public
   mount(router, '/', metaRoutes(deps.env.NODE_ENV));
-  const { csrf } = services;
+  const { csrf, views } = services;
   const auth = authRoutes({
     csrf,
-    auth: createAuthController({ auth: services.auth, csrf, env: deps.env }),
-    emailVerification: createEmailVerificationController(services.emailVerification),
+    auth: createAuthController({ auth: services.auth, csrf, env: deps.env, views }),
+    emailVerification: createEmailVerificationController(services.emailVerification, views),
     passwordReset: createPasswordResetController({
       service: services.passwordReset,
       background: services.background,
       csrf,
       env: deps.env,
+      views,
     }),
     google: googleAuthRoutes({
       google: services.google,
       csrf,
       env: deps.env,
       startLimiter: services.googleStartLimiter,
+      views,
     }),
     limiters: services.limiters,
   });
@@ -54,8 +63,21 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
   // callers get 401, not 403.
   const owner = Router();
   owner.use(requireAuth, requireOwner, csrf.protect);
-  mount(owner, '/me', accountRoutes(createAccountController(services.account)));
-  mount(owner, '/', profileRoutes(services.profile, services.usernameCheckLimiter));
+  mount(owner, '/me/avatar', avatarRoutes(services.avatars, services.avatarLimiter, views));
+  mount(owner, '/me', accountRoutes(createAccountController(services.account, views)));
+  mount(
+    owner,
+    '/event-types',
+    eventTypesRoutes(
+      createEventTypesController(
+        services.eventTypes,
+        createEventTypeViews(deps.env.WEB_PUBLIC_URL),
+      ),
+      createEventSettingsController(services.eventSettings),
+    ),
+  );
+  mount(owner, '/schedules', schedulesRoutes(createSchedulesController(services.schedules)));
+  mount(owner, '/', profileRoutes(services.profile, services.usernameCheckLimiter, views));
   mount(router, '/', owner);
   return router;
 }

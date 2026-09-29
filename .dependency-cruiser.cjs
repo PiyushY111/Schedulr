@@ -52,6 +52,8 @@ module.exports = {
         pathNot: [
           '^apps/[^/]+/src/.*repository\\.ts$',
           '^apps/[^/]+/src/lib/db\\.ts$',
+          // Maps Prisma/Postgres errors for repositories (reads error types only).
+          '^apps/api/src/lib/db-errors\\.ts$',
           '^apps/worker/src/.*dead-letter[^/]*\\.ts$',
           '^packages/db/',
           '^packages/testing/',

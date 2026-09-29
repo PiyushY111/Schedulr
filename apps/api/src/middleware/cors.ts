@@ -9,5 +9,7 @@ export function cors(allowedOrigins: readonly string[]): RequestHandler {
       callback(null, origin === undefined || allowed.has(origin));
     },
     credentials: true,
+    // Read by the web client: the CSRF token re-issued after login/logout, and lockout timing.
+    exposedHeaders: ['X-CSRF-Token', 'Retry-After'],
   });
 }

@@ -16,7 +16,7 @@ import { requireOwner } from '../../../middleware/require-owner';
 import { validate } from '../../../middleware/validate';
 import { authRequestContext } from '../auth-http';
 import type { AuthCookieEnv } from '../auth-http';
-import { toMe } from '../auth.mapper';
+import type { UserViews } from '../auth.mapper';
 
 import type { GoogleAuthService, GoogleCallbackResult } from './google-auth.service';
 import { GOOGLE_INTENTS, OAUTH_STATE_TTL_SEC } from './oauth-state.store';
@@ -43,10 +43,17 @@ export interface GoogleRouteDeps {
   csrf: Csrf;
   env: GoogleRouteEnv;
   startLimiter: RateLimiterRedis;
+  views: UserViews;
 }
 
 /** `/api/v1/auth/google/*`. The callback is a GET (CSRF exempt): the state + cookie protect it. */
-export function googleAuthRoutes({ google, csrf, env, startLimiter }: GoogleRouteDeps): Router {
+export function googleAuthRoutes({
+  google,
+  csrf,
+  env,
+  startLimiter,
+  views,
+}: GoogleRouteDeps): Router {
   const router = Router();
   const cookieName = stateCookieName(isSecureCookieEnv(env));
   const stateCookie = {
@@ -109,7 +116,7 @@ export function googleAuthRoutes({ google, csrf, env, startLimiter }: GoogleRout
 
   router.delete('/', requireAuth, requireOwner, async (req, res) => {
     if (req.auth === undefined) throw new UnauthorizedError();
-    res.json(apiSuccess({ me: toMe(await google.unlink(req.auth)) }));
+    res.json(apiSuccess({ me: views.me(await google.unlink(req.auth)) }));
   });
 
   return router;

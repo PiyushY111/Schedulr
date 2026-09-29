@@ -1,4 +1,4 @@
-import { QueryClient } from '@tanstack/react-query';
+import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
 
 import { ApiError } from './api-client.ts';
 
@@ -11,8 +11,25 @@ export function shouldRetryQuery(failureCount: number, error: unknown): boolean 
   return failureCount < 2;
 }
 
+const sessionLostHandlers = new WeakMap<QueryClient, () => void>();
+
+/**
+ * What to do when a request finds the session gone (`UNAUTHORIZED`: revoked on another device,
+ * expired). Not `INVALID_CREDENTIALS`, which is a failed login, not a lost session.
+ */
+export function onSessionLost(client: QueryClient, handler: () => void): void {
+  sessionLostHandlers.set(client, handler);
+}
+
 export function createQueryClient(): QueryClient {
-  return new QueryClient({
+  const notify = (error: unknown) => {
+    if (error instanceof ApiError && error.code === 'UNAUTHORIZED') {
+      sessionLostHandlers.get(client)?.();
+    }
+  };
+  const client: QueryClient = new QueryClient({
+    queryCache: new QueryCache({ onError: notify }),
+    mutationCache: new MutationCache({ onError: notify }),
     defaultOptions: {
       queries: {
         staleTime: 30_000,
@@ -25,6 +42,7 @@ export function createQueryClient(): QueryClient {
       },
     },
   });
+  return client;
 }
 
 export const queryClient = createQueryClient();

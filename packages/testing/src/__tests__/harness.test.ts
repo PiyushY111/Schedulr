@@ -32,7 +32,7 @@ const migrationCount = async () => {
 
 describe('global setup', () => {
   it('applies every migration to the test database', async () => {
-    expect(await migrationCount()).toBe(4);
+    expect(await migrationCount()).toBe(7);
   });
 
   it('enables the btree_gist and citext extensions', async () => {
@@ -69,7 +69,7 @@ describe('truncateAll', () => {
     await truncateAll(prisma);
 
     expect(await prisma.deadLetterJob.count()).toBe(0);
-    expect(await migrationCount()).toBe(4);
+    expect(await migrationCount()).toBe(7);
   });
 });
 
@@ -81,7 +81,7 @@ describe('startPostgres with TEST_DATABASE_URL', { timeout: PRISMA_CLI_TIMEOUT_M
     await service.stop();
 
     expect(service.url).toBe(url);
-    expect(await migrationCount()).toBe(4);
+    expect(await migrationCount()).toBe(7);
   });
 });
 

@@ -11,6 +11,12 @@ describe('cors', () => {
     expect(res.headers['access-control-allow-credentials']).toBe('true');
   });
 
+  it('lets the web app read the re-issued CSRF token and Retry-After', async () => {
+    const res = await request(appWith()).get('/health').set('origin', 'http://localhost:5173');
+
+    expect(res.headers['access-control-expose-headers']).toBe('X-CSRF-Token,Retry-After');
+  });
+
   it('sends no CORS headers for an unlisted origin', async () => {
     const res = await request(appWith()).get('/health').set('origin', 'https://evil.example');
 

@@ -8,6 +8,7 @@ export interface ProfileRepository {
   /** @throws UniqueViolationError (username taken; the unique index decides races) */
   updateProfile(userId: string, patch: ProfileUpdate): Promise<UserRecord>;
   updatePreferences(userId: string, patch: PreferencesUpdate): Promise<UserRecord>;
+  setAvatar(userId: string, publicId: string | null, version: number | null): Promise<UserRecord>;
   /** Case-insensitive (citext). */
   findByUsername(username: string): Promise<UserRecord | null>;
 }
@@ -26,6 +27,8 @@ export function createProfileRepository(prisma: Database): ProfileRepository {
       ),
     updatePreferences: (userId, patch) =>
       prisma.user.update({ where: { id: userId }, data: defined(patch) }),
+    setAvatar: (userId, avatarPublicId, avatarVersion) =>
+      prisma.user.update({ where: { id: userId }, data: { avatarPublicId, avatarVersion } }),
     findByUsername: (username) => prisma.user.findUnique({ where: { username } }),
   };
 }

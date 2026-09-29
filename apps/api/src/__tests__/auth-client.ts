@@ -10,6 +10,7 @@ export interface AuthClient {
   /** Sends the current CSRF token; picks up a re-issued one from the response. */
   post(path: string, body?: object): Promise<Response>;
   patch(path: string, body?: object): Promise<Response>;
+  put(path: string, body?: object): Promise<Response>;
   delete(path: string): Promise<Response>;
   /** A POST with no CSRF header, for negative tests. */
   postWithoutCsrf(path: string, body?: object): Promise<Response>;
@@ -27,6 +28,8 @@ export async function authClient(app: Express, ip = '203.0.113.10'): Promise<Aut
   // share a port with an IPv4-only local app and get its responses (see memory: port collision).
   const server = app.listen(0, '127.0.0.1');
   server.unref();
+  // Wait for the bind: an unbound server makes supertest start its own on `::`.
+  await new Promise<void>((resolve) => server.once('listening', resolve));
   const agent = request.agent(server);
   let csrfToken = '';
 
@@ -53,6 +56,14 @@ export async function authClient(app: Express, ip = '203.0.113.10'): Promise<Aut
       remember(
         await agent
           .patch(path)
+          .set('X-Forwarded-For', ip)
+          .set(CSRF_HEADER, csrfToken)
+          .send(body ?? {}),
+      ),
+    put: async (path, body) =>
+      remember(
+        await agent
+          .put(path)
           .set('X-Forwarded-For', ip)
           .set(CSRF_HEADER, csrfToken)
           .send(body ?? {}),

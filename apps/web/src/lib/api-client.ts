@@ -7,6 +7,8 @@ export class ApiError extends Error {
   readonly status: number;
   readonly requestId?: string | undefined;
   readonly details?: unknown;
+  /** From `Retry-After` (e.g. 429 ACCOUNT_LOCKED / RATE_LIMITED). */
+  readonly retryAfterSec?: number | undefined;
 
   constructor(opts: {
     message: string;
@@ -14,6 +16,7 @@ export class ApiError extends Error {
     status: number;
     requestId?: string | undefined;
     details?: unknown;
+    retryAfterSec?: number | undefined;
   }) {
     super(opts.message);
     this.name = 'ApiError';
@@ -21,8 +24,17 @@ export class ApiError extends Error {
     this.status = opts.status;
     this.requestId = opts.requestId;
     this.details = opts.details;
+    this.retryAfterSec = opts.retryAfterSec;
   }
 }
+
+const CSRF_HEADER = 'X-CSRF-Token';
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+const retryAfterOf = (response: Response) => {
+  const seconds = Number(response.headers.get('Retry-After'));
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : undefined;
+};
 
 export interface RequestOptions {
   signal?: AbortSignal | undefined;
@@ -30,8 +42,15 @@ export interface RequestOptions {
   query?: Record<string, string | number | boolean | undefined | null> | undefined;
 }
 
+/**
+ * Fetch wrapper for the API envelope. CSRF (M1 signed double-submit) is handled here:
+ * the token is fetched once before the first unsafe request, replaced whenever a response
+ * re-issues it (login / signup / logout / reset), and refreshed once on 403 CSRF_INVALID.
+ */
 export class ApiClient {
   private readonly baseUrl: string;
+  private csrfToken: string | undefined;
+  private csrfRequest: Promise<string> | undefined;
 
   constructor(baseUrl: string = env.VITE_API_URL) {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
@@ -53,10 +72,46 @@ export class ApiClient {
     return url.toString();
   }
 
+  /** Forget the token (tests; the next unsafe request fetches a fresh one). */
+  resetCsrf(): void {
+    this.csrfToken = undefined;
+    this.csrfRequest = undefined;
+  }
+
+  private csrf(): Promise<string> {
+    if (this.csrfToken !== undefined) return Promise.resolve(this.csrfToken);
+    this.csrfRequest ??= this.send<{ token: string }>('GET', '/auth/csrf', {})
+      .then(({ token }) => {
+        this.csrfToken = token;
+        return token;
+      })
+      .finally(() => {
+        this.csrfRequest = undefined;
+      });
+    return this.csrfRequest;
+  }
+
   private async request<T>(
     method: string,
     path: string,
     options: RequestOptions & { body?: unknown } = {},
+  ): Promise<T> {
+    if (SAFE_METHODS.has(method)) return this.send<T>(method, path, options);
+    try {
+      return await this.send<T>(method, path, options, await this.csrf());
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.code !== 'CSRF_INVALID') throw error;
+      // The session changed under us (e.g. revoked elsewhere): one fresh token, one retry.
+      this.resetCsrf();
+      return this.send<T>(method, path, options, await this.csrf());
+    }
+  }
+
+  private async send<T>(
+    method: string,
+    path: string,
+    options: RequestOptions & { body?: unknown },
+    csrfToken?: string,
   ): Promise<T> {
     const { signal, headers = {}, query, body } = options;
     const url = this.buildUrl(path, query);
@@ -67,6 +122,7 @@ export class ApiClient {
       headers: {
         Accept: 'application/json',
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(csrfToken === undefined ? {} : { [CSRF_HEADER]: csrfToken }),
         ...headers,
       },
       ...(signal ? { signal } : {}),
@@ -87,6 +143,9 @@ export class ApiClient {
       });
     }
 
+    const reissued = response.headers.get(CSRF_HEADER);
+    if (reissued) this.csrfToken = reissued;
+
     const contentType = response.headers.get('content-type') ?? '';
     const isJson = contentType.includes('application/json');
 
@@ -96,6 +155,7 @@ export class ApiClient {
           message: `Request failed with status ${String(response.status)}`,
           code: 'INTERNAL',
           status: response.status,
+          retryAfterSec: retryAfterOf(response),
         });
       }
       return undefined as T;
@@ -121,6 +181,7 @@ export class ApiClient {
           status: response.status,
           requestId: parsed.data.error.requestId,
           details: parsed.data.error.details,
+          retryAfterSec: retryAfterOf(response),
         });
       }
       throw new ApiError({

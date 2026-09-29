@@ -4,7 +4,7 @@ import { apiSuccess } from '@scheduler/shared';
 import type { ChangeEmailInput, ChangePasswordInput } from '@scheduler/shared';
 
 import { UnauthorizedError } from '../../lib/errors';
-import { toMe } from '../auth/auth.mapper';
+import type { UserViews } from '../auth/auth.mapper';
 import type { AuthContext } from '../sessions/auth-context';
 
 import type { AccountService } from './account.service';
@@ -14,7 +14,7 @@ const authOf = (req: Request): AuthContext => {
   return req.auth;
 };
 
-export function createAccountController(account: AccountService) {
+export function createAccountController(account: AccountService, views: UserViews) {
   const listSessions: RequestHandler = async (req, res) => {
     res.json(apiSuccess(await account.listSessions(authOf(req))));
   };
@@ -40,7 +40,7 @@ export function createAccountController(account: AccountService) {
 
   const confirmEmailChange: RequestHandler = async (req, res) => {
     const { token } = req.valid.body as { token: string };
-    res.json(apiSuccess({ me: toMe(await account.confirmEmailChange(authOf(req), token)) }));
+    res.json(apiSuccess({ me: views.me(await account.confirmEmailChange(authOf(req), token)) }));
   };
 
   return {

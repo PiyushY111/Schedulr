@@ -1,0 +1,230 @@
+import type { EventSettingsInput } from '../schemas/event-settings';
+
+export const VALID_EVENT_SETTINGS: EventSettingsInput = {
+  bufferBeforeMin: 0,
+  bufferAfterMin: 10,
+  minNoticeMin: 240,
+  window: { type: 'ROLLING', days: 60, businessDays: false },
+  slotStepMin: null,
+  dailyLimit: null,
+  weeklyLimit: null,
+  scheduleId: null,
+  guests: { allow: false },
+  redirectUrl: null,
+  timeZone: { mode: 'INVITEE' },
+  reschedulePolicy: {
+    rescheduleMinNoticeMin: null,
+    cancelMinNoticeMin: null,
+    maxReschedules: null,
+  },
+};
+
+export const MATRIX_SCHEDULE_ID = '0b1c8a1e-3f7e-4c1a-9b7a-2a4f8f7b9c10';
+
+export interface EventSettingsMatrixRow {
+  name: string;
+  input: Partial<EventSettingsInput> | Record<string, unknown>;
+  valid: boolean;
+  path?: (string | number)[];
+}
+
+/** Every rule, as one row each. `path` is where the UI shows the message. */
+export const EVENT_SETTINGS_MATRIX: EventSettingsMatrixRow[] = [
+  { name: 'the defaults', input: {}, valid: true },
+  {
+    name: 'a negative buffer before',
+    input: { bufferBeforeMin: -5 },
+    valid: false,
+    path: ['bufferBeforeMin'],
+  },
+  {
+    name: 'a 7-minute buffer (not a 5-minute step)',
+    input: { bufferAfterMin: 7 },
+    valid: false,
+    path: ['bufferAfterMin'],
+  },
+  {
+    name: 'a buffer over 4 hours',
+    input: { bufferAfterMin: 245 },
+    valid: false,
+    path: ['bufferAfterMin'],
+  },
+  { name: 'a 4-hour buffer', input: { bufferBeforeMin: 240 }, valid: true },
+  { name: 'negative notice', input: { minNoticeMin: -1 }, valid: false, path: ['minNoticeMin'] },
+  {
+    name: 'notice over 90 days',
+    input: { minNoticeMin: 129_601 },
+    valid: false,
+    path: ['minNoticeMin'],
+  },
+  { name: 'notice of exactly 90 days', input: { minNoticeMin: 129_600 }, valid: true },
+  {
+    name: 'a rolling window of 0 days',
+    input: { window: { type: 'ROLLING', days: 0, businessDays: false } },
+    valid: false,
+    path: ['window', 'days'],
+  },
+  {
+    name: 'a rolling window of 366 days',
+    input: { window: { type: 'ROLLING', days: 366, businessDays: true } },
+    valid: false,
+    path: ['window', 'days'],
+  },
+  {
+    name: 'a rolling window in business days',
+    input: { window: { type: 'ROLLING', days: 20, businessDays: true } },
+    valid: true,
+  },
+  {
+    name: 'a range ending before it starts',
+    input: { window: { type: 'RANGE', start: '2026-10-10', end: '2026-10-01' } },
+    valid: false,
+    path: ['window', 'end'],
+  },
+  {
+    name: 'a one-day range',
+    input: { window: { type: 'RANGE', start: '2026-10-10', end: '2026-10-10' } },
+    valid: true,
+  },
+  {
+    name: 'a range with an impossible date',
+    input: { window: { type: 'RANGE', start: '2026-02-30', end: '2026-03-10' } },
+    valid: false,
+    path: ['window', 'start'],
+  },
+  { name: 'an indefinite window', input: { window: { type: 'INDEFINITE' } }, valid: true },
+  {
+    name: 'an unknown window type',
+    input: { window: { type: 'FOREVER' } },
+    valid: false,
+    path: ['window', 'type'],
+  },
+  { name: 'a listed slot step', input: { slotStepMin: 15 }, valid: true },
+  {
+    name: 'an unlisted slot step',
+    input: { slotStepMin: 25 },
+    valid: false,
+    path: ['slotStepMin'],
+  },
+  { name: 'a daily limit of 0', input: { dailyLimit: 0 }, valid: false, path: ['dailyLimit'] },
+  { name: 'a daily limit of 51', input: { dailyLimit: 51 }, valid: false, path: ['dailyLimit'] },
+  {
+    name: 'a weekly limit of 251',
+    input: { weeklyLimit: 251 },
+    valid: false,
+    path: ['weeklyLimit'],
+  },
+  {
+    name: 'a weekly limit below the daily limit',
+    input: { dailyLimit: 5, weeklyLimit: 3 },
+    valid: false,
+    path: ['weeklyLimit'],
+  },
+  { name: 'equal daily and weekly limits', input: { dailyLimit: 5, weeklyLimit: 5 }, valid: true },
+  { name: 'a schedule id', input: { scheduleId: MATRIX_SCHEDULE_ID }, valid: true },
+  {
+    name: 'a malformed schedule id',
+    input: { scheduleId: 'abc' },
+    valid: false,
+    path: ['scheduleId'],
+  },
+  {
+    name: 'guests allowed with max 0',
+    input: { guests: { allow: true, max: 0 } },
+    valid: false,
+    path: ['guests', 'max'],
+  },
+  {
+    name: 'guests allowed with max 11',
+    input: { guests: { allow: true, max: 11 } },
+    valid: false,
+    path: ['guests', 'max'],
+  },
+  { name: 'guests allowed with max 3', input: { guests: { allow: true, max: 3 } }, valid: true },
+  { name: 'an https redirect', input: { redirectUrl: 'https://example.com/thanks' }, valid: true },
+  {
+    name: 'an http redirect',
+    input: { redirectUrl: 'http://example.com/thanks' },
+    valid: false,
+    path: ['redirectUrl'],
+  },
+  {
+    name: 'a javascript: redirect',
+    input: { redirectUrl: 'javascript:alert(1)' },
+    valid: false,
+    path: ['redirectUrl'],
+  },
+  {
+    name: 'a redirect with credentials',
+    input: { redirectUrl: 'https://user:pw@example.com' },
+    valid: false,
+    path: ['redirectUrl'],
+  },
+  {
+    name: 'a redirect that is not a URL',
+    input: { redirectUrl: 'not a url' },
+    valid: false,
+    path: ['redirectUrl'],
+  },
+  {
+    name: 'a redirect over 2048 characters',
+    input: { redirectUrl: `https://example.com/${'a'.repeat(2040)}` },
+    valid: false,
+    path: ['redirectUrl'],
+  },
+  {
+    name: 'a fixed time zone',
+    input: { timeZone: { mode: 'FIXED', zone: 'Asia/Kolkata' } },
+    valid: true,
+  },
+  {
+    name: 'FIXED without a zone',
+    input: { timeZone: { mode: 'FIXED' } },
+    valid: false,
+    path: ['timeZone', 'zone'],
+  },
+  {
+    name: 'FIXED with an unknown zone',
+    input: { timeZone: { mode: 'FIXED', zone: 'Mars/Base' } },
+    valid: false,
+    path: ['timeZone', 'zone'],
+  },
+  {
+    name: 'INVITEE with a zone',
+    input: { timeZone: { mode: 'INVITEE', zone: 'UTC' } },
+    valid: false,
+    path: ['timeZone'],
+  },
+  {
+    name: 'a reschedule notice over 30 days',
+    input: {
+      reschedulePolicy: {
+        rescheduleMinNoticeMin: 43_201,
+        cancelMinNoticeMin: null,
+        maxReschedules: null,
+      },
+    },
+    valid: false,
+    path: ['reschedulePolicy', 'rescheduleMinNoticeMin'],
+  },
+  {
+    name: 'more than 10 reschedules',
+    input: {
+      reschedulePolicy: {
+        rescheduleMinNoticeMin: null,
+        cancelMinNoticeMin: 60,
+        maxReschedules: 11,
+      },
+    },
+    valid: false,
+    path: ['reschedulePolicy', 'maxReschedules'],
+  },
+  {
+    name: 'a full reschedule policy',
+    input: {
+      reschedulePolicy: { rescheduleMinNoticeMin: 1440, cancelMinNoticeMin: 60, maxReschedules: 2 },
+    },
+    valid: true,
+  },
+  { name: 'an unknown key', input: { surprise: true }, valid: false },
+];

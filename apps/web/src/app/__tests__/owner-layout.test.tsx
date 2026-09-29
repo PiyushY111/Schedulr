@@ -1,26 +1,14 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { Providers } from '../providers.tsx';
-import { routes } from '../router.tsx';
+import { renderRoute } from '../../test/render.tsx';
 
-function renderOwnerRoute(initialEntry = '/app') {
-  const router = createMemoryRouter(routes, {
-    initialEntries: [initialEntry],
-  });
-
-  return render(
-    <Providers>
-      <RouterProvider router={router} />
-    </Providers>,
-  );
-}
+const renderOwnerRoute = (path = '/app') => renderRoute(path);
 
 describe('OwnerLayout responsive features', () => {
-  it('renders skip link and main landmark', () => {
+  it('renders skip link and main landmark', async () => {
     renderOwnerRoute('/app');
-    const skipLink = screen.getByText('Skip to main content');
+    const skipLink = await screen.findByText('Skip to main content');
     expect(skipLink).toBeInTheDocument();
     expect(skipLink).toHaveAttribute('href', '#main');
 
@@ -28,9 +16,9 @@ describe('OwnerLayout responsive features', () => {
     expect(main).toBeInTheDocument();
   });
 
-  it('renders desktop navigation sidebar', () => {
+  it('renders desktop navigation sidebar', async () => {
     renderOwnerRoute('/app');
-    const desktopNav = screen.getByRole('navigation', { name: 'Owner navigation' });
+    const desktopNav = await screen.findByRole('navigation', { name: 'Owner navigation' });
     expect(desktopNav).toBeInTheDocument();
 
     const dashboardLink = screen.getByRole('link', { name: /Dashboard/i });
@@ -40,7 +28,7 @@ describe('OwnerLayout responsive features', () => {
 
   it('opens mobile sheet drawer when clicking menu button', async () => {
     renderOwnerRoute('/app');
-    const menuBtn = screen.getByRole('button', { name: 'Open mobile menu' });
+    const menuBtn = await screen.findByRole('button', { name: 'Open mobile menu' });
     expect(menuBtn).toBeInTheDocument();
 
     fireEvent.click(menuBtn);

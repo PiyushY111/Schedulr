@@ -23,7 +23,12 @@ function isTimeZone(zone: string): boolean {
 }
 
 /** Trimmed and lowercased; the same normalisation is used for lookups and lockout keys. */
-export const emailSchema = z.string().trim().toLowerCase().max(EMAIL_MAX_LENGTH).pipe(z.email());
+export const emailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(EMAIL_MAX_LENGTH)
+  .pipe(z.email('Enter a valid email address'));
 
 /**
  * IANA ids as written in the tz database ("Asia/Kolkata", "Etc/GMT+5"): rejects the lowercase
@@ -58,7 +63,7 @@ export const signupSchema = z.strictObject({
 
 export const loginSchema = z.strictObject({
   email: emailSchema,
-  password: z.string().min(1).max(LOGIN_PASSWORD_MAX_LENGTH),
+  password: z.string().min(1, 'Enter your password').max(LOGIN_PASSWORD_MAX_LENGTH),
 });
 
 /** Emailed tokens travel in POST bodies (never GET), so link scanners cannot consume them. */
