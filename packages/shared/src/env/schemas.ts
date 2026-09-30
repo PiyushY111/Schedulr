@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { apiCalendarShape, calendarShape, refineCalendar } from './calendar';
 import {
   booleanString,
   cookieName,
@@ -88,6 +89,8 @@ const apiEnvObject = baseEnvSchema.extend({
   PUBLIC_SLOTS_RATE_LIMIT_PER_MIN: z.coerce.number().int().min(1).max(10_000).default(60),
 
   ...tokenKeysShape,
+  // Google Calendar (Phase 5): uses GOOGLE_CLIENT_ID/SECRET above with calendar scopes
+  ...apiCalendarShape,
 });
 
 type ApiEnvShape = z.infer<typeof apiEnvObject>;
@@ -167,6 +170,7 @@ export const apiEnvSchema = apiEnvObject
   .superRefine(refineCloudinary)
   .superRefine(refineApiProduction)
   .superRefine(refineTokenKeys)
+  .superRefine(refineCalendar)
   .superRefine((env, ctx) => {
     if (env.NODE_ENV !== 'production') return;
 
@@ -204,8 +208,13 @@ export const workerEnvSchema = baseEnvSchema
     SMTP_PORT: port.default(1025),
 
     ...tokenKeysShape,
+    // Google Calendar (Phase 5): the worker refreshes tokens, so it needs the OAuth client too
+    GOOGLE_CLIENT_ID: optional(z.string()),
+    GOOGLE_CLIENT_SECRET: optional(z.string()),
+    ...calendarShape,
   })
   .superRefine(refineTokenKeys)
+  .superRefine(refineCalendar)
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production' && isLocalDomain(mailboxDomain(env.MAIL_FROM))) {
       ctx.addIssue({

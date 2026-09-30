@@ -5,3 +5,26 @@ export { defaultJobOptions, QUEUE_PREFIX } from './defaults';
 export { QUEUE_NAMES, QueueName } from './names';
 export { AUTH_EMAIL_KINDS, JobPayloadError, jobPayloadSchemas, parseJobPayload } from './payloads';
 export type { AuthEmailKind, JobName, JobPayload, SendAuthEmailPayload } from './payloads';
+export {
+  calendarSyncJobIds,
+  calendarWriteJobIds,
+  calendarSyncJobOptions,
+  calendarWriteJobOptions,
+  FULL_IMPORT_REASONS,
+  PROVIDER_BACKOFF,
+} from './calendar';
+export type {
+  CalendarWriteSnapshot,
+  CancelEventPayload,
+  EnsureMeetLinkPayload,
+  FullImportPayload,
+  FullImportReason,
+  SyncCalendarListPayload,
+} from './calendar';
+export {
+  enqueueCalendarCancel,
+  enqueueCalendarUpsert,
+  enqueueEnsureMeetLink,
+  MEET_POLL_DELAY_MS,
+} from './producers/calendar-write';
+export { enqueueCalendarListSync, enqueueFullImport } from './producers/calendar-sync';

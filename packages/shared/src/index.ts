@@ -120,3 +120,18 @@ export type {
 export { addDays, daysBetween, isoWeekday, todayIn } from './calendar-date';
 export { MAX_SLOTS_RANGE_DAYS, slotSchema, slotsResponseSchema } from './schemas/slots';
 export type { Slot, SlotsResponse } from './schemas/slots';
+export {
+  CALLBACK_ERRORS,
+  calendarPatchSchema,
+  calendarSettingsSchema,
+  destinationSchema,
+} from './schemas/integrations';
+export type {
+  CalendarCallbackError,
+  CalendarConnectionView,
+  CalendarPatch,
+  CalendarSettingsUpdate,
+  CalendarView,
+  IntegrationsView,
+} from './schemas/integrations';
+export * from './locations';

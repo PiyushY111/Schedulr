@@ -6,3 +6,4 @@ export * from './local-range';
 export * from './calendar';
 export * from './format';
 export * from './detect';
+export * from './db-instant';

@@ -256,15 +256,24 @@ importers:
 
   apps/worker:
     dependencies:
+      '@scheduler/cache':
+        specifier: workspace:*
+        version: link:../../packages/cache
       '@scheduler/db':
         specifier: workspace:*
         version: link:../../packages/db
       '@scheduler/email-engine':
         specifier: workspace:*
         version: link:../../packages/email-engine
+      '@scheduler/integrations':
+        specifier: workspace:*
+        version: link:../../packages/integrations
       '@scheduler/jobs':
         specifier: workspace:*
         version: link:../../packages/jobs
+      '@scheduler/scheduling':
+        specifier: workspace:*
+        version: link:../../packages/scheduling
       '@scheduler/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -287,6 +296,9 @@ importers:
       '@scheduler/testing':
         specifier: workspace:*
         version: link:../../packages/testing
+      msw:
+        specifier: 2.15.0
+        version: 2.15.0(@types/node@22.20.4)(typescript@6.0.3)
       pino-pretty:
         specifier: 13.1.3
         version: 13.1.3
@@ -438,6 +450,9 @@ importers:
       '@scheduler/scheduling':
         specifier: workspace:*
         version: link:../scheduling
+      jose:
+        specifier: 6.2.12
+        version: 6.2.12
       msw:
         specifier: 2.15.0
         version: 2.15.0(@types/node@22.20.4)(typescript@6.0.3)
@@ -457,9 +472,6 @@ importers:
       fast-check:
         specifier: 4.10.2
         version: 4.10.2
-      jose:
-        specifier: 6.2.12
-        version: 6.2.12
       vitest:
         specifier: 5.0.2
         version: 5.0.2(@types/node@22.20.4)(@vitest/coverage-v8@5.0.2)(jsdom@30.1.1(@noble/hashes@1.8.0))(msw@2.15.0(@types/node@22.20.4)(typescript@6.0.3))(vite@8.3.1(@types/node@22.20.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))

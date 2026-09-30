@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { eventLocationsSchema, locationSchema } from '../locations/schema';
+
 import { hexColor, slug } from './common';
 import { eventSettingsSchema } from './event-settings';
 
@@ -73,6 +75,7 @@ export const eventTypeCreateSchema = z
     defaultDuration: z.number().int(),
     visibility: z.enum(EVENT_VISIBILITIES).default('PUBLIC'),
     color: hexColor.default(DEFAULT_EVENT_COLOR),
+    locations: eventLocationsSchema.default([]),
   })
   .superRefine(durationsRule)
   .transform(sortDurations);
@@ -90,6 +93,7 @@ export const eventTypeUpdateSchema = z
     defaultDuration: z.number().int().optional(),
     visibility: z.enum(EVENT_VISIBILITIES).optional(),
     color: hexColor.optional(),
+    locations: eventLocationsSchema.optional(),
   })
   .refine((value) => Object.keys(value).length > 0, 'Change at least one field')
   .superRefine(durationsRule)
@@ -106,6 +110,8 @@ export const eventTypeSchema = z.strictObject({
   kind: z.enum(EVENT_KINDS),
   visibility: z.enum(EVENT_VISIBILITIES),
   color: z.string(),
+  /** Display order; `[]` means the host shares details later. */
+  locations: z.array(locationSchema),
   position: z.number().int(),
   active: z.boolean(),
   /** `${WEB_PUBLIC_URL}/${username}/${slug}` */

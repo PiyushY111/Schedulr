@@ -19,6 +19,8 @@ export const ErrorCode = {
   EMAIL_TAKEN: 'EMAIL_TAKEN',
   USERNAME_TAKEN: 'USERNAME_TAKEN',
   GOOGLE_NOT_LINKED: 'GOOGLE_NOT_LINKED',
+  /** A Google Meet location needs an ACTIVE calendar connection with a destination calendar. */
+  GOOGLE_NOT_CONNECTED: 'GOOGLE_NOT_CONNECTED',
   GOOGLE_ALREADY_LINKED: 'GOOGLE_ALREADY_LINKED',
   /** Unlinking Google would leave the account without any way to sign in. */
   PASSWORD_REQUIRED: 'PASSWORD_REQUIRED',

@@ -14,6 +14,7 @@ describe('eventTypeCreateSchema', () => {
       defaultDuration: 30,
       visibility: 'PUBLIC',
       color: '#2563eb',
+      locations: [],
     });
   });
 

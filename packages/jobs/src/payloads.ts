@@ -1,5 +1,13 @@
 import { z } from 'zod';
 
+import {
+  calendarWriteSnapshotSchema,
+  cancelEventSchema,
+  ensureMeetLinkSchema,
+  fullImportSchema,
+  refreshAllSchema,
+  syncCalendarListSchema,
+} from './calendar';
 import type { QueueName } from './names';
 
 const MAX_DEAD_LETTER_AGE_DAYS = 365;
@@ -35,8 +43,16 @@ export const jobPayloadSchemas = {
     'send-auth': sendAuthEmailSchema,
   },
   reminders: {},
-  'calendar-sync': {},
-  'calendar-write': {},
+  'calendar-sync': {
+    'sync-calendar-list': syncCalendarListSchema,
+    'full-import': fullImportSchema,
+    'refresh-all': refreshAllSchema,
+  },
+  'calendar-write': {
+    'upsert-event': calendarWriteSnapshotSchema,
+    'cancel-event': cancelEventSchema,
+    'ensure-meet-link': ensureMeetLinkSchema,
+  },
   maintenance: {
     heartbeat: z.strictObject({}),
     'purge-dead-letters': z.strictObject({
