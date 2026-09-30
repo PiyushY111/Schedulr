@@ -3,11 +3,16 @@ import type { EpochMs } from '@scheduler/scheduling';
 import { ProviderReauthRequiredError } from '../errors';
 import type { AccessTokenSource } from '../types';
 
+import { OAUTH_HTTP_TIMEOUT_MS } from './oauth-client';
 import type { GoogleOAuthClient } from './oauth-client';
 
 /** Refresh this long before Google's expiry, so a token never dies mid-request. */
 export const REFRESH_SKEW_MS = 60_000;
-export const REFRESH_LOCK_TTL_MS = 10_000;
+/**
+ * Longer than a refresh can take (Google's timeout, plus loading and saving the tokens), so the
+ * lock never expires under a refresh in flight and waiters don't give up on a slow one.
+ */
+export const REFRESH_LOCK_TTL_MS = 3 * OAUTH_HTTP_TIMEOUT_MS;
 
 export interface StoredTokens {
   encryptedAccessToken: string;

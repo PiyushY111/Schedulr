@@ -96,6 +96,75 @@ jobs:
           path: '**/coverage/lcov.info'
           if-no-files-found: ignore
 
+      # Phase 6 "done when": the booking races stay green 20 runs in a row.
+      - name: Repeat the booking concurrency tests (20 runs)
+        run: pnpm test:races
+        env:
+          CI: true
+
+  e2e:
+    name: End-to-End (Playwright)
+    runs-on: ubuntu-latest
+    needs: [test]
+    services:
+      postgres:
+        image: postgres:16.15-alpine
+        env:
+          POSTGRES_USER: scheduler
+          POSTGRES_PASSWORD: scheduler
+          POSTGRES_DB: scheduler
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U scheduler" --health-interval 5s --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7.4-alpine
+        ports: ['6390:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+      mailpit:
+        image: axllent/mailpit:v1.31
+        ports: ['1025:1025', '8025:8025']
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Dev environment file (the E2E config overrides ports, database and Redis)
+        run: cp .env.example .env
+
+      - name: Generate the Prisma client
+        run: pnpm db:generate
+
+      - name: Install the Playwright browser
+        run: pnpm --filter @scheduler/e2e e2e:install
+
+      - name: Run Playwright (desktop + mobile)
+        run: pnpm e2e
+        env:
+          CI: true
+
+      - name: Upload Playwright traces and report
+        uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            e2e/playwright-report/
+            e2e/test-results/
+          if-no-files-found: ignore
+
   commitlint:
     name: Commit Message Guidelines
     runs-on: ubuntu-latest

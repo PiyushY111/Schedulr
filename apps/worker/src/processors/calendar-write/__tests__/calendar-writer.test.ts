@@ -24,7 +24,7 @@ import { createWorkerCalendarBackend } from '../../../calendar-backend';
 import { fixedClock } from '../../../lib/clock';
 import { createCalendarSyncRepository } from '../../calendar-sync/repository';
 import { createCalendarWriter, MeetPendingError } from '../calendar-writer';
-import type { WriteResult } from '../ports';
+import type { DestinationResolver, WriteResult } from '../ports';
 import { createCalendarWriteProcessor } from '../processor';
 import { createDestinationRepository } from '../repository';
 
@@ -43,7 +43,7 @@ let recorded: WriteResult[];
 let failed: { error: string }[];
 const pollMeet = vi.fn(() => Promise.resolve());
 
-function writer() {
+function writer(destinations: DestinationResolver = createDestinationRepository(prisma)) {
   const backend = createWorkerCalendarBackend({
     env: { CALENDAR_PROVIDER: 'google', GOOGLE_CLIENT_ID: 'c', GOOGLE_CLIENT_SECRET: 's' },
     redis,
@@ -55,7 +55,7 @@ function writer() {
   return createCalendarWriter({
     provider: backend.provider,
     tokens: backend.tokens,
-    destinations: createDestinationRepository(prisma),
+    destinations,
     sink: {
       recorded: (result) => {
         recorded.push(result);
@@ -244,6 +244,19 @@ describe('upsert-event', () => {
     await prisma.calendar.updateMany({ data: { isDestination: false } });
 
     await expect(writer().upsert(snapshot())).rejects.toBeInstanceOf(UnrecoverableError);
+    expect(failed).toEqual([{ bookingId: BOOKING, version: 1, error: 'no_destination' }]);
+  });
+
+  it('records why when the connection is removed during the write', async () => {
+    const vanishing: DestinationResolver = {
+      async resolve(userId) {
+        const destination = await createDestinationRepository(prisma).resolve(userId);
+        await prisma.calendarConnection.deleteMany();
+        return destination;
+      },
+    };
+
+    await expect(writer(vanishing).upsert(snapshot())).rejects.toBeInstanceOf(UnrecoverableError);
     expect(failed).toEqual([{ bookingId: BOOKING, version: 1, error: 'no_destination' }]);
   });
 

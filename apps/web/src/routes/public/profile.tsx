@@ -1,32 +1,49 @@
 import { useQuery } from '@tanstack/react-query';
-import { CalendarDays } from 'lucide-react';
-import { useEffect } from 'react';
-import { useParams } from 'react-router-dom';
+import { CalendarDays, ChevronRight, Clock } from 'lucide-react';
+import { Link, useParams } from 'react-router-dom';
 
 import { usernameIssue } from '@scheduler/shared';
-import type { PublicProfile } from '@scheduler/shared';
-import { Alert, Avatar, Button, Card, CardContent, CardHeader, Skeleton } from '@scheduler/ui';
+import type { PublicEventSummary } from '@scheduler/shared';
+import { Avatar, Card, CardContent, CardHeader, Skeleton } from '@scheduler/ui';
 
-import { ApiError, apiClient } from '../../lib/api-client.ts';
+import { publicProfileQuery } from '../../features/booking/api/queries.ts';
+import { durationsLabel, locationLabels } from '../../features/booking/lib/format.ts';
+import { ApiError } from '../../lib/api-client.ts';
+import { useDocumentTitle } from '../../lib/use-document-title.ts';
 import { NotFound } from '../not-found.tsx';
 
-const publicProfileQuery = (username: string) => ({
-  queryKey: ['public-profile', username] as const,
-  queryFn: () => apiClient.get<PublicProfile>(`/public/users/${encodeURIComponent(username)}`),
-});
+import { LoadError } from './load-error.tsx';
 
-/** The tab title is the owner's name while this page is open. */
-function useDocumentTitle(title: string | undefined) {
-  useEffect(() => {
-    if (title === undefined) return;
-    const previous = document.title;
-    document.title = title;
-    return () => {
-      document.title = previous;
-    };
-  }, [title]);
+function EventCard({ username, event }: { username: string; event: PublicEventSummary }) {
+  return (
+    <li>
+      <Link
+        to={`/${username}/${event.slug}`}
+        className="flex items-center gap-4 rounded-lg border border-l-4 p-4 transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        style={{ borderLeftColor: event.color }}
+      >
+        <div className="min-w-0 flex-1 space-y-1">
+          <p className="font-semibold">{event.title}</p>
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+            <span className="inline-flex items-center gap-1">
+              <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+              {durationsLabel(event.durations)}
+            </span>
+            {locationLabels(event.locationKinds).map((label) => (
+              <span key={label}>{label}</span>
+            ))}
+          </p>
+          {event.description && (
+            <p className="line-clamp-2 whitespace-pre-line text-sm">{event.description}</p>
+          )}
+        </div>
+        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      </Link>
+    </li>
+  );
 }
 
+/** `/:username`: the owner and every public event type. */
 export function Profile() {
   const { username = '' } = useParams<{ username: string }>();
   const valid = usernameIssue(username) === undefined; // reserved / malformed: no request at all
@@ -44,18 +61,11 @@ export function Profile() {
   if (!valid || (error instanceof ApiError && error.status === 404)) return <NotFound />;
   if (error) {
     return (
-      <Alert role="alert" className="mx-auto flex max-w-xl items-center justify-between gap-4">
-        <span>This page could not be loaded.</span>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => {
-            void refetch();
-          }}
-        >
-          Try again
-        </Button>
-      </Alert>
+      <LoadError
+        onRetry={() => {
+          void refetch();
+        }}
+      />
     );
   }
   if (isPending) return <Skeleton className="h-64 w-full" />;
@@ -77,10 +87,18 @@ export function Profile() {
       <CardContent className="space-y-6">
         {/* Plain text only: React escapes it, and newlines are kept by CSS. */}
         {profile.bio && <p className="whitespace-pre-line text-center">{profile.bio}</p>}
-        <div className="flex items-center justify-center gap-2 rounded-lg border border-dashed p-6 text-sm text-muted-foreground">
-          <CalendarDays className="h-4 w-4" aria-hidden="true" />
-          Event types will appear here.
-        </div>
+        {profile.events.length === 0 ? (
+          <div className="flex items-center justify-center gap-2 rounded-lg border border-dashed p-6 text-sm text-muted-foreground">
+            <CalendarDays className="h-4 w-4" aria-hidden="true" />
+            No events are open for booking right now.
+          </div>
+        ) : (
+          <ul aria-label="Event types" className="space-y-3">
+            {profile.events.map((event) => (
+              <EventCard key={event.slug} username={profile.username} event={event} />
+            ))}
+          </ul>
+        )}
       </CardContent>
     </Card>
   );

@@ -1,3 +1,6 @@
+import type { Redis } from 'ioredis';
+
+import { invalidateAvailability } from '@scheduler/cache';
 import type { CalendarProvider, TokenManager } from '@scheduler/integrations';
 import { enqueueFullImport } from '@scheduler/jobs';
 
@@ -11,6 +14,7 @@ export interface ListSyncDeps {
   provider: Pick<CalendarProvider, 'listCalendars'>;
   tokens: TokenManager;
   queue: CalendarSyncQueue;
+  redis: Pick<Redis, 'incr'>;
   clock: Clock;
 }
 
@@ -24,6 +28,8 @@ export async function syncCalendarList(deps: ListSyncDeps, connectionId: string)
 
   const calendars = await deps.provider.listCalendars(deps.tokens.forConnection(connectionId));
   const result = await deps.repository.syncCalendarList(connection, calendars);
+  // Dropped calendars took their busy time with them: recompute cached slots.
+  if (result.removed > 0) await invalidateAvailability(deps.redis, connection.userId);
   const reason = result.created > 0 ? 'initial' : 'scheduled';
   await Promise.all(
     result.conflictCalendarIds.map((id) =>

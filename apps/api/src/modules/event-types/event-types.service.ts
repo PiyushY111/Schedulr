@@ -59,10 +59,26 @@ export function createEventTypeService(
   onAvailabilityChange: AvailabilityInvalidator = noInvalidation,
   meetReady: MeetReadiness = () => Promise.resolve(false),
 ) {
-  /** Only a Meet being added is checked: existing ones stay (the UI warns while it is broken). */
-  async function checkLocations(ownerId: string, locations: readonly Location[] | undefined) {
-    if (!locations?.some((location) => location.kind === 'google_meet')) return;
+  const hasMeet = (locations: readonly Location[] | undefined) =>
+    locations?.some((location) => location.kind === 'google_meet') ?? false;
+
+  /**
+   * Only a Meet being added is checked: an event that already has one stays editable while the
+   * connection is broken (the UI warns about it instead).
+   */
+  async function checkLocations(
+    ownerId: string,
+    locations: readonly Location[] | undefined,
+    existing: readonly Location[] = [],
+  ) {
+    if (!hasMeet(locations) || hasMeet(existing)) return;
     if (!(await meetReady(ownerId))) throw meetNotReady();
+  }
+
+  async function checkLocationUpdate(ownerId: string, id: string, patch: EventTypeUpdate) {
+    if (!hasMeet(patch.locations)) return;
+    const current = found(await eventTypes.findById(ownerId, id));
+    await checkLocations(ownerId, patch.locations, current.locations);
   }
 
   const changed = async <T>(ownerId: string, value: T): Promise<T> => {
@@ -132,7 +148,7 @@ export function createEventTypeService(
 
     async update(ownerId: string, id: string, patch: EventTypeUpdate) {
       await checkDurations(ownerId, id, patch);
-      await checkLocations(ownerId, patch.locations);
+      await checkLocationUpdate(ownerId, id, patch);
       const write = async () => found(await eventTypes.update(ownerId, id, patch));
       const saved = await (patch.slug === undefined
         ? write()

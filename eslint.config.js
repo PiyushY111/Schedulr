@@ -14,6 +14,7 @@ const NODE_FILES = [
   'apps/worker/**/*.ts',
   'apps/mailer/**/*.ts',
   'packages/**/*.{ts,js}',
+  'e2e/**/*.ts',
   '*.{js,mjs,cjs}',
 ];
 
@@ -21,5 +22,14 @@ export default defineConfig(
   base(import.meta.dirname),
   node(NODE_FILES),
   react(REACT_FILES),
+  {
+    // The E2E harness is test code: it reads its own env (ports, CI) and makes test data.
+    files: ['e2e/**/*.ts'],
+    rules: {
+      'n/no-process-env': 'off',
+      'no-restricted-syntax': 'off',
+      'no-restricted-properties': 'off',
+    },
+  },
   prettier,
 );

@@ -54,6 +54,33 @@ afterEach(() => {
 });
 
 describe('integrations page', () => {
+  it('keeps checking after connecting until the calendars arrive', async () => {
+    let calls = 0;
+    server.use(
+      http.get(`${API}/integrations`, () => {
+        calls += 1;
+        // The list sync job has not run yet on the first read (just back from Google).
+        return HttpResponse.json(
+          ok(
+            calls === 1
+              ? connected({ connections: [connectionFixture({ calendars: [] })] })
+              : connected(),
+          ),
+        );
+      }),
+    );
+    renderRoute('/app/integrations?connected=google');
+
+    expect(
+      await screen.findByRole(
+        'switch',
+        { name: `Check ${PRIMARY.name} for conflicts` },
+        { timeout: 8_000 },
+      ),
+    ).toBeInTheDocument();
+    expect(calls).toBeGreaterThanOrEqual(2);
+  });
+
   it('offers to connect when nothing is connected, and leaves for Google', async () => {
     serve(noIntegrations);
     server.use(

@@ -7,7 +7,7 @@ import {
   createGoogleCalendarProvider,
   createGoogleOAuthClient,
   createTokenManager,
-  ProviderReauthRequiredError,
+  unconfiguredOAuth,
 } from '@scheduler/integrations';
 import type {
   CalendarProvider,
@@ -79,8 +79,9 @@ export function createCalendarBackend(deps: CalendarBackendDeps): CalendarBacken
   const tokens = createTokenManager({
     store: deps.tokenStore,
     cipher: deps.cipher,
-    // Without an OAuth client nothing could have been connected; refusing is the safe answer.
-    oauth: oauth ?? { refresh: () => Promise.reject(new ProviderReauthRequiredError()) },
+    // Not configured (credentials or redirect URI missing): a setup problem, so connections keep
+    // their status instead of being marked NEEDS_RECONNECT.
+    oauth: oauth ?? unconfiguredOAuth(),
     lock: createRedisLock(redis),
     now: clock.now,
   });

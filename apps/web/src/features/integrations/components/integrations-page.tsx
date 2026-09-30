@@ -1,4 +1,3 @@
-import { useQuery } from '@tanstack/react-query';
 import { CalendarCheck } from 'lucide-react';
 import * as React from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -9,7 +8,7 @@ import { Alert, Button, Card, CardContent, Skeleton, toast } from '@scheduler/ui
 import { FormAlert } from '../../../components/form-field.tsx';
 import { formErrorMessage } from '../../../lib/form-errors.ts';
 import {
-  integrationsQueryOptions,
+  useIntegrations,
   useConnectGoogle,
   useDisconnect,
   useRefreshCalendars,
@@ -29,6 +28,8 @@ const CALLBACK_MESSAGES: Record<CalendarCallbackError, string> = {
   missing_scopes: 'Please allow all requested calendar permissions',
   exchange_failed: 'Google did not complete the connection. Please try again.',
   account_in_use: 'That Google account is already connected to another user.',
+  provider_error: 'Google could not complete the request. Please try again in a moment.',
+  not_configured: 'Google Calendar is not set up on this server yet.',
 };
 
 const isCallbackError = (value: string | null): value is CalendarCallbackError =>
@@ -71,7 +72,7 @@ function EmptyState({ onConnect, connecting }: { onConnect: () => void; connecti
 }
 
 export function IntegrationsPage() {
-  const integrations = useQuery(integrationsQueryOptions);
+  const integrations = useIntegrations();
   const connect = useConnectGoogle();
   const updateCalendar = useUpdateCalendar();
   const setDestination = useSetDestination();

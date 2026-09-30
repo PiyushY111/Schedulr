@@ -7,7 +7,9 @@ export {
   GOOGLE_REVOKE_URL,
   GOOGLE_TOKEN_URL,
   IdTokenError,
+  OAUTH_HTTP_TIMEOUT_MS,
   REQUIRED_CALENDAR_SCOPES,
+  unconfiguredOAuth,
 } from './oauth-client';
 export type {
   GoogleAccountIdentity,

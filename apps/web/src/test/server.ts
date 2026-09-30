@@ -1,7 +1,7 @@
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 
-import { API, failure, janePublic, noIntegrations, owner } from './fixtures.ts';
+import { API, failure, janeProfilePage, janePublic, noIntegrations, owner } from './fixtures.ts';
 
 /** Signed-in owner, setup done, Google off. Tests override with `server.use(...)`. */
 export const defaultHandlers = [
@@ -21,6 +21,15 @@ export const defaultHandlers = [
     params.username === 'jane'
       ? HttpResponse.json({ success: true, data: janePublic })
       : HttpResponse.json(failure('NOT_FOUND', 'Profile not found'), { status: 404 }),
+  ),
+  http.get(`${API}/public/:username`, ({ params }) =>
+    params.username === 'jane'
+      ? HttpResponse.json({ success: true, data: janeProfilePage })
+      : HttpResponse.json(failure('NOT_FOUND', 'Profile not found'), { status: 404 }),
+  ),
+  // Unknown events 404; tests serve the ones they use with `server.use(...)`.
+  http.get(`${API}/public/:username/:eventSlug`, () =>
+    HttpResponse.json(failure('NOT_FOUND', 'Event not found'), { status: 404 }),
   ),
 ];
 

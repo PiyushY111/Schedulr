@@ -7,6 +7,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:races": "vitest run src/modules/bookings/__tests__/concurrency.create.test.ts src/modules/bookings/__tests__/manage.http.test.ts -t \"race|concurrent|Idempotency-Key sent|overlapping slots\" --repeats 19",
     "test:coverage": "vitest run --coverage",
     "dev": "tsx watch --env-file-if-exists=../../.env src/server.ts",
     "build": "tsup",

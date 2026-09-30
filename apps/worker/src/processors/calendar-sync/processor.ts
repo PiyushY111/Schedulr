@@ -2,9 +2,11 @@ import { UnrecoverableError } from 'bullmq';
 import type { Job } from 'bullmq';
 import type { Redis } from 'ioredis';
 
+import { invalidateAvailability } from '@scheduler/cache';
 import {
   ConnectionMissingError,
   ProviderError,
+  ProviderNotConfiguredError,
   ProviderNotFoundError,
   ProviderPermissionError,
   ProviderReauthRequiredError,
@@ -34,21 +36,29 @@ export interface CalendarSyncDeps {
 
 /** Errors that no retry can fix: fail the job now (dead letter) instead of hammering Google. */
 const isPermanent = (error: unknown) =>
-  error instanceof ProviderReauthRequiredError || error instanceof ProviderPermissionError;
+  error instanceof ProviderReauthRequiredError ||
+  error instanceof ProviderPermissionError ||
+  error instanceof ProviderNotConfiguredError;
+
+const syncErrorOf = (error: unknown) =>
+  error instanceof ProviderPermissionError
+    ? 'permission_denied'
+    : error instanceof ProviderNotConfiguredError
+      ? 'not_configured'
+      : 'needs_reconnect';
 
 export function createCalendarSyncProcessor(deps: CalendarSyncDeps): JobProcessor {
   async function onCalendarError(calendarId: string, error: unknown, context: WorkerContext) {
     if (error instanceof ProviderNotFoundError) {
       // Removed in Google: forget it (and its busy time).
-      await deps.repository.deleteCalendar(calendarId);
+      const ownerId = await deps.repository.deleteCalendar(calendarId);
+      // Its busy time is gone too: cached slots must be recomputed.
+      if (ownerId !== null) await invalidateAvailability(deps.redis, ownerId);
       context.logger.info({ calendarId }, 'Calendar no longer exists in Google; removed');
       return { status: 'skipped', reason: 'calendar_gone' } as const;
     }
     if (isPermanent(error)) {
-      await deps.repository.setSyncError(
-        calendarId,
-        error instanceof ProviderPermissionError ? 'permission_denied' : 'needs_reconnect',
-      );
+      await deps.repository.setSyncError(calendarId, syncErrorOf(error));
     }
     throw error;
   }

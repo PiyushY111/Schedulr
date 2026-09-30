@@ -1,3 +1,4 @@
+import { Prisma } from '@scheduler/db';
 import { toDbInstant } from '@scheduler/scheduling';
 import type { Interval } from '@scheduler/scheduling';
 
@@ -23,6 +24,22 @@ export interface BusyBlockRow {
   bookingId: string | null;
 }
 
+/**
+ * Blocks overlapping `range`. Written as a `tstzrange &&` overlap so Postgres can use the GiST
+ * index `busy_blocks_calendar_range`; `start < end AND end > start` would only use the btree on
+ * `start_utc` and read every older block of the calendar.
+ */
+export const blocksInQuery = (
+  calendarIds: readonly string[],
+  range: Interval,
+): Prisma.Sql => Prisma.sql`
+  SELECT calendar_id AS "calendarId", start_utc AS "startUtc", end_utc AS "endUtc", transparency,
+         is_all_day AS "isAllDay", self_response AS "selfResponse", booking_id AS "bookingId"
+  FROM busy_blocks
+  WHERE calendar_id = ANY(${[...calendarIds]}::uuid[])
+    AND tstzrange(start_utc, end_utc, '[)')
+        && tstzrange(${toDbInstant(range.start)}::timestamptz, ${toDbInstant(range.end)}::timestamptz, '[)')`;
+
 /** Imported Google busy time (Phase 5 M4): the slots endpoint reads it, the worker writes it. */
 export function createBusyRepository(prisma: Database) {
   return {
@@ -41,24 +58,11 @@ export function createBusyRepository(prisma: Database) {
         },
       }),
 
-    /** Blocks overlapping `range` (served by the GiST index busy_blocks_calendar_range). */
+    /** Blocks overlapping `range` (see `blocksInQuery`). */
     blocksIn: (calendarIds: readonly string[], range: Interval): Promise<BusyBlockRow[]> =>
-      prisma.busyBlock.findMany({
-        where: {
-          calendarId: { in: [...calendarIds] },
-          startUtc: { lt: toDbInstant(range.end) },
-          endUtc: { gt: toDbInstant(range.start) },
-        },
-        select: {
-          calendarId: true,
-          startUtc: true,
-          endUtc: true,
-          transparency: true,
-          isAllDay: true,
-          selfResponse: true,
-          bookingId: true,
-        },
-      }),
+      calendarIds.length === 0
+        ? Promise.resolve([])
+        : prisma.$queryRaw<BusyBlockRow[]>(blocksInQuery(calendarIds, range)),
   };
 }
 

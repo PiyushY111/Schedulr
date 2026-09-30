@@ -5,7 +5,9 @@ import type {
   EventTypeView,
   IntegrationsView,
   Me,
+  PublicEventPage,
   PublicProfile,
+  PublicProfilePage,
 } from '@scheduler/shared';
 
 /** Where the app's client sends requests in tests (jsdom origin + VITE_API_URL). */
@@ -34,6 +36,53 @@ export const janePublic: PublicProfile = {
   avatarUrl: null,
   timeZone: 'Asia/Kolkata',
 };
+
+/** `GET /public/jane`: the profile with its public event types. */
+export const janeProfilePage: PublicProfilePage = {
+  ...janePublic,
+  events: [
+    {
+      slug: 'intro',
+      title: 'Intro call',
+      description: 'A first chat.',
+      durations: [30, 60],
+      defaultDuration: 30,
+      color: '#2563eb',
+      locationKinds: ['google_meet'],
+    },
+    {
+      slug: 'deep-dive',
+      title: 'Deep dive',
+      description: null,
+      durations: [90],
+      defaultDuration: 90,
+      color: '#16a34a',
+      locationKinds: ['in_person', 'phone_invitee_calls'],
+    },
+  ],
+};
+
+/** `GET /public/jane/intro`: what the booking page needs. */
+export function publicEventFixture(
+  overrides: Partial<PublicEventPage['event']> = {},
+): PublicEventPage {
+  const [intro] = janeProfilePage.events;
+  if (!intro) throw new Error('fixture');
+  return {
+    host: janePublic,
+    event: {
+      ...intro,
+      questions: [],
+      allowGuests: false,
+      maxGuests: 0,
+      timeZone: { mode: 'INVITEE' },
+      minNoticeMin: 240,
+      window: { type: 'ROLLING', days: 60, businessDays: false },
+      redirectUrl: null,
+      ...overrides,
+    },
+  };
+}
 
 export const failure = (code: string, message = code, details?: unknown) => ({
   success: false,

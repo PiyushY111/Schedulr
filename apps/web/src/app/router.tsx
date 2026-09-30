@@ -15,6 +15,7 @@ import { Signup } from '../routes/auth/signup.tsx';
 import { Verify } from '../routes/auth/verify.tsx';
 import { NotFound } from '../routes/not-found.tsx';
 import { Dashboard } from '../routes/owner/dashboard.tsx';
+import { EventRoute } from '../routes/public/event.tsx';
 import { Profile } from '../routes/public/profile.tsx';
 
 import { AuthLayout } from './layouts/auth-layout.tsx';
@@ -131,6 +132,12 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
           children: [
             { index: true, element: <Dashboard /> },
             eventTypeRoutes,
+            {
+              path: 'bookings',
+              lazy: async () => ({
+                Component: (await import('../routes/owner/bookings.tsx')).BookingsPage,
+              }),
+            },
             availabilityRoutes,
             {
               path: 'integrations',
@@ -144,10 +151,38 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
           ],
         },
         {
+          // Invitee pages that are not under a username (the links in emails).
+          element: <PublicLayout />,
+          errorElement: <RouteError />,
+          children: [
+            {
+              path: 'booking/:uid/confirmed',
+              lazy: async () => ({
+                Component: (await import('../routes/public/confirmed.tsx')).ConfirmedRoute,
+              }),
+            },
+            {
+              path: 'manage/:token',
+              lazy: async () => ({
+                Component: (await import('../routes/public/manage.tsx')).ManageRoute,
+              }),
+            },
+          ],
+        },
+        {
           path: ':username',
           element: <PublicLayout />,
           errorElement: <RouteError />,
-          children: [{ index: true, element: <Profile /> }],
+          children: [
+            { index: true, element: <Profile /> },
+            { path: ':eventSlug', element: <EventRoute /> },
+            {
+              path: ':eventSlug/book',
+              lazy: async () => ({
+                Component: (await import('../routes/public/book.tsx')).BookRoute,
+              }),
+            },
+          ],
         },
         { path: '*', element: <NotFound /> },
       ],

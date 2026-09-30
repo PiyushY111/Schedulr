@@ -1,6 +1,11 @@
 import { UnrecoverableError } from 'bullmq';
 
-import { eventContentHash, googleEventIdFor, ProviderConflictError } from '@scheduler/integrations';
+import {
+  ConnectionMissingError,
+  eventContentHash,
+  googleEventIdFor,
+  ProviderConflictError,
+} from '@scheduler/integrations';
 import type {
   AccessTokenSource,
   CalendarEventInput,
@@ -104,7 +109,18 @@ export function createCalendarWriter({
     return update(existing);
   }
 
-  return {
+  /** The connection was deleted mid-write (disconnect): stop for good, and say why. */
+  async function recordingGone<T>(bookingId: string, version: number, work: () => Promise<T>) {
+    try {
+      return await work();
+    } catch (error) {
+      if (!(error instanceof ConnectionMissingError)) throw error;
+      await sink.failed({ bookingId, version, error: 'no_destination' });
+      throw new UnrecoverableError('no_destination');
+    }
+  }
+
+  const operations = {
     async upsert(snapshot: CalendarWriteSnapshot): Promise<WriteResult> {
       const { bookingId, version, userId } = snapshot;
       const destination = await destinationFor(bookingId, version, userId);
@@ -179,6 +195,15 @@ export function createCalendarWriter({
       await sink.recorded(result);
       return result;
     },
+  };
+
+  return {
+    upsert: (snapshot: CalendarWriteSnapshot) =>
+      recordingGone(snapshot.bookingId, snapshot.version, () => operations.upsert(snapshot)),
+    cancel: (payload: CancelEventPayload) =>
+      recordingGone(payload.bookingId, payload.version, () => operations.cancel(payload)),
+    ensureMeetLink: (payload: EnsureMeetLinkPayload) =>
+      recordingGone(payload.bookingId, payload.version, () => operations.ensureMeetLink(payload)),
   };
 }
 

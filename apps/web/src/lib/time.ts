@@ -12,8 +12,11 @@ export {
   isValidZone,
   listZones,
   localDateOf,
+  offsetAt,
+  parseLocalDate,
   parseZone,
   startOfLocalWeek,
   toIsoUtc,
+  zoneOffsetLabel,
 } from '@scheduler/scheduling/time';
 export type { IanaZone, LocalDate, ZoneOption } from '@scheduler/scheduling/time';

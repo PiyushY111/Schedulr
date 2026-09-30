@@ -3,6 +3,7 @@ import type { Job } from 'bullmq';
 
 import {
   ConnectionMissingError,
+  ProviderNotConfiguredError,
   ProviderPermissionError,
   ProviderReauthRequiredError,
 } from '@scheduler/integrations';
@@ -50,7 +51,8 @@ export function createCalendarWriteProcessor(writer: CalendarWriter): JobProcess
       if (error instanceof ConnectionMissingError) throw new UnrecoverableError('no_destination');
       if (
         error instanceof ProviderReauthRequiredError ||
-        error instanceof ProviderPermissionError
+        error instanceof ProviderPermissionError ||
+        error instanceof ProviderNotConfiguredError
       ) {
         context.logger.warn(
           { err: error, jobName: job.name },

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import {
   Calendar,
+  CalendarCheck,
   CalendarClock,
   Clock,
   LayoutDashboard,
@@ -85,6 +86,7 @@ function LogoutButton() {
 const navItems = [
   { label: 'Dashboard', href: '/app', icon: LayoutDashboard },
   { label: 'Event types', href: '/app/event-types', icon: CalendarClock },
+  { label: 'Bookings', href: '/app/bookings', icon: CalendarCheck },
   { label: 'Availability', href: '/app/availability', icon: Clock },
   { label: 'Integrations', href: '/app/integrations', icon: Plug },
   { label: 'Settings', href: '/app/settings', icon: Settings },

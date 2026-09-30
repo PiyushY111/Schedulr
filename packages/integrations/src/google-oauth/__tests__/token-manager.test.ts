@@ -1,8 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { ProviderReauthRequiredError } from '../../errors';
+import { ProviderNotConfiguredError, ProviderReauthRequiredError } from '../../errors';
 import type { OAuthTokenSet } from '../oauth-client';
-import { ConnectionMissingError, createTokenManager, tokenAad } from '../token-manager';
+import { OAUTH_HTTP_TIMEOUT_MS, unconfiguredOAuth } from '../oauth-client';
+import {
+  ConnectionMissingError,
+  createTokenManager,
+  REFRESH_LOCK_TTL_MS,
+  tokenAad,
+} from '../token-manager';
 import type { ConnectionTokenStore, Lock, StoredTokens, TokenCrypto } from '../token-manager';
 
 const NOW = 1_000_000_000;
@@ -168,5 +174,32 @@ describe('token manager', () => {
     await expect(manager.forConnection(ID).getAccessToken()).rejects.toBeInstanceOf(
       ConnectionMissingError,
     );
+  });
+});
+
+describe('refresh lock timing', () => {
+  it('outlives a refresh that takes the whole HTTP timeout, with room for the DB work', () => {
+    // A lock expiring mid-refresh lets a second refresh run at once, and waiters (who wait at
+    // most the TTL) would give up while the first is still inside its timeout.
+    expect(REFRESH_LOCK_TTL_MS).toBeGreaterThanOrEqual(2 * OAUTH_HTTP_TIMEOUT_MS);
+  });
+});
+
+describe('without Google credentials', () => {
+  it('fails a refresh as a setup problem and leaves the connection ACTIVE', async () => {
+    const { store, current } = setup({ expiresAt: NOW + 30_000 });
+    const manager = createTokenManager({
+      store,
+      cipher,
+      oauth: unconfiguredOAuth(),
+      lock: memoryLock(),
+      now: () => NOW,
+    });
+
+    await expect(manager.forConnection(ID).getAccessToken()).rejects.toBeInstanceOf(
+      ProviderNotConfiguredError,
+    );
+    expect(store.reasons).toEqual([]);
+    expect(current()?.status).toBe('ACTIVE');
   });
 });

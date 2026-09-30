@@ -155,7 +155,7 @@ describe('username availability', () => {
 describe('public profile errors', () => {
   it('shows a retryable error (not a 404) when the server fails', async () => {
     server.use(
-      http.get(`${API}/public/users/jane`, () =>
+      http.get(`${API}/public/jane`, () =>
         HttpResponse.json(failure('INTERNAL', 'boom'), { status: 500 }),
       ),
     );

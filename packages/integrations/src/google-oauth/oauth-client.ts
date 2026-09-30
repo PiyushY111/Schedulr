@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { EpochMs } from '@scheduler/scheduling';
 
 import {
+  ProviderNotConfiguredError,
   ProviderReauthRequiredError,
   ProviderRequestError,
   ProviderUnavailableError,
@@ -30,7 +31,8 @@ export const REQUIRED_CALENDAR_SCOPES = GOOGLE_CALENDAR_SCOPES.filter((scope) =>
   scope.startsWith('https://'),
 );
 
-const TIMEOUT_MS = 10_000;
+/** Per request to Google's OAuth endpoints (token exchange, refresh, revoke). */
+export const OAUTH_HTTP_TIMEOUT_MS = 10_000;
 
 export interface OAuthTokenSet {
   accessToken: string;
@@ -109,7 +111,7 @@ export function createGoogleOAuthClient(options: GoogleOAuthClientOptions): Goog
           Accept: 'application/json',
         },
         body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, ...form }),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(OAUTH_HTTP_TIMEOUT_MS),
       });
     } catch (error) {
       throw new ProviderUnavailableError({ cause: error });
@@ -171,7 +173,7 @@ export function createGoogleOAuthClient(options: GoogleOAuthClientOptions): Goog
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          signal: AbortSignal.timeout(TIMEOUT_MS),
+          signal: AbortSignal.timeout(OAUTH_HTTP_TIMEOUT_MS),
         },
       );
       // 400 invalid_token: already revoked, which is what we wanted.
@@ -199,3 +201,8 @@ export function createGoogleOAuthClient(options: GoogleOAuthClientOptions): Goog
     },
   };
 }
+
+/** Stand-in when credentials are missing: refreshing fails without blaming the connection. */
+export const unconfiguredOAuth = (): Pick<GoogleOAuthClient, 'refresh'> => ({
+  refresh: () => Promise.reject(new ProviderNotConfiguredError()),
+});

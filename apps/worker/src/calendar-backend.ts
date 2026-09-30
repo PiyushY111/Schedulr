@@ -7,7 +7,7 @@ import {
   createGoogleCalendarProvider,
   createGoogleOAuthClient,
   createTokenManager,
-  ProviderReauthRequiredError,
+  unconfiguredOAuth,
 } from '@scheduler/integrations';
 import type {
   CalendarProvider,
@@ -33,8 +33,8 @@ function oauthFor(env: Env, clock: Clock): Pick<GoogleOAuthClient, 'refresh'> {
   if (env.CALENDAR_PROVIDER === 'fake')
     return createFakeOAuthClient({ redirectUri: 'http://localhost/unused', now: clock.now });
   if (env.GOOGLE_CLIENT_ID === undefined || env.GOOGLE_CLIENT_SECRET === undefined) {
-    // Nothing can be connected without credentials; refreshing would only fail.
-    return { refresh: () => Promise.reject(new ProviderReauthRequiredError()) };
+    // A setup problem, not the owner's: fail without marking connections NEEDS_RECONNECT.
+    return unconfiguredOAuth();
   }
   return createGoogleOAuthClient({
     clientId: env.GOOGLE_CLIENT_ID,

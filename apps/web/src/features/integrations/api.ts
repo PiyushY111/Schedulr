@@ -1,30 +1,52 @@
-import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import * as React from 'react';
 
 import type { CalendarPatch, CalendarView, IntegrationsView } from '@scheduler/shared';
 
 import { apiClient } from '../../lib/api-client.ts';
+import { now } from '../../lib/clock.ts';
 
 export const INTEGRATIONS_KEY = ['integrations'] as const;
 
 const FIRST_IMPORT_POLL_MS = 3_000;
 const FIRST_IMPORT_MAX_MS = 2 * 60_000;
 
-/** A calendar that blocks time but has never been imported: the first import is running. */
-const importing = (view: IntegrationsView | undefined) =>
-  view?.connections.some((c) =>
-    c.calendars.some((cal) => cal.checkConflicts && cal.lastSyncedAt === null),
+/**
+ * A first import is running: an ACTIVE connection whose calendar list hasn't arrived yet (just
+ * back from Google), or a calendar that blocks time but was never imported.
+ */
+export const isFirstImportRunning = (view: IntegrationsView | undefined): boolean =>
+  view?.connections.some(
+    (connection) =>
+      connection.status === 'ACTIVE' &&
+      (connection.calendars.length === 0 ||
+        connection.calendars.some((cal) => cal.checkConflicts && cal.lastSyncedAt === null)),
   ) ?? false;
+
+/** Poll every 3 s, for at most 2 minutes from when the first import was first seen. */
+export const firstImportDelay = (startedAt: number, at: number): number | false =>
+  at - startedAt < FIRST_IMPORT_MAX_MS ? FIRST_IMPORT_POLL_MS : false;
 
 export const integrationsQueryOptions = queryOptions({
   queryKey: INTEGRATIONS_KEY,
   queryFn: () => apiClient.get<IntegrationsView>('/integrations'),
-  // Poll every 3 s while a first import runs, for at most 2 minutes after the data was loaded.
-  refetchInterval: (query) =>
-    importing(query.state.data) &&
-    query.state.dataUpdateCount * FIRST_IMPORT_POLL_MS < FIRST_IMPORT_MAX_MS
-      ? FIRST_IMPORT_POLL_MS
-      : false,
 });
+
+/** The integrations view, refetched while a first import runs (see `firstImportDelay`). */
+export function useIntegrations() {
+  const startedAt = React.useRef<number | undefined>(undefined);
+  return useQuery({
+    ...integrationsQueryOptions,
+    refetchInterval: (query) => {
+      if (!isFirstImportRunning(query.state.data)) {
+        startedAt.current = undefined;
+        return false;
+      }
+      startedAt.current ??= now();
+      return firstImportDelay(startedAt.current, now());
+    },
+  });
+}
 
 /** Leaving the app for Google's consent screen (a seam for tests: jsdom can't navigate). */
 export const browser = {

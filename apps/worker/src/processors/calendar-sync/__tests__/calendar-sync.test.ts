@@ -34,7 +34,7 @@ import { fixedClock } from '../../../lib/clock';
 import { providerBackoff } from '../../../worker-factory';
 import { importWindow } from '../full-import';
 import { createCalendarSyncProcessor } from '../processor';
-import { createCalendarSyncRepository } from '../repository';
+import { createCalendarSyncRepository, deleteWindowQuery } from '../repository';
 
 const NOW = fromIsoUtc('2026-10-05T08:00:00Z');
 const CLIENT_ID = 'worker-client';
@@ -179,9 +179,13 @@ describe('sync-calendar-list', () => {
       { ...calendars[1], summary: 'Team (renamed)' } as (typeof google.calendars)[number],
     ];
 
+    const before = Number(await redis.get(availabilityVersionKey(ownerId)));
+
     const result = await run('sync-calendar-list', { connectionId });
 
     expect(result).toMatchObject({ created: 0, removed: 1 });
+    // The dropped primary blocked time: cached slots must be recomputed without it.
+    expect(Number(await redis.get(availabilityVersionKey(ownerId)))).toBeGreaterThan(before);
     expect(await prisma.calendar.findUniqueOrThrow({ where: { id: team.id } })).toMatchObject({
       name: 'Team (renamed)',
       checkConflicts: true,
@@ -317,6 +321,55 @@ describe('full-import', () => {
     ).toBe(4_000);
   });
 
+  it('stops without blaming the connection when Google credentials are missing', async () => {
+    const calendar = await primaryCalendar();
+    await prisma.calendarConnection.update({
+      where: { id: connectionId },
+      data: { accessTokenExpiresAt: new Date(NOW - 1) },
+    });
+    const repository = createCalendarSyncRepository(prisma, fixedClock(NOW));
+    const unconfigured = createWorkerCalendarBackend({
+      env: {
+        CALENDAR_PROVIDER: 'google',
+        GOOGLE_CLIENT_ID: undefined,
+        GOOGLE_CLIENT_SECRET: undefined,
+      },
+      redis,
+      clock: fixedClock(NOW),
+      cipher,
+      tokenStore: repository.tokenStore,
+      provider: createGoogleCalendarProvider({ sleep: () => Promise.resolve() }),
+    });
+    const processor = createCalendarSyncProcessor({
+      repository,
+      provider: unconfigured.provider,
+      tokens: unconfigured.tokens,
+      queue,
+      redis,
+      clock: fixedClock(NOW),
+      importDays: 90,
+      maxEvents: 10_000,
+    });
+
+    const error = await processor(
+      {
+        name: 'full-import',
+        data: { calendarId: calendar.id, reason: 'scheduled' },
+        id: 'j',
+        opts: {},
+      } as unknown as Job,
+      { prisma, logger: silentLogger },
+    ).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(UnrecoverableError);
+    expect(
+      await prisma.calendarConnection.findUniqueOrThrow({ where: { id: connectionId } }),
+    ).toMatchObject({ status: 'ACTIVE', lastError: null });
+    expect(await prisma.calendar.findUniqueOrThrow({ where: { id: calendar.id } })).toMatchObject({
+      syncError: 'not_configured',
+    });
+  });
+
   it('marks the connection NEEDS_RECONNECT on invalid_grant and does not retry', async () => {
     const calendar = await primaryCalendar();
     await prisma.calendarConnection.update({
@@ -347,12 +400,28 @@ describe('full-import', () => {
     const calendar = await primaryCalendar();
     google.calendars = [];
     google.fail({ method: 'GET', pathIncludes: '/events', status: 404 });
+    const before = Number(await redis.get(availabilityVersionKey(ownerId)));
 
     expect(await run('full-import', { calendarId: calendar.id, reason: 'scheduled' })).toEqual({
       status: 'skipped',
       reason: 'calendar_gone',
     });
     expect(await prisma.calendar.count({ where: { id: calendar.id } })).toBe(0);
+    expect(Number(await redis.get(availabilityVersionKey(ownerId)))).toBeGreaterThan(before);
+  });
+
+  it('clears the window with the GiST range index', async () => {
+    const calendar = await primaryCalendar();
+
+    const plan = await prisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe('SET LOCAL enable_seqscan = off');
+      return tx.$queryRaw<{ 'QUERY PLAN': string }[]>`EXPLAIN ${deleteWindowQuery(
+        calendar.id,
+        importWindow(NOW, 90),
+      )}`;
+    });
+
+    expect(plan.map((row) => row['QUERY PLAN']).join('\n')).toContain('busy_blocks_calendar_range');
   });
 
   it('does nothing for a calendar or connection that no longer exists', async () => {

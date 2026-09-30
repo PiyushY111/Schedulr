@@ -97,6 +97,23 @@ describe('ApiClient', () => {
     expect(data).toEqual({ message: 'hello world', id: 42 });
   });
 
+  it('returns data with the envelope meta when asked', async () => {
+    server.use(
+      http.get(`${baseUrl}/page`, () =>
+        HttpResponse.json({ success: true, data: [1, 2], meta: { nextCursor: 'c2' } }),
+      ),
+    );
+
+    await expect(client.getWithMeta<number[]>('/page')).resolves.toEqual({
+      data: [1, 2],
+      meta: { nextCursor: 'c2' },
+    });
+    await expect(client.getWithMeta<{ message: string }>('/success')).resolves.toEqual({
+      data: { message: 'hello world', id: 42 },
+      meta: {},
+    });
+  });
+
   it('sends JSON body and unwraps data on POST', async () => {
     const result = await client.post<{ name: string }>('/echo', { name: 'Alice' });
     expect(result).toEqual({ name: 'Alice' });

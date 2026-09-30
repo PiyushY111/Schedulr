@@ -226,6 +226,24 @@ describe('GET /integrations/google/callback', () => {
     expect(await prisma.calendarConnection.count()).toBe(0);
   });
 
+  it('passes on other Google errors as provider_error, not as a refusal', async () => {
+    const client = await owner();
+    const state = (await connect(client)).searchParams.get('state') ?? '';
+
+    expect(redirected(await callback(client, { error: 'temporarily_unavailable', state }))).toEqual(
+      { error: 'provider_error' },
+    );
+  });
+
+  it('redirects with not_configured when Google Calendar is not set up here', async () => {
+    const unconfigured = await authClient(appWith({ env: testEnv(), prisma, redis }));
+    await unconfigured.post('/api/v1/auth/login', { email: EMAIL, password: PASSWORD });
+
+    expect(redirected(await callback(unconfigured, { code: 'c', state: 's' }))).toEqual({
+      error: 'not_configured',
+    });
+  });
+
   it('refuses a grant without every calendar scope', async () => {
     mock.state.grantedScopes = [
       'openid',

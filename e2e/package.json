@@ -1,0 +1,20 @@
+{
+  "name": "@scheduler/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "e2e": "playwright test",
+    "e2e:install": "playwright install --with-deps chromium"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@scheduler/config": "workspace:*",
+    "@scheduler/db": "workspace:*",
+    "@scheduler/testing": "workspace:*",
+    "ical.js": "2.2.1",
+    "ioredis": "6.0.0"
+  }
+}

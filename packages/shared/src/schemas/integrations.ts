@@ -26,6 +26,10 @@ export const CALLBACK_ERRORS = [
   'missing_scopes',
   'exchange_failed',
   'account_in_use',
+  /** Google sent another `error=` (server_error, temporarily_unavailable, …). */
+  'provider_error',
+  /** Google Calendar isn't configured on this server. */
+  'not_configured',
 ] as const;
 export type CalendarCallbackError = (typeof CALLBACK_ERRORS)[number];
 

@@ -1,3 +1,4 @@
+import { Prisma } from '@scheduler/db';
 import type {
   ConnectionTokenStore,
   ExternalBusyEvent,
@@ -10,6 +11,16 @@ import type { Clock } from '../../lib/clock';
 import type { Database } from '../../lib/db';
 
 const INSERT_CHUNK = 1000;
+
+/**
+ * Deletes a calendar's blocks overlapping `window`. A `tstzrange &&` overlap, so Postgres uses
+ * the GiST index `busy_blocks_calendar_range` (the btree on `start_utc` would scan all history).
+ */
+export const deleteWindowQuery = (calendarId: string, window: Interval): Prisma.Sql => Prisma.sql`
+  DELETE FROM busy_blocks
+  WHERE calendar_id = ${calendarId}::uuid
+    AND tstzrange(start_utc, end_utc, '[)')
+        && tstzrange(${toDbInstant(window.start)}::timestamptz, ${toDbInstant(window.end)}::timestamptz, '[)')`;
 const WRITABLE = new Set(['writer', 'owner']);
 
 export interface SyncConnection {
@@ -196,13 +207,7 @@ export function createCalendarSyncRepository(prisma: Database, clock: Clock) {
       syncToken: string | null,
     ) =>
       prisma.$transaction(async (tx) => {
-        await tx.busyBlock.deleteMany({
-          where: {
-            calendarId,
-            startUtc: { lt: toDbInstant(window.end) },
-            endUtc: { gt: toDbInstant(window.start) },
-          },
-        });
+        await tx.$executeRaw(deleteWindowQuery(calendarId, window));
         // An event reaching into the window from outside was deleted with it; re-insert all
         // events of this import (upsert semantics via the unique (calendar, event) key).
         await tx.busyBlock.deleteMany({
@@ -233,9 +238,17 @@ export function createCalendarSyncRepository(prisma: Database, clock: Clock) {
       await prisma.calendar.updateMany({ where: { id: calendarId }, data: { syncError: error } });
     },
 
-    deleteCalendar: async (calendarId: string) => {
-      await prisma.calendar.deleteMany({ where: { id: calendarId } });
-    },
+    /** Removes the calendar (and its busy time); returns its owner, or null if already gone. */
+    deleteCalendar: (calendarId: string): Promise<string | null> =>
+      prisma.$transaction(async (tx) => {
+        const calendar = await tx.calendar.findUnique({
+          where: { id: calendarId },
+          select: { userId: true },
+        });
+        if (calendar === null) return null;
+        await tx.calendar.deleteMany({ where: { id: calendarId } });
+        return calendar.userId;
+      }),
 
     /** Every calendar the 10-minute refresh imports. */
     refreshTargets: async (): Promise<string[]> =>

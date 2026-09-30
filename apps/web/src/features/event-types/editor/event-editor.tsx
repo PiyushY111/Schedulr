@@ -12,6 +12,7 @@ import { FormAlert } from '../../../components/form-field.tsx';
 import { ApiError } from '../../../lib/api-client.ts';
 import { formErrorMessage, serverFieldErrors } from '../../../lib/form-errors.ts';
 import type { ScheduleSummary } from '../../availability/api/schedules.ts';
+import { QuestionBuilder } from '../../questions/components/question-builder.tsx';
 import { useSaveEventSettings, useUpdateEventType } from '../api/event-types.ts';
 
 import {
@@ -41,6 +42,9 @@ interface EventEditorProps {
   meetReady: boolean;
 }
 
+/** Questions save on their own (PUT the list), outside the two editor forms. */
+const QUESTIONS_TAB = 'questions';
+
 const isTab = (value: string | null): value is EditorTab =>
   EDITOR_TABS.includes(value as EditorTab);
 
@@ -66,7 +70,12 @@ export function EventEditor({
   meetReady,
 }: EventEditorProps) {
   const [params, setParams] = useSearchParams();
-  const tab: EditorTab = isTab(params.get('tab')) ? (params.get('tab') as EditorTab) : 'details';
+  const requested = params.get('tab');
+  const tab: EditorTab | typeof QUESTIONS_TAB =
+    requested === QUESTIONS_TAB ? QUESTIONS_TAB : isTab(requested) ? requested : 'details';
+  // The builder loads its own data: mount it once it is first opened, then keep it (drafts).
+  const [questionsOpened, setQuestionsOpened] = React.useState(tab === QUESTIONS_TAB);
+  if (tab === QUESTIONS_TAB && !questionsOpened) setQuestionsOpened(true);
   /** The field to focus once it is visible (a ref: focusing needs no render of its own). */
   const focusTarget = React.useRef<string | undefined>(undefined);
   const [formError, setFormError] = React.useState<string | undefined>();
@@ -215,6 +224,7 @@ export function EventEditor({
               </TabsTrigger>
             );
           })}
+          <TabsTrigger value={QUESTIONS_TAB}>Questions</TabsTrigger>
         </TabsList>
         <TabsContent value="details" forceMount hidden={tab !== 'details'}>
           <DetailsTab form={details} username={username} meetReady={meetReady} />
@@ -227,6 +237,9 @@ export function EventEditor({
         </TabsContent>
         <TabsContent value="invitee" forceMount hidden={tab !== 'invitee'}>
           <InviteeOptionsTab form={settingsForm} />
+        </TabsContent>
+        <TabsContent value={QUESTIONS_TAB} forceMount hidden={tab !== QUESTIONS_TAB}>
+          {questionsOpened && <QuestionBuilder eventTypeId={eventType.id} />}
         </TabsContent>
       </Tabs>
       <div className="sticky bottom-0 -mx-4 flex items-center justify-end gap-3 border-t bg-background/95 px-4 py-3 backdrop-blur-xs sm:-mx-6 sm:px-6">

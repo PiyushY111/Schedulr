@@ -312,13 +312,19 @@ describe('server errors', () => {
 
     await user.click(save());
 
-    expect(await screen.findByLabelText('Minimum notice')).toHaveAccessibleDescription(
-      'Minimum notice must be shorter than the booking window',
-    );
-    expect(screen.getByRole('tab', { name: /Scheduling/ })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
+    // The field is mounted (in a hidden panel) before the 400 arrives: wait for the error itself.
+    await waitFor(() => {
+      expect(screen.getByLabelText('Minimum notice')).toHaveAccessibleDescription(
+        'Minimum notice must be shorter than the booking window',
+      );
+    });
+    // The tab switch goes through the URL, a moment after the error is set.
+    await waitFor(() => {
+      expect(screen.getByRole('tab', { name: /Scheduling/ })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+    });
   });
 
   it('puts the suggestion into the link on 409 SLUG_TAKEN', async () => {

@@ -139,10 +139,13 @@ export function createOAuthService(deps: OAuthServiceDeps) {
 
     /** Never throws for the owner's mistakes: every outcome becomes a redirect with a code. */
     async handleCallback({ code, state, error, userId }: CallbackInput): Promise<CallbackResult> {
-      const oauth = requireOAuth();
       // Consume the state first, whatever happens next: it is single use.
       const saved = state === undefined ? null : await states.take(state);
-      if (error !== undefined) return fail('access_denied');
+      // Not configured is a redirect too: the callback never answers with JSON.
+      if (deps.oauth === undefined) return fail('not_configured');
+      const oauth = deps.oauth;
+      if (error !== undefined)
+        return fail(error === 'access_denied' ? 'access_denied' : 'provider_error');
       if (saved === null || code === undefined) return fail('invalid_state');
       if (userId === undefined || userId !== saved.userId) return fail('session_mismatch');
       return store(saved.userId, code, saved.codeVerifier, oauth);

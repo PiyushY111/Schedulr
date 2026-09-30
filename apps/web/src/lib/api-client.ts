@@ -1,4 +1,5 @@
 import { apiFailureSchema } from '@scheduler/shared';
+import type { ApiMeta } from '@scheduler/shared';
 
 import { env } from './env.ts';
 
@@ -40,6 +41,17 @@ export interface RequestOptions {
   signal?: AbortSignal | undefined;
   headers?: Record<string, string> | undefined;
   query?: Record<string, string | number | boolean | undefined | null> | undefined;
+}
+
+interface SendOptions extends RequestOptions {
+  body?: unknown;
+  /** Return `{ data, meta }` instead of just `data`. */
+  withMeta?: boolean;
+}
+
+export interface WithMeta<T> {
+  data: T;
+  meta: ApiMeta;
 }
 
 /**
@@ -91,11 +103,7 @@ export class ApiClient {
     return this.csrfRequest;
   }
 
-  private async request<T>(
-    method: string,
-    path: string,
-    options: RequestOptions & { body?: unknown } = {},
-  ): Promise<T> {
+  private async request<T>(method: string, path: string, options: SendOptions = {}): Promise<T> {
     if (SAFE_METHODS.has(method)) return this.send<T>(method, path, options);
     try {
       return await this.send<T>(method, path, options, await this.csrf());
@@ -110,7 +118,7 @@ export class ApiClient {
   private async send<T>(
     method: string,
     path: string,
-    options: RequestOptions & { body?: unknown },
+    options: SendOptions,
     csrfToken?: string,
   ): Promise<T> {
     const { signal, headers = {}, query, body } = options;
@@ -197,7 +205,10 @@ export class ApiClient {
       'success' in json &&
       (json as Record<string, unknown>).success === true
     ) {
-      return (json as Record<string, unknown>).data as T;
+      const envelope = json as unknown as { data: unknown; meta?: ApiMeta };
+      return (
+        options.withMeta ? { data: envelope.data, meta: envelope.meta ?? {} } : envelope.data
+      ) as T;
     }
 
     return json as T;
@@ -205,6 +216,11 @@ export class ApiClient {
 
   get<T>(path: string, options?: RequestOptions): Promise<T> {
     return this.request<T>('GET', path, options);
+  }
+
+  /** GET keeping the envelope's `meta` (cursors, counts) next to the data. */
+  getWithMeta<T>(path: string, options?: RequestOptions): Promise<WithMeta<T>> {
+    return this.request<WithMeta<T>>('GET', path, { ...options, withMeta: true });
   }
 
   post<T>(path: string, body?: unknown, options?: RequestOptions): Promise<T> {

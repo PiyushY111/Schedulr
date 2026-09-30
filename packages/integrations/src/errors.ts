@@ -26,6 +26,16 @@ export class ProviderReauthRequiredError extends ProviderError {
   }
 }
 
+/**
+ * Google OAuth isn't configured here (credentials or redirect URI missing). A setup problem, not
+ * the owner's: connections keep their status and work again once the env is fixed.
+ */
+export class ProviderNotConfiguredError extends ProviderError {
+  constructor() {
+    super('Google OAuth is not configured on this server', { retryable: false });
+  }
+}
+
 export class ProviderRateLimitError extends ProviderError {
   /** From `Retry-After`, when Google sent one. */
   readonly retryAfterMs: number | null;

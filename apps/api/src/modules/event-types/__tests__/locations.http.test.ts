@@ -115,6 +115,36 @@ describe('event type locations', () => {
     ).toBe(400);
   });
 
+  it('keeps an existing Meet editable while the connection is broken, but refuses adding one', async () => {
+    const event = await createEventType(prisma, ownerId, {
+      ...intro,
+      locations: [{ kind: 'google_meet' }],
+    });
+    const other = await createEventType(prisma, ownerId, { ...intro, locations: [] });
+    const connection = await createCalendarConnection(prisma, ownerId, {
+      status: 'NEEDS_RECONNECT',
+      lastError: 'invalid_grant',
+      lastErrorAt: new Date(),
+    });
+    await createCalendar(prisma, connection, { isDestination: true });
+    const client = await owner();
+
+    const kept = await client.patch(`${BASE}/${event.id}`, {
+      locations: [{ kind: 'google_meet' }, { kind: 'phone_host_calls' }],
+    });
+    const added = await client.patch(`${BASE}/${other.id}`, {
+      locations: [{ kind: 'google_meet' }],
+    });
+
+    expect(kept.status).toBe(200);
+    expect(kept.body.data.locations).toEqual([
+      { kind: 'google_meet' },
+      { kind: 'phone_host_calls' },
+    ]);
+    expect(added.status).toBe(400);
+    expect(added.body.error.code).toBe('GOOGLE_NOT_CONNECTED');
+  });
+
   it('accepts Google Meet once connected, and duplicates keep the locations', async () => {
     const connection = await createCalendarConnection(prisma, ownerId);
     await createCalendar(prisma, connection, { isDestination: true });
