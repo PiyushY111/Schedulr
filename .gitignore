@@ -1,4 +1,8 @@
 .claude/
+# agent skills & IDEs
+.agents/
+.windsurf/
+skills-lock.json
 
 # dependencies
 node_modules/
