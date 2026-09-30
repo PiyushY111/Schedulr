@@ -3,16 +3,25 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./time": "./src/time/index.ts"
   },
   "scripts": {
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests",
-    "test:coverage": "vitest run --coverage --passWithNoTests"
+    "test:coverage": "vitest run --coverage --passWithNoTests",
+    "bench": "vitest bench --run"
   },
   "devDependencies": {
-    "@scheduler/config": "workspace:*"
+    "@scheduler/config": "workspace:*",
+    "@types/luxon": "3.7.6",
+    "fast-check": "4.10.2"
+  },
+  "dependencies": {
+    "luxon": "3.7.2",
+    "zod": "4.6.5"
   }
 }
