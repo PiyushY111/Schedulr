@@ -1,0 +1,356 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
+import { describe, expect, it } from 'vitest';
+import { axe } from 'vitest-axe';
+
+import { eventSettingsSchema } from '@scheduler/shared';
+import type { EventSettings, EventTypeView } from '@scheduler/shared';
+import { EVENT_SETTINGS_MATRIX, VALID_EVENT_SETTINGS } from '@scheduler/shared/testing';
+
+import { API, defaultSettings, eventTypeFixture, failure, ok } from '../../../../test/fixtures.ts';
+import { renderRoute } from '../../../../test/render.tsx';
+import { server } from '../../../../test/server.ts';
+
+const SCHEDULE = {
+  id: '11111111-1111-4111-8111-111111111111',
+  name: 'Working hours',
+  timeZone: 'Asia/Kolkata',
+  isDefault: true,
+  ruleCount: 5,
+  usedBy: 1,
+  createdAt: '2026-09-01T10:00:00.000Z',
+  updatedAt: '2026-09-01T10:00:00.000Z',
+};
+const EVENINGS = {
+  ...SCHEDULE,
+  id: '22222222-2222-4222-8222-222222222222',
+  name: 'Evenings',
+  isDefault: false,
+};
+
+/** Every setting away from its default. */
+const FULL: EventSettings = {
+  bufferBeforeMin: 10,
+  bufferAfterMin: 120,
+  minNoticeMin: 1440,
+  window: { type: 'RANGE', start: '2099-03-01', end: '2099-04-30' },
+  slotStepMin: 15,
+  dailyLimit: 4,
+  weeklyLimit: 10,
+  scheduleId: EVENINGS.id,
+  guests: { allow: true, max: 3 },
+  redirectUrl: 'https://example.com/thanks',
+  timeZone: { mode: 'FIXED', zone: 'Europe/Berlin' },
+  reschedulePolicy: { rescheduleMinNoticeMin: 60, cancelMinNoticeMin: 2880, maxReschedules: 2 },
+};
+
+interface Captured {
+  put: unknown[];
+  patch: unknown[];
+}
+
+function serve(settings: EventSettings, overrides: Partial<EventTypeView> = {}) {
+  const eventType = eventTypeFixture({
+    title: 'Intro',
+    slug: 'intro',
+    durations: [15, 30],
+    defaultDuration: 30,
+    ...overrides,
+  });
+  const captured: Captured = { put: [], patch: [] };
+  server.use(
+    http.get(`${API}/event-types/${eventType.id}`, () =>
+      HttpResponse.json(ok({ ...eventType, settings })),
+    ),
+    http.get(`${API}/event-types/${eventType.id}/settings`, () => HttpResponse.json(ok(settings))),
+    http.get(`${API}/schedules`, () => HttpResponse.json(ok([SCHEDULE, EVENINGS]))),
+    http.put(`${API}/event-types/${eventType.id}/settings`, async ({ request }) => {
+      const body = await request.json();
+      captured.put.push(body);
+      return HttpResponse.json(ok(body));
+    }),
+    http.patch(`${API}/event-types/${eventType.id}`, async ({ request }) => {
+      const body = (await request.json()) as Partial<EventTypeView>;
+      captured.patch.push(body);
+      return HttpResponse.json(ok({ ...eventType, ...body }));
+    }),
+  );
+  return { eventType, captured };
+}
+
+async function open(settings: EventSettings, tab?: string) {
+  const { eventType, captured } = serve(settings);
+  const view = renderRoute(`/app/event-types/${eventType.id}${tab ? `?tab=${tab}` : ''}`);
+  await screen.findByRole('heading', { name: 'Intro' });
+  return { ...view, eventType, captured };
+}
+
+const save = () => screen.getByRole('button', { name: 'Save' });
+
+describe('loading and saving', () => {
+  it('shows every field from a full fixture and saves it back unchanged', async () => {
+    const { user, captured } = await open(FULL, 'scheduling');
+
+    expect(screen.getByLabelText('Schedule')).toHaveValue(EVENINGS.id);
+    expect(screen.getByRole('radio', { name: 'Date range' })).toBeChecked();
+    expect(screen.getByLabelText('Start date')).toHaveValue('2099-03-01');
+    expect(screen.getByLabelText('Minimum notice')).toHaveValue(1);
+    expect(screen.getByLabelText('Minimum notice unit')).toHaveValue('days');
+    expect(screen.getByLabelText('Buffer after')).toHaveValue(2);
+    expect(screen.getByLabelText('Buffer after unit')).toHaveValue('hours');
+    await user.click(screen.getByRole('tab', { name: /Limits/ }));
+    expect(screen.getByLabelText('Max per day')).toHaveValue(4);
+    expect(screen.getByLabelText('Max reschedules')).toHaveValue(2);
+    await user.click(screen.getByRole('tab', { name: /Invitee options/ }));
+    expect(screen.getByLabelText('Max guests')).toHaveValue(3);
+    expect(screen.getByLabelText('Fixed time zone')).toHaveValue('Europe/Berlin');
+
+    await user.click(save());
+
+    await waitFor(() => {
+      expect(captured.put).toEqual([FULL]);
+    });
+    expect(captured.patch).toEqual([]);
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+  });
+
+  it('shows the saved settings when the editor is opened again', async () => {
+    const { user, router, eventType } = await open(defaultSettings, 'limits');
+    server.use(http.get(`${API}/event-types`, () => HttpResponse.json(ok([eventType]))));
+
+    await user.click(screen.getByRole('checkbox', { name: 'Limit bookings per day' }));
+    await user.clear(screen.getByLabelText('Max per day'));
+    await user.type(screen.getByLabelText('Max per day'), '5');
+    await user.click(save());
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+    await router.navigate('/app/event-types');
+    await screen.findByRole('heading', { name: 'Event types' });
+    await router.navigate(`/app/event-types/${eventType.id}?tab=limits`);
+
+    expect(await screen.findByLabelText('Max per day')).toHaveValue(5);
+  });
+
+  it('keeps the tab in the URL', async () => {
+    const { user, router } = await open(defaultSettings);
+
+    await user.click(screen.getByRole('tab', { name: /Limits/ }));
+
+    expect(router.state.location.search).toBe('?tab=limits');
+  });
+
+  it('patches only the changed details and marks the tab while dirty', async () => {
+    const { user, captured } = await open(defaultSettings);
+
+    await user.clear(screen.getByLabelText('Title'));
+    await user.type(screen.getByLabelText('Title'), 'Deep dive');
+    expect(screen.getByRole('tab', { name: /Details.*unsaved/ })).toBeInTheDocument();
+    expect(screen.getByText('Unsaved changes: Details')).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /Scheduling/ }));
+    await user.click(screen.getByRole('tab', { name: /Details/ }));
+    expect(screen.getByLabelText('Title')).toHaveValue('Deep dive');
+    await user.click(save());
+
+    await waitFor(() => {
+      expect(captured.patch).toEqual([{ title: 'Deep dive' }]);
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('tab', { name: /Details/ })).not.toHaveAccessibleName(/unsaved/);
+    });
+  });
+
+  it('picks the next default when the default duration is removed', async () => {
+    const { user, captured } = await open(defaultSettings);
+
+    await user.click(screen.getByRole('button', { name: 'Remove 30 min' }));
+    expect(screen.getByRole('radio', { name: 'Default: 15 min' })).toBeChecked();
+    await user.click(save());
+
+    await waitFor(() => {
+      expect(captured.patch).toEqual([{ durations: [15], defaultDuration: 15 }]);
+    });
+  });
+
+  it('adds a custom duration', async () => {
+    const { user, captured } = await open(defaultSettings);
+
+    await user.type(screen.getByLabelText('Custom duration (minutes)'), '90');
+    await user.click(screen.getByRole('button', { name: 'Add duration' }));
+    await user.click(save());
+
+    await waitFor(() => {
+      expect(captured.patch).toEqual([{ durations: [15, 30, 90] }]);
+    });
+  });
+
+  it('turns an unchecked limit into null', async () => {
+    const { user, captured } = await open({ ...defaultSettings, dailyLimit: 3 }, 'limits');
+
+    await user.click(screen.getByRole('checkbox', { name: 'Limit bookings per day' }));
+    await user.click(save());
+
+    await waitFor(() => {
+      expect(captured.put).toEqual([{ ...defaultSettings, dailyLimit: null }]);
+    });
+  });
+
+  it('converts units to minutes', async () => {
+    const { user, captured } = await open(defaultSettings, 'scheduling');
+
+    await user.clear(screen.getByLabelText('Minimum notice'));
+    await user.type(screen.getByLabelText('Minimum notice'), '3');
+    await user.selectOptions(screen.getByLabelText('Minimum notice unit'), 'days');
+    await user.click(save());
+
+    await waitFor(() => {
+      expect(captured.put).toEqual([{ ...defaultSettings, minNoticeMin: 3 * 1440 }]);
+    });
+  });
+});
+
+/** The label of the control each schema path is shown on. */
+const LABELS: Record<string, string> = {
+  bufferBeforeMin: 'Buffer before',
+  bufferAfterMin: 'Buffer after',
+  minNoticeMin: 'Minimum notice',
+  'window.days': 'Days into the future',
+  'window.start': 'Start date',
+  'window.end': 'End date',
+  dailyLimit: 'Max per day',
+  weeklyLimit: 'Max per week',
+  'guests.max': 'Max guests',
+  redirectUrl: 'Redirect URL',
+  'timeZone.zone': 'Fixed time zone',
+  'reschedulePolicy.rescheduleMinNoticeMin': 'Reschedule notice',
+  'reschedulePolicy.maxReschedules': 'Max reschedules',
+};
+
+const reachable = EVENT_SETTINGS_MATRIX.filter(
+  (row) => !row.valid && row.path !== undefined && LABELS[row.path.join('.')] !== undefined,
+).map((row) => {
+  const input = { ...VALID_EVENT_SETTINGS, ...row.input };
+  const result = eventSettingsSchema.safeParse(input);
+  return {
+    name: row.name,
+    input,
+    label: LABELS[row.path?.join('.') ?? ''] ?? '',
+    message: result.error?.issues[0]?.message ?? '',
+  };
+});
+
+describe('validation matrix in the UI', () => {
+  it('covers at least 10 rows', () => {
+    expect(reachable.length).toBeGreaterThanOrEqual(10);
+  });
+
+  it.each(reachable)('$name → shown on "$label"', async ({ input, label, message }) => {
+    const { user, captured } = await open(input);
+
+    await user.click(save());
+
+    expect(await screen.findByLabelText(label)).toHaveAccessibleDescription(message);
+    // Focus follows the tab switch, which goes through the URL.
+    await waitFor(() => {
+      expect(screen.getByLabelText(label)).toHaveFocus();
+    });
+    expect(captured.put).toEqual([]);
+  });
+});
+
+describe('validation reached by clicking', () => {
+  it('asks for real dates when "Date range" is chosen and left empty', async () => {
+    const { user, captured } = await open(defaultSettings, 'scheduling');
+
+    await user.click(screen.getByRole('radio', { name: 'Date range' }));
+    await user.click(save());
+
+    expect(await screen.findByLabelText('Start date')).toHaveAccessibleDescription(
+      'Use a real date (YYYY-MM-DD)',
+    );
+    expect(screen.getByLabelText('End date')).toHaveAttribute('aria-invalid', 'true');
+    expect(captured.put).toEqual([]);
+  });
+
+  it('says "Enter a whole number" when a number field is emptied', async () => {
+    const { user, captured } = await open(defaultSettings, 'scheduling');
+
+    await user.clear(screen.getByLabelText('Buffer before'));
+    await user.click(save());
+
+    expect(await screen.findByLabelText('Buffer before')).toHaveAccessibleDescription(
+      'Enter a whole number',
+    );
+    expect(captured.put).toEqual([]);
+  });
+});
+
+describe('server errors', () => {
+  it('shows a 400 on minNoticeMin on that field, on the Scheduling tab', async () => {
+    const { eventType } = serve(defaultSettings);
+    server.use(
+      http.put(`${API}/event-types/${eventType.id}/settings`, () =>
+        HttpResponse.json(
+          failure('VALIDATION_FAILED', 'Invalid request', {
+            body: {
+              formErrors: [],
+              fieldErrors: {
+                minNoticeMin: ['Minimum notice must be shorter than the booking window'],
+              },
+              issues: [
+                {
+                  path: ['minNoticeMin'],
+                  message: 'Minimum notice must be shorter than the booking window',
+                },
+              ],
+            },
+          }),
+          { status: 400 },
+        ),
+      ),
+    );
+    const { user } = renderRoute(`/app/event-types/${eventType.id}?tab=limits`);
+    await screen.findByRole('heading', { name: 'Intro' });
+
+    await user.click(save());
+
+    expect(await screen.findByLabelText('Minimum notice')).toHaveAccessibleDescription(
+      'Minimum notice must be shorter than the booking window',
+    );
+    expect(screen.getByRole('tab', { name: /Scheduling/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  });
+
+  it('puts the suggestion into the link on 409 SLUG_TAKEN', async () => {
+    const { eventType } = serve(defaultSettings);
+    server.use(
+      http.patch(`${API}/event-types/${eventType.id}`, () =>
+        HttpResponse.json(
+          failure('SLUG_TAKEN', 'This link is already used', { suggestion: 'team-2' }),
+          { status: 409 },
+        ),
+      ),
+    );
+    const { user } = renderRoute(`/app/event-types/${eventType.id}`);
+    const link = await screen.findByLabelText('Link');
+
+    await user.clear(link);
+    await user.type(link, 'team');
+    await user.click(save());
+
+    expect(await screen.findByText('This link is already used')).toBeInTheDocument();
+    expect(screen.getByLabelText('Link')).toHaveValue('team-2');
+  });
+});
+
+describe('accessibility', () => {
+  it.each(['details', 'scheduling', 'limits', 'invitee'])(
+    'the %s tab has no axe violations',
+    async (tab) => {
+      const { container } = await open(FULL, tab);
+      await within(container).findByRole('tabpanel');
+
+      expect((await axe(container)).violations).toEqual([]);
+    },
+  );
+});

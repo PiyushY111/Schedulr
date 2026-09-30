@@ -58,6 +58,51 @@ const settingsRoutes: RouteObject = {
   ],
 };
 
+/** Event types (M6/M7), lazy like settings. */
+const eventTypeRoutes: RouteObject = {
+  path: 'event-types',
+  children: [
+    {
+      index: true,
+      lazy: async () => ({
+        Component: (await import('../routes/owner/event-types/index.tsx')).EventTypesPage,
+      }),
+    },
+    {
+      path: ':id',
+      lazy: async () => ({
+        Component: (await import('../routes/owner/event-types/editor.tsx')).EventTypeEditorPage,
+      }),
+    },
+  ],
+};
+
+/** Availability (M8): schedules, weekly hours and date overrides. */
+const availabilityRoutes: RouteObject = {
+  path: 'availability',
+  children: [
+    {
+      index: true,
+      lazy: async () => ({
+        Component: (await import('../routes/owner/availability/index.tsx')).AvailabilityIndex,
+      }),
+    },
+    {
+      path: 'preview',
+      lazy: async () => ({
+        Component: (await import('../features/availability-preview/components/preview-page.tsx'))
+          .AvailabilityPreviewPage,
+      }),
+    },
+    {
+      path: ':scheduleId',
+      lazy: async () => ({
+        Component: (await import('../routes/owner/availability/schedule.tsx')).SchedulePage,
+      }),
+    },
+  ],
+};
+
 export function createRoutes(queryClient: QueryClient): RouteObject[] {
   return [
     {
@@ -83,7 +128,12 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
           element: <OwnerLayout />,
           errorElement: <RouteError />,
           loader: requireOwnerLoader(queryClient),
-          children: [{ index: true, element: <Dashboard /> }, settingsRoutes],
+          children: [
+            { index: true, element: <Dashboard /> },
+            eventTypeRoutes,
+            availabilityRoutes,
+            settingsRoutes,
+          ],
         },
         {
           path: ':username',

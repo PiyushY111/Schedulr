@@ -1,5 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
-import { Calendar, LayoutDashboard, LogOut, Menu, Settings } from 'lucide-react';
+import {
+  Calendar,
+  CalendarClock,
+  Clock,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Settings,
+} from 'lucide-react';
 import * as React from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 
@@ -75,6 +83,8 @@ function LogoutButton() {
 
 const navItems = [
   { label: 'Dashboard', href: '/app', icon: LayoutDashboard },
+  { label: 'Event types', href: '/app/event-types', icon: CalendarClock },
+  { label: 'Availability', href: '/app/availability', icon: Clock },
   { label: 'Settings', href: '/app/settings', icon: Settings },
 ];
 

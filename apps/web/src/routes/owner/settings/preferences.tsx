@@ -1,6 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useSuspenseQuery } from '@tanstack/react-query';
-import { useMemo } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 
@@ -18,7 +17,8 @@ import {
   toast,
 } from '@scheduler/ui';
 
-import { FormAlert, TextField } from '../../../components/form-field.tsx';
+import { FormAlert } from '../../../components/form-field.tsx';
+import { ZoneField } from '../../../components/zone-field.tsx';
 import { meQueryOptions } from '../../../features/auth/api.ts';
 import { useUpdatePreferences } from '../../../features/settings/api.ts';
 import { formErrorMessage } from '../../../lib/form-errors.ts';
@@ -55,7 +55,6 @@ export function PreferencesSettings() {
 
 function PreferencesForm({ me }: { me: Me }) {
   const update = useUpdatePreferences();
-  const zones = useMemo(() => Intl.supportedValuesOf('timeZone'), []);
   const {
     register,
     handleSubmit,
@@ -92,20 +91,13 @@ function PreferencesForm({ me }: { me: Me }) {
       <CardContent>
         <form noValidate onSubmit={(event) => void onSubmit(event)} className="space-y-5">
           <FormAlert message={update.isError ? formErrorMessage(update.error) : undefined} />
-          <TextField
+          <ZoneField
             id="time-zone"
             label="Time zone"
-            list="time-zones"
-            autoComplete="off"
             hint={`Your browser is in ${Intl.DateTimeFormat().resolvedOptions().timeZone}`}
             error={errors.timeZone?.message}
             {...register('timeZone')}
           />
-          <datalist id="time-zones">
-            {zones.map((zone) => (
-              <option key={zone} value={zone} />
-            ))}
-          </datalist>
           <div className="space-y-1.5">
             <Label htmlFor="week-start">Week starts on</Label>
             <NativeSelect id="week-start" {...register('weekStart')}>

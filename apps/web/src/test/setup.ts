@@ -37,3 +37,16 @@ Object.defineProperty(window, 'matchMedia', {
     dispatchEvent: vi.fn(),
   })),
 });
+
+// jsdom has no layout observers; Radix (Switch, Popover) measures with ResizeObserver.
+if (!('ResizeObserver' in globalThis)) {
+  // A class: Radix calls `new ResizeObserver(...)`.
+  globalThis.ResizeObserver = class {
+    observe = vi.fn();
+    unobserve = vi.fn();
+    disconnect = vi.fn();
+  };
+}
+
+// jsdom has no layout: scrolling an option into view (the time zone picker) is a no-op here.
+Element.prototype.scrollIntoView = () => undefined;
