@@ -1,0 +1,19 @@
+{
+  "kind": "calendar#events",
+  "timeZone": "Europe/London",
+  "nextPageToken": "page-3",
+  "items": [
+    {
+      "kind": "calendar#event",
+      "status": "confirmed",
+      "htmlLink": "https://www.google.com/calendar/event?eid=x",
+      "id": "p2",
+      "start": {
+        "dateTime": "2026-10-06T09:00:00Z"
+      },
+      "end": {
+        "dateTime": "2026-10-06T10:00:00Z"
+      }
+    }
+  ]
+}

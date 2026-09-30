@@ -1,0 +1,17 @@
+{
+  "kind": "calendar#event",
+  "status": "confirmed",
+  "htmlLink": "https://www.google.com/calendar/event?eid=x",
+  "id": "wl1",
+  "eventType": "workingLocation",
+  "start": {
+    "date": "2026-10-05"
+  },
+  "end": {
+    "date": "2026-10-06"
+  },
+  "transparency": "transparent",
+  "workingLocationProperties": {
+    "type": "homeOffice"
+  }
+}

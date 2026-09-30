@@ -1,0 +1,35 @@
+{
+  "kind": "calendar#event",
+  "status": "confirmed",
+  "htmlLink": "https://www.google.com/calendar/event?eid=x",
+  "id": "sch0b1c8a1e3f7e4c1a9b7a2a4f8f7b9c10",
+  "start": {
+    "dateTime": "2026-10-05T12:00:00Z"
+  },
+  "end": {
+    "dateTime": "2026-10-05T12:30:00Z"
+  },
+  "hangoutLink": "https://meet.google.com/abc-defg-hij",
+  "conferenceData": {
+    "createRequest": {
+      "requestId": "0b1c8a1e-3f7e-4c1a-9b7a-2a4f8f7b9c10-v1",
+      "conferenceSolutionKey": {
+        "type": "hangoutsMeet"
+      },
+      "status": {
+        "statusCode": "success"
+      }
+    },
+    "entryPoints": [
+      {
+        "entryPointType": "phone",
+        "uri": "tel:+1-555-0100"
+      },
+      {
+        "entryPointType": "video",
+        "uri": "https://meet.google.com/abc-defg-hij"
+      }
+    ],
+    "conferenceId": "abc-defg-hij"
+  }
+}

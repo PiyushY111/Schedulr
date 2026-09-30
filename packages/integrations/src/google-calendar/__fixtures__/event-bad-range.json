@@ -1,0 +1,12 @@
+{
+  "kind": "calendar#event",
+  "status": "confirmed",
+  "htmlLink": "https://www.google.com/calendar/event?eid=x",
+  "id": "bad1",
+  "start": {
+    "dateTime": "2026-10-05T12:00:00Z"
+  },
+  "end": {
+    "dateTime": "2026-10-05T12:00:00Z"
+  }
+}

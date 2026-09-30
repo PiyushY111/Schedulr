@@ -1,0 +1,15 @@
+{
+  "kind": "calendar#event",
+  "status": "confirmed",
+  "htmlLink": "https://www.google.com/calendar/event?eid=x",
+  "id": "timed1",
+  "summary": "Dentist",
+  "start": {
+    "dateTime": "2026-10-05T10:00:00+01:00",
+    "timeZone": "Europe/London"
+  },
+  "end": {
+    "dateTime": "2026-10-05T11:00:00+01:00",
+    "timeZone": "Europe/London"
+  }
+}

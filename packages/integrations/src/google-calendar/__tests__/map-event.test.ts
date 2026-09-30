@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest';
+
+import { fromIsoUtc, parseZone } from '@scheduler/scheduling';
+
+import { mapEvent } from '../map-event';
+import { googleEventSchema } from '../schemas';
+
+import { fixture } from './fixtures';
+
+const LONDON = parseZone('Europe/London');
+const map = (name: string, zone = LONDON) => mapEvent(googleEventSchema.parse(fixture(name)), zone);
+const at = fromIsoUtc;
+
+describe('mapEvent', () => {
+  it.each([
+    [
+      'event-timed',
+      { externalEventId: 'timed1', start: at('2026-10-05T09:00:00Z'), end: at('2026-10-05T10:00:00Z'), transparency: 'opaque', isAllDay: false, selfResponse: null, bookingId: null },
+    ],
+    [
+      'event-transparent',
+      { externalEventId: 'free1', start: at('2026-10-05T14:00:00Z'), end: at('2026-10-05T15:00:00Z'), transparency: 'transparent', isAllDay: false, selfResponse: null, bookingId: null },
+    ],
+    [
+      'event-declined',
+      { externalEventId: 'declined1', start: at('2026-10-05T16:00:00Z'), end: at('2026-10-05T16:30:00Z'), transparency: 'opaque', isAllDay: false, selfResponse: 'declined', bookingId: null },
+    ],
+    [
+      'event-ooo',
+      { externalEventId: 'ooo1', start: at('2026-10-05T23:00:00Z'), end: at('2026-10-06T23:00:00Z'), transparency: 'opaque', isAllDay: false, selfResponse: null, bookingId: null },
+    ],
+    [
+      'event-own-booking',
+      { externalEventId: 'sch0b1c8a1e3f7e4c1a9b7a2a4f8f7b9c10', start: at('2026-10-05T12:00:00Z'), end: at('2026-10-05T12:30:00Z'), transparency: 'opaque', isAllDay: false, selfResponse: null, bookingId: '0b1c8a1e-3f7e-4c1a-9b7a-2a4f8f7b9c10' },
+    ],
+  ])('maps %s', (name, expected) => {
+    expect(map(name)).toEqual(expected);
+  });
+
+  it.each(['event-cancelled', 'event-working-location', 'event-bad-range'])('drops %s', (name) => {
+    expect(map(name)).toBeNull();
+  });
+
+  it('turns an all-day London event on the spring-forward day into a 23-hour block', () => {
+    expect(map('event-all-day-london-dst')).toMatchObject({
+      start: at('2026-03-29T00:00:00Z'), // GMT midnight
+      end: at('2026-03-29T23:00:00Z'), // BST midnight (end date is exclusive)
+      isAllDay: true,
+    });
+  });
+
+  it('keeps a three-day all-day event as one block over three local days', () => {
+    expect(map('event-multi-day', parseZone('Asia/Kolkata'))).toMatchObject({
+      start: at('2026-10-04T18:30:00Z'),
+      end: at('2026-10-07T18:30:00Z'),
+      isAllDay: true,
+    });
+  });
+
+  it("uses the event's own zone for all-day dates when it has one", () => {
+    const event = googleEventSchema.parse({ ...fixture<object>('event-multi-day'), start: { date: '2026-10-05', timeZone: 'America/New_York' }, end: { date: '2026-10-06' } });
+
+    expect(mapEvent(event, LONDON)).toMatchObject({ start: at('2026-10-05T04:00:00Z'), end: at('2026-10-06T04:00:00Z') });
+  });
+
+  it('drops an event without usable times', () => {
+    expect(mapEvent(googleEventSchema.parse({ id: 'x', status: 'confirmed' }), LONDON)).toBeNull();
+  });
+});

@@ -1,0 +1,32 @@
+{
+  "kind": "calendar#calendarList",
+  "items": [
+    {
+      "id": "jane@example.com",
+      "summary": "jane@example.com",
+      "timeZone": "Europe/London",
+      "backgroundColor": "#9fe1e7",
+      "accessRole": "owner",
+      "primary": true
+    },
+    {
+      "id": "team#holidays@group.v.calendar.google.com",
+      "summary": "Team holidays",
+      "summaryOverride": "Holidays",
+      "timeZone": "Asia/Kolkata",
+      "backgroundColor": "#f83a22",
+      "accessRole": "reader"
+    },
+    {
+      "id": "boss@example.com",
+      "summary": "Boss",
+      "timeZone": "America/New_York",
+      "accessRole": "freeBusyReader"
+    },
+    {
+      "id": "weird@example.com",
+      "summary": "No zone",
+      "accessRole": "writer"
+    }
+  ]
+}

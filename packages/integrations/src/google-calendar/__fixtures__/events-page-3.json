@@ -1,0 +1,12 @@
+{
+  "kind": "calendar#events",
+  "timeZone": "Europe/London",
+  "nextSyncToken": "sync-abc",
+  "items": [
+    {
+      "kind": "calendar#event",
+      "id": "p3",
+      "status": "cancelled"
+    }
+  ]
+}

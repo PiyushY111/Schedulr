@@ -1,0 +1,25 @@
+{
+  "kind": "calendar#event",
+  "status": "confirmed",
+  "htmlLink": "https://www.google.com/calendar/event?eid=x",
+  "id": "declined1",
+  "summary": "Optional sync",
+  "start": {
+    "dateTime": "2026-10-05T16:00:00Z"
+  },
+  "end": {
+    "dateTime": "2026-10-05T16:30:00Z"
+  },
+  "attendees": [
+    {
+      "email": "boss@example.com",
+      "organizer": true,
+      "responseStatus": "accepted"
+    },
+    {
+      "email": "jane@example.com",
+      "self": true,
+      "responseStatus": "declined"
+    }
+  ]
+}

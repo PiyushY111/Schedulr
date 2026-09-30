@@ -1,0 +1,13 @@
+{
+  "kind": "calendar#event",
+  "status": "confirmed",
+  "htmlLink": "https://www.google.com/calendar/event?eid=x",
+  "id": "allday1",
+  "summary": "Clocks change",
+  "start": {
+    "date": "2026-03-29"
+  },
+  "end": {
+    "date": "2026-03-30"
+  }
+}

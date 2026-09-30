@@ -1,0 +1,19 @@
+{
+  "kind": "calendar#event",
+  "status": "confirmed",
+  "htmlLink": "https://www.google.com/calendar/event?eid=x",
+  "id": "sch0b1c8a1e3f7e4c1a9b7a2a4f8f7b9c10",
+  "summary": "Intro with Sam",
+  "start": {
+    "dateTime": "2026-10-05T12:00:00Z"
+  },
+  "end": {
+    "dateTime": "2026-10-05T12:30:00Z"
+  },
+  "extendedProperties": {
+    "private": {
+      "schedulerBookingId": "0b1c8a1e-3f7e-4c1a-9b7a-2a4f8f7b9c10",
+      "schedulerVersion": "1"
+    }
+  }
+}
