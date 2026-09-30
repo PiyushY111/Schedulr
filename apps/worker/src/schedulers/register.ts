@@ -54,3 +54,22 @@ export async function registerSchedulers(maintenanceQueue: Queue, logger: Logger
     'Registered repeatable maintenance schedulers',
   );
 }
+
+export const CALENDAR_REFRESH_SCHEDULER_ID = 'calendar-sync:refresh-all';
+
+/** Every BUSY_REFRESH_INTERVAL_MIN: re-import busy time for every conflict calendar (M4). */
+export async function registerCalendarSchedulers(
+  calendarSyncQueue: Queue,
+  intervalMin: number,
+  logger: Logger,
+): Promise<void> {
+  await calendarSyncQueue.upsertJobScheduler(
+    CALENDAR_REFRESH_SCHEDULER_ID,
+    { every: intervalMin * 60_000 },
+    { name: 'refresh-all', data: {} },
+  );
+  logger.info(
+    { scheduler: CALENDAR_REFRESH_SCHEDULER_ID, intervalMin },
+    'Registered the calendar refresh scheduler',
+  );
+}

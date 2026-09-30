@@ -1,7 +1,7 @@
 import type { Job } from 'bullmq';
 import { describe, expect, it } from 'vitest';
 
-import { calendarSyncProcessor, calendarWriteProcessor, remindersProcessor } from '../processors';
+import { remindersProcessor } from '../processors';
 
 import { silentLogger } from './helpers';
 
@@ -15,16 +15,6 @@ describe('placeholder processors', () => {
 
   it('remindersProcessor returns noop', async () => {
     const res = await remindersProcessor(mockJob, context);
-    expect(res).toEqual({ status: 'noop' });
-  });
-
-  it('calendarSyncProcessor returns noop', async () => {
-    const res = await calendarSyncProcessor(mockJob, context);
-    expect(res).toEqual({ status: 'noop' });
-  });
-
-  it('calendarWriteProcessor returns noop', async () => {
-    const res = await calendarWriteProcessor(mockJob, context);
     expect(res).toEqual({ status: 'noop' });
   });
 });

@@ -4,7 +4,12 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 
 import { flushTestRedis } from '@scheduler/testing';
 
-import { registerSchedulers, SCHEDULER_IDS } from '../schedulers/register';
+import {
+  CALENDAR_REFRESH_SCHEDULER_ID,
+  registerCalendarSchedulers,
+  registerSchedulers,
+  SCHEDULER_IDS,
+} from '../schedulers/register';
 
 import { createTestQueue, getTestRedis, silentLogger } from './helpers';
 
@@ -64,5 +69,41 @@ describe('registerSchedulers', () => {
     const tokens = schedulers.find((s) => s.key === SCHEDULER_IDS.PURGE_VERIFICATION_TOKENS);
     expect(tokens?.pattern).toBe('45 3 * * *');
     expect(tokens?.name).toBe('purge-verification-tokens');
+  });
+});
+
+describe('registerCalendarSchedulers', () => {
+  let redis: Redis;
+  let queue: Queue;
+
+  beforeAll(() => {
+    redis = getTestRedis();
+  });
+
+  afterAll(async () => {
+    await redis.quit();
+  });
+
+  beforeEach(async () => {
+    await flushTestRedis(redis);
+    queue = createTestQueue('calendar-sync', redis);
+  });
+
+  afterEach(async () => {
+    await queue.close();
+  });
+
+  it('registers the refresh-all scheduler once, every BUSY_REFRESH_INTERVAL_MIN', async () => {
+    await registerCalendarSchedulers(queue, 10, silentLogger);
+    await registerCalendarSchedulers(queue, 10, silentLogger);
+
+    const schedulers = await queue.getJobSchedulers();
+
+    expect(schedulers).toHaveLength(1);
+    expect(schedulers[0]).toMatchObject({
+      key: CALENDAR_REFRESH_SCHEDULER_ID,
+      name: 'refresh-all',
+      every: 600_000,
+    });
   });
 });

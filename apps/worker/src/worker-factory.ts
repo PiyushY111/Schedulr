@@ -1,11 +1,12 @@
 import { UnrecoverableError, Worker } from 'bullmq';
-import type { Job } from 'bullmq';
+import type { Job, MinimalJob, WorkerOptions } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 
 import {
   JobPayloadError,
   parseJobPayload,
+  PROVIDER_BACKOFF,
   QUEUE_NAMES,
   QUEUE_PREFIX,
   type QueueName,
@@ -26,7 +27,30 @@ export interface WorkerDeps {
   logger: Logger;
   prisma: Database;
   concurrency?: number;
+  /** Jobs per duration across all workers of the queue (e.g. stay under Google's quota). */
+  limiter?: WorkerOptions['limiter'];
   skipPayloadValidation?: boolean;
+}
+
+const MAX_BACKOFF_MS = 10 * 60_000;
+
+/**
+ * BullMQ custom backoff `provider`: exponential from the job's `backoff.delay`, but never sooner
+ * than the `Retry-After` a rate-limited provider asked for (`err.retryAfterMs`).
+ */
+export function providerBackoff(
+  attemptsMade: number,
+  type: string | undefined,
+  err: Error | undefined,
+  job: MinimalJob | undefined,
+): number {
+  if (type !== PROVIDER_BACKOFF) return 0;
+  const backoff = job?.opts.backoff;
+  const base =
+    typeof backoff === 'object' && typeof backoff.delay === 'number' ? backoff.delay : 1000;
+  const exponential = Math.min(base * 2 ** Math.max(attemptsMade - 1, 0), MAX_BACKOFF_MS);
+  const retryAfter = (err as { retryAfterMs?: unknown } | undefined)?.retryAfterMs;
+  return typeof retryAfter === 'number' ? Math.max(retryAfter, exponential) : exponential;
 }
 
 /**
@@ -71,6 +95,8 @@ export function createWorker(queueName: string, processor: JobProcessor, deps: W
     connection: deps.connection,
     concurrency: deps.concurrency ?? 5,
     prefix: QUEUE_PREFIX,
+    settings: { backoffStrategy: providerBackoff },
+    ...(deps.limiter === undefined ? {} : { limiter: deps.limiter }),
   });
 
   worker.on('failed', (job, err) => {

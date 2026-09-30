@@ -1,0 +1,251 @@
+import type {
+  ConnectionTokenStore,
+  ExternalBusyEvent,
+  ExternalCalendar,
+} from '@scheduler/integrations';
+import { fromDbInstant, toDbInstant } from '@scheduler/scheduling';
+import type { Interval } from '@scheduler/scheduling';
+
+import type { Clock } from '../../lib/clock';
+import type { Database } from '../../lib/db';
+
+const INSERT_CHUNK = 1000;
+const WRITABLE = new Set(['writer', 'owner']);
+
+export interface SyncConnection {
+  id: string;
+  userId: string;
+  status: 'ACTIVE' | 'NEEDS_RECONNECT';
+}
+
+export interface ImportCalendar {
+  id: string;
+  userId: string;
+  externalId: string;
+  connectionId: string;
+  connectionStatus: 'ACTIVE' | 'NEEDS_RECONNECT';
+}
+
+export interface CalendarListResult {
+  /** Calendars that block time (to import next). */
+  conflictCalendarIds: string[];
+  created: number;
+  removed: number;
+}
+
+/** Calendar / BusyBlock / CalendarConnection writes for the calendar-sync jobs. */
+export function createCalendarSyncRepository(prisma: Database, clock: Clock) {
+  const tokenStore: ConnectionTokenStore = {
+    async load(connectionId) {
+      const row = await prisma.calendarConnection.findUnique({
+        where: { id: connectionId },
+        select: {
+          encryptedAccessToken: true,
+          encryptedRefreshToken: true,
+          accessTokenExpiresAt: true,
+          status: true,
+        },
+      });
+      return row === null
+        ? null
+        : {
+            encryptedAccessToken: row.encryptedAccessToken,
+            encryptedRefreshToken: row.encryptedRefreshToken,
+            expiresAt: fromDbInstant(row.accessTokenExpiresAt),
+            status: row.status,
+          };
+    },
+    async saveTokens(connectionId, { encryptedAccessToken, encryptedRefreshToken, expiresAt }) {
+      await prisma.calendarConnection.updateMany({
+        where: { id: connectionId },
+        data: {
+          encryptedAccessToken,
+          ...(encryptedRefreshToken === undefined ? {} : { encryptedRefreshToken }),
+          accessTokenExpiresAt: toDbInstant(expiresAt),
+        },
+      });
+    },
+    async markNeedsReconnect(connectionId, reason) {
+      await prisma.calendarConnection.updateMany({
+        where: { id: connectionId },
+        data: {
+          status: 'NEEDS_RECONNECT',
+          lastError: reason,
+          lastErrorAt: toDbInstant(clock.now()),
+        },
+      });
+    },
+  };
+
+  return {
+    tokenStore,
+
+    findConnection: (connectionId: string): Promise<SyncConnection | null> =>
+      prisma.calendarConnection.findUnique({
+        where: { id: connectionId },
+        select: { id: true, userId: true, status: true },
+      }),
+
+    /**
+     * Mirrors Google's list: upsert by (connection, externalId), keep the owner's toggles, drop
+     * calendars Google no longer lists. On the first sync the primary calendar blocks time, and
+     * becomes the destination if the owner has none. `userId` is always the connection's.
+     */
+    syncCalendarList: (connection: SyncConnection, calendars: readonly ExternalCalendar[]) =>
+      prisma.$transaction(async (tx): Promise<CalendarListResult> => {
+        const existing = await tx.calendar.findMany({
+          where: { connectionId: connection.id },
+          select: { externalId: true },
+        });
+        const firstSync = existing.length === 0;
+        const known = new Set(existing.map((row) => row.externalId));
+        const listed = new Set(calendars.map((calendar) => calendar.externalId));
+
+        const { count: removed } = await tx.calendar.deleteMany({
+          where: { connectionId: connection.id, externalId: { notIn: [...listed] } },
+        });
+        for (const calendar of calendars) {
+          const fields = {
+            name: calendar.name,
+            color: calendar.color,
+            timeZone: calendar.timeZone,
+            isPrimary: calendar.isPrimary,
+            accessRole: calendar.accessRole,
+          };
+          await tx.calendar.upsert({
+            where: {
+              connectionId_externalId: {
+                connectionId: connection.id,
+                externalId: calendar.externalId,
+              },
+            },
+            create: {
+              ...fields,
+              connectionId: connection.id,
+              userId: connection.userId,
+              externalId: calendar.externalId,
+              checkConflicts: firstSync && calendar.isPrimary,
+            },
+            update: fields,
+          });
+        }
+        // A calendar that stopped being writable cannot stay the destination.
+        await tx.calendar.updateMany({
+          where: {
+            connectionId: connection.id,
+            isDestination: true,
+            accessRole: { notIn: [...WRITABLE] },
+          },
+          data: { isDestination: false },
+        });
+        const hasDestination =
+          (await tx.calendar.count({ where: { userId: connection.userId, isDestination: true } })) >
+          0;
+        const primary = calendars.find(
+          (calendar) => calendar.isPrimary && WRITABLE.has(calendar.accessRole),
+        );
+        if (!hasDestination && primary !== undefined) {
+          await tx.calendar.update({
+            where: {
+              connectionId_externalId: {
+                connectionId: connection.id,
+                externalId: primary.externalId,
+              },
+            },
+            data: { isDestination: true },
+          });
+        }
+        const conflicts = await tx.calendar.findMany({
+          where: { connectionId: connection.id, checkConflicts: true },
+          select: { id: true },
+        });
+        return {
+          conflictCalendarIds: conflicts.map((row) => row.id),
+          created: calendars.filter((calendar) => !known.has(calendar.externalId)).length,
+          removed,
+        };
+      }),
+
+    findCalendar: async (calendarId: string): Promise<ImportCalendar | null> => {
+      const row = await prisma.calendar.findUnique({
+        where: { id: calendarId },
+        select: {
+          id: true,
+          userId: true,
+          externalId: true,
+          connectionId: true,
+          connection: { select: { status: true } },
+        },
+      });
+      return row === null
+        ? null
+        : {
+            id: row.id,
+            userId: row.userId,
+            externalId: row.externalId,
+            connectionId: row.connectionId,
+            connectionStatus: row.connection.status,
+          };
+    },
+
+    /** Replace-in-window, in one transaction: blocks outside the window are untouched. */
+    replaceBusyBlocks: (
+      calendarId: string,
+      window: Interval,
+      events: readonly ExternalBusyEvent[],
+      syncToken: string | null,
+    ) =>
+      prisma.$transaction(async (tx) => {
+        await tx.busyBlock.deleteMany({
+          where: {
+            calendarId,
+            startUtc: { lt: toDbInstant(window.end) },
+            endUtc: { gt: toDbInstant(window.start) },
+          },
+        });
+        // An event reaching into the window from outside was deleted with it; re-insert all
+        // events of this import (upsert semantics via the unique (calendar, event) key).
+        await tx.busyBlock.deleteMany({
+          where: { calendarId, externalEventId: { in: events.map((e) => e.externalEventId) } },
+        });
+        for (let offset = 0; offset < events.length; offset += INSERT_CHUNK) {
+          await tx.busyBlock.createMany({
+            data: events.slice(offset, offset + INSERT_CHUNK).map((event) => ({
+              calendarId,
+              externalEventId: event.externalEventId,
+              startUtc: toDbInstant(event.start),
+              endUtc: toDbInstant(event.end),
+              transparency: event.transparency,
+              isAllDay: event.isAllDay,
+              selfResponse: event.selfResponse,
+              bookingId: event.bookingId,
+            })),
+          });
+        }
+        const now = toDbInstant(clock.now());
+        await tx.calendar.update({
+          where: { id: calendarId },
+          data: { lastSyncedAt: now, lastFullSyncAt: now, syncToken, syncError: null },
+        });
+      }),
+
+    setSyncError: async (calendarId: string, error: string) => {
+      await prisma.calendar.updateMany({ where: { id: calendarId }, data: { syncError: error } });
+    },
+
+    deleteCalendar: async (calendarId: string) => {
+      await prisma.calendar.deleteMany({ where: { id: calendarId } });
+    },
+
+    /** Every calendar the 10-minute refresh imports. */
+    refreshTargets: async (): Promise<string[]> =>
+      (
+        await prisma.calendar.findMany({
+          where: { checkConflicts: true, connection: { status: 'ACTIVE' } },
+          select: { id: true },
+        })
+      ).map((row) => row.id),
+  };
+}
+
+export type CalendarSyncRepository = ReturnType<typeof createCalendarSyncRepository>;

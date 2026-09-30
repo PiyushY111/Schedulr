@@ -6,7 +6,8 @@ export default defineNodeConfig({
     fileParallelism: false,
     coverage: {
       // main.ts is process bootstrap (signals, listen, exit).
-      exclude: ['src/main.ts'],
+      // Process bootstraps (signals, argv, exit); their logic is tested in the modules they call.
+      exclude: ['src/main.ts', 'src/cli/fake-booking.ts'],
       thresholds: { lines: 80, branches: 80, functions: 80, statements: 80 },
     },
   },

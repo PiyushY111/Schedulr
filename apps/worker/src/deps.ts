@@ -4,25 +4,40 @@ import type { Redis } from 'ioredis';
 import {
   createQueue,
   createRedisConnection,
+  enqueueEnsureMeetLink,
   QUEUE_NAMES,
   QueueName,
   waitForRedis,
 } from '@scheduler/jobs';
+import { createTokenCipher, parseKeyring } from '@scheduler/shared/crypto';
 import type { WorkerEnv } from '@scheduler/shared/env';
 
+import { createWorkerCalendarBackend } from './calendar-backend';
+import { systemClock } from './lib/clock';
 import { createDatabase, type Database } from './lib/db';
 import { createLogger, type Logger } from './logger';
 import { createMailer } from './mail/mailer';
+import { createMaintenanceProcessor, createEmailProcessor, remindersProcessor } from './processors';
+import { createCalendarSyncProcessor } from './processors/calendar-sync/processor';
+import type { CalendarSyncQueue } from './processors/calendar-sync/queue';
+import { createCalendarSyncRepository } from './processors/calendar-sync/repository';
+import { createCalendarWriter } from './processors/calendar-write/calendar-writer';
 import {
-  calendarSyncProcessor,
-  calendarWriteProcessor,
-  createMaintenanceProcessor,
-  createEmailProcessor,
-  remindersProcessor,
-} from './processors';
-import { registerSchedulers } from './schedulers/register';
+  createCalendarWriteProcessor,
+  createLoggingSink,
+} from './processors/calendar-write/processor';
+import { createDestinationRepository } from './processors/calendar-write/repository';
+import { registerCalendarSchedulers, registerSchedulers } from './schedulers/register';
 import type { Closer } from './shutdown';
 import { createWorker, type JobProcessor } from './worker-factory';
+
+/** Queues that talk to Google: few at a time, and at most 10 jobs a second. */
+const QUEUE_OPTIONS: Partial<
+  Record<QueueName, { concurrency: number; limiter: { max: number; duration: number } }>
+> = {
+  [QueueName.CALENDAR_SYNC]: { concurrency: 3, limiter: { max: 10, duration: 1000 } },
+  [QueueName.CALENDAR_WRITE]: { concurrency: 3, limiter: { max: 10, duration: 1000 } },
+};
 
 export interface WorkerRuntimeDeps {
   env: WorkerEnv;
@@ -58,11 +73,46 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
     queues.set(name, createQueue(name, redisProducer));
   }
 
+  const clock = systemClock;
+  const cipher = createTokenCipher(
+    parseKeyring(env.TOKEN_ENCRYPTION_KEYS, env.TOKEN_ENCRYPTION_ACTIVE_KEY_ID),
+  );
+  const calendarSyncRepository = createCalendarSyncRepository(prisma, clock);
+  const calendar = createWorkerCalendarBackend({
+    env,
+    redis: redisProducer,
+    clock,
+    cipher,
+    tokenStore: calendarSyncRepository.tokenStore,
+  });
+  const calendarSyncQueue = queues.get(QueueName.CALENDAR_SYNC) as CalendarSyncQueue | undefined;
+  if (calendarSyncQueue === undefined) throw new Error('Calendar-sync queue not initialized');
+
+  const calendarWriteQueue = queues.get(QueueName.CALENDAR_WRITE) as
+    { readonly name: 'calendar-write'; add: Queue['add'] } | undefined;
+  if (calendarWriteQueue === undefined) throw new Error('Calendar-write queue not initialized');
+  const calendarWriter = createCalendarWriter({
+    provider: calendar.provider,
+    tokens: calendar.tokens,
+    destinations: createDestinationRepository(prisma),
+    sink: createLoggingSink(logger),
+    pollMeet: (payload) => enqueueEnsureMeetLink(calendarWriteQueue, payload),
+  });
+
   const processorMap: Record<QueueName, JobProcessor> = {
     [QueueName.EMAIL]: createEmailProcessor(createMailer(env)),
     [QueueName.REMINDERS]: remindersProcessor,
-    [QueueName.CALENDAR_SYNC]: calendarSyncProcessor,
-    [QueueName.CALENDAR_WRITE]: calendarWriteProcessor,
+    [QueueName.CALENDAR_SYNC]: createCalendarSyncProcessor({
+      repository: calendarSyncRepository,
+      provider: calendar.provider,
+      tokens: calendar.tokens,
+      queue: calendarSyncQueue,
+      redis: redisProducer,
+      clock,
+      importDays: env.BUSY_IMPORT_DAYS,
+      maxEvents: env.BUSY_IMPORT_MAX_EVENTS,
+    }),
+    [QueueName.CALENDAR_WRITE]: createCalendarWriteProcessor(calendarWriter),
     [QueueName.MAINTENANCE]: createMaintenanceProcessor(redisProducer),
   };
 
@@ -73,7 +123,7 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
       connection: redisWorker,
       logger,
       prisma,
-      concurrency: env.WORKER_CONCURRENCY,
+      ...(QUEUE_OPTIONS[name] ?? { concurrency: env.WORKER_CONCURRENCY }),
     });
     workers.set(name, worker);
   }
@@ -92,6 +142,11 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
       throw new Error('Maintenance queue not initialized');
     }
     await registerSchedulers(maintenanceQueue, logger);
+    await registerCalendarSchedulers(
+      calendarSyncQueue as unknown as Queue,
+      env.BUSY_REFRESH_INTERVAL_MIN,
+      logger,
+    );
   };
 
   const closeRedis = async (client: Redis) => {

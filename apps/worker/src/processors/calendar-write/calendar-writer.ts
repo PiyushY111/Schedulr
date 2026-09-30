@@ -1,0 +1,185 @@
+import { UnrecoverableError } from 'bullmq';
+
+import { eventContentHash, googleEventIdFor, ProviderConflictError } from '@scheduler/integrations';
+import type {
+  AccessTokenSource,
+  CalendarEventInput,
+  CalendarProvider,
+  ExternalEventRef,
+  SendUpdates,
+  TokenManager,
+} from '@scheduler/integrations';
+import type {
+  CalendarWriteSnapshot,
+  CancelEventPayload,
+  EnsureMeetLinkPayload,
+} from '@scheduler/jobs';
+import { parseZone } from '@scheduler/scheduling';
+
+import type { Destination, DestinationResolver, WriteResult, WriteResultSink } from './ports';
+
+export interface CalendarWriterDeps {
+  provider: CalendarProvider;
+  tokens: TokenManager;
+  destinations: DestinationResolver;
+  sink: WriteResultSink;
+  /** Queues the Meet poll when Google is still creating the conference. */
+  pollMeet: (payload: EnsureMeetLinkPayload) => Promise<void>;
+}
+
+/** Thrown (retryable) while Google is still creating the Meet link. */
+export class MeetPendingError extends Error {
+  constructor() {
+    super('The Google Meet link is still being created');
+    this.name = 'MeetPendingError';
+  }
+}
+
+const sendUpdatesFor = (destination: Destination): SendUpdates =>
+  destination.googleSendsInvites ? 'all' : 'none';
+
+/**
+ * Makes the Google event match a booking snapshot, idempotently: the event id is derived from
+ * the booking, identical snapshots send no PATCH (content hash), a cancelled event is revived
+ * (Google never lets an id be inserted twice), and a lost insert response is recovered via 409.
+ */
+export function createCalendarWriter({
+  provider,
+  tokens,
+  destinations,
+  sink,
+  pollMeet,
+}: CalendarWriterDeps) {
+  async function destinationFor(bookingId: string, version: number, userId: string) {
+    const destination = await destinations.resolve(userId);
+    if (destination?.connectionStatus !== 'ACTIVE') {
+      await sink.failed({ bookingId, version, error: 'no_destination' });
+      throw new UnrecoverableError('no_destination');
+    }
+    return destination;
+  }
+
+  async function findExisting(
+    auth: AccessTokenSource,
+    calendarId: string,
+    snapshot: CalendarWriteSnapshot,
+  ) {
+    const byId = await provider.getEvent(auth, calendarId, googleEventIdFor(snapshot.bookingId));
+    if (byId !== null || snapshot.legacy !== true) return byId;
+    return provider.findEventByBookingId(auth, calendarId, snapshot.bookingId);
+  }
+
+  async function write(
+    auth: AccessTokenSource,
+    calendarId: string,
+    input: CalendarEventInput,
+    snapshot: CalendarWriteSnapshot,
+  ) {
+    const wantsMeet = input.conference === 'google_meet';
+    const update = (existing: ExternalEventRef) =>
+      provider.updateEvent(auth, calendarId, existing.externalEventId, input, {
+        addConference: wantsMeet && existing.conferenceStatus === 'none',
+      });
+
+    const existing = await findExisting(auth, calendarId, snapshot);
+    if (existing === null) {
+      try {
+        return await provider.createEvent(auth, calendarId, input);
+      } catch (error) {
+        // A concurrent job, or our own earlier attempt whose response was lost, created it.
+        if (!(error instanceof ProviderConflictError)) throw error;
+        const created = await provider.getEvent(
+          auth,
+          calendarId,
+          googleEventIdFor(snapshot.bookingId),
+        );
+        if (created === null) throw error;
+        return created.contentHash === eventContentHash(input) && created.status === 'confirmed'
+          ? created
+          : update(created);
+      }
+    }
+    if (existing.status === 'confirmed' && existing.contentHash === eventContentHash(input))
+      return existing;
+    return update(existing);
+  }
+
+  return {
+    async upsert(snapshot: CalendarWriteSnapshot): Promise<WriteResult> {
+      const { bookingId, version, userId } = snapshot;
+      const destination = await destinationFor(bookingId, version, userId);
+      const auth = tokens.forConnection(destination.connectionId);
+      const input: CalendarEventInput = {
+        ...snapshot.event,
+        bookingId,
+        version,
+        timeZone: parseZone(snapshot.event.timeZone),
+        sendUpdates: sendUpdatesFor(destination),
+      };
+      const ref = await write(auth, destination.calendarExternalId, input, snapshot);
+      if (ref.conferenceStatus === 'pending') {
+        await pollMeet({
+          bookingId,
+          version,
+          userId,
+          calendarExternalId: destination.calendarExternalId,
+          externalEventId: ref.externalEventId,
+        });
+      }
+      const result: WriteResult = {
+        bookingId,
+        version,
+        externalEventId: ref.externalEventId,
+        calendarExternalId: destination.calendarExternalId,
+        htmlLink: ref.htmlLink,
+        meetingUrl: ref.meetingUrl,
+        conferenceStatus: ref.conferenceStatus,
+      };
+      await sink.recorded(result);
+      return result;
+    },
+
+    async cancel({
+      bookingId,
+      version,
+      userId,
+      sendUpdates,
+    }: CancelEventPayload): Promise<{ cancelled: true }> {
+      const destination = await destinationFor(bookingId, version, userId);
+      const auth = tokens.forConnection(destination.connectionId);
+      // 404/410 count as done inside the provider.
+      await provider.cancelEvent(
+        auth,
+        destination.calendarExternalId,
+        googleEventIdFor(bookingId),
+        sendUpdates ?? sendUpdatesFor(destination),
+      );
+      return { cancelled: true };
+    },
+
+    /** Pending → retry (backoff); success → record the link; failure → record none, stop. */
+    async ensureMeetLink(payload: EnsureMeetLinkPayload): Promise<WriteResult | null> {
+      const destination = await destinationFor(payload.bookingId, payload.version, payload.userId);
+      const ref = await provider.getEvent(
+        tokens.forConnection(destination.connectionId),
+        payload.calendarExternalId,
+        payload.externalEventId,
+      );
+      if (ref === null) return null;
+      if (ref.conferenceStatus === 'pending') throw new MeetPendingError();
+      const result: WriteResult = {
+        bookingId: payload.bookingId,
+        version: payload.version,
+        externalEventId: ref.externalEventId,
+        calendarExternalId: payload.calendarExternalId,
+        htmlLink: ref.htmlLink,
+        meetingUrl: ref.conferenceStatus === 'success' ? ref.meetingUrl : null,
+        conferenceStatus: ref.conferenceStatus,
+      };
+      await sink.recorded(result);
+      return result;
+    },
+  };
+}
+
+export type CalendarWriter = ReturnType<typeof createCalendarWriter>;
