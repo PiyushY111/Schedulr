@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { bookingEmailSchema } from './booking-events';
 import {
   calendarWriteSnapshotSchema,
   cancelEventSchema,
@@ -41,6 +42,8 @@ export const jobPayloadSchemas = {
   email: {
     /** Holds a live token link: enqueue with removeOnComplete (apps/api/src/lib/auth-mail.ts). */
     'send-auth': sendAuthEmailSchema,
+    /** A booking email (Phase 6 M5); links inside stay encrypted until the worker renders it. */
+    'booking-email': bookingEmailSchema,
   },
   reminders: {},
   'calendar-sync': {
@@ -55,6 +58,10 @@ export const jobPayloadSchemas = {
   },
   maintenance: {
     heartbeat: z.strictObject({}),
+    /** Backup of the API's own cache bump after a booking change (Phase 6 M5). */
+    'availability-invalidate': z.strictObject({ hostId: z.uuid() }),
+    /** Deletes outbox rows published more than `olderThanDays` ago. */
+    'purge-domain-events': z.strictObject({ olderThanDays: z.int().min(1).max(365) }),
     'purge-dead-letters': z.strictObject({
       olderThanDays: z.int().min(1).max(MAX_DEAD_LETTER_AGE_DAYS),
     }),
@@ -66,6 +73,9 @@ export const jobPayloadSchemas = {
     'purge-expired-sessions': z.strictObject({
       olderThanDays: z.int().min(1).max(MAX_SESSION_RETENTION_DAYS),
     }),
+  },
+  'domain-events': {
+    relay: z.strictObject({}),
   },
 } as const satisfies Record<QueueName, Record<string, z.ZodType>>;
 

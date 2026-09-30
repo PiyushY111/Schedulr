@@ -34,6 +34,14 @@ const PUBLIC_ROUTES = new Set([
   'GET /public/:username',
   // Soft holds (Phase 6 M3): scoped to an anonymous booking session, rate limited per IP.
   'POST /public/holds',
+  // Booking (Phase 6 M4): anyone may book; Idempotency-Key and a per-IP limit guard it.
+  'POST /public/bookings/:username/:eventSlug',
+  // The invitee's calendar file (M6): the ICS token in the query is the credential.
+  'GET /public/bookings/:uid/ics',
+  // The invitee's manage link (M7): the token in the path is the credential.
+  'GET /public/manage/:token',
+  'POST /public/manage/:token/reschedule',
+  'POST /public/manage/:token/cancel',
   'DELETE /public/holds/:holdId',
   'GET /public/:username/:eventSlug',
   // Google Calendar connect (Phase 5 M3): single-use state bound to the signed-in owner.

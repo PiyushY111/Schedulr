@@ -237,6 +237,8 @@ describe('workerEnvSchema — mail vars', () => {
       ...workerSource,
       NODE_ENV: 'production',
       TOKEN_ENCRYPTION_KEYS: productionApiSource.TOKEN_ENCRYPTION_KEYS,
+      WEB_PUBLIC_URL: 'https://app.example.com',
+      API_PUBLIC_URL: 'https://api.example.com',
     };
 
     expect(issueKeys(() => loadEnv(workerEnvSchema, source))).toEqual(['MAIL_FROM']);
@@ -247,6 +249,8 @@ describe('workerEnvSchema — mail vars', () => {
       ...workerSource,
       NODE_ENV: 'production',
       TOKEN_ENCRYPTION_KEYS: productionApiSource.TOKEN_ENCRYPTION_KEYS,
+      WEB_PUBLIC_URL: 'https://app.example.com',
+      API_PUBLIC_URL: 'https://api.example.com',
       MAIL_FROM: 'Scheduler <hi@acme.io>',
     };
 

@@ -6,6 +6,7 @@ export const SCHEDULER_IDS = {
   PURGE_DEAD_LETTERS: 'maintenance:purge-dead-letters',
   PURGE_EXPIRED_SESSIONS: 'maintenance:purge-expired-sessions',
   PURGE_VERIFICATION_TOKENS: 'maintenance:purge-verification-tokens',
+  PURGE_DOMAIN_EVENTS: 'maintenance:purge-domain-events',
 } as const;
 
 export async function registerSchedulers(maintenanceQueue: Queue, logger: Logger): Promise<void> {
@@ -49,6 +50,13 @@ export async function registerSchedulers(maintenanceQueue: Queue, logger: Logger
     },
   );
 
+  // 5. Daily at 04:00 UTC: drop outbox rows published more than 7 days ago (Phase 6 M5)
+  await maintenanceQueue.upsertJobScheduler(
+    SCHEDULER_IDS.PURGE_DOMAIN_EVENTS,
+    { pattern: '0 4 * * *', tz: 'UTC' },
+    { name: 'purge-domain-events', data: { olderThanDays: 7 } },
+  );
+
   logger.info(
     { schedulers: Object.values(SCHEDULER_IDS) },
     'Registered repeatable maintenance schedulers',
@@ -71,5 +79,21 @@ export async function registerCalendarSchedulers(
   logger.info(
     { scheduler: CALENDAR_REFRESH_SCHEDULER_ID, intervalMin },
     'Registered the calendar refresh scheduler',
+  );
+}
+
+export const OUTBOX_RELAY_SCHEDULER_ID = 'domain-events:relay';
+/** The safety net under the API's nudge: side effects start within 2 s even if a nudge is lost. */
+export const OUTBOX_RELAY_EVERY_MS = 2000;
+
+export async function registerOutboxRelay(domainEventsQueue: Queue, logger: Logger): Promise<void> {
+  await domainEventsQueue.upsertJobScheduler(
+    OUTBOX_RELAY_SCHEDULER_ID,
+    { every: OUTBOX_RELAY_EVERY_MS },
+    { name: 'relay', data: {}, opts: { removeOnComplete: true, removeOnFail: 100 } },
+  );
+  logger.info(
+    { scheduler: OUTBOX_RELAY_SCHEDULER_ID, everyMs: OUTBOX_RELAY_EVERY_MS },
+    'Registered the outbox relay',
   );
 }

@@ -16,6 +16,8 @@ export const busyShape = {
 export const calendarShape = {
   CALENDAR_PROVIDER: z.enum(CALENDAR_PROVIDERS).default('google'),
   ...busyShape,
+  /** ORGANIZER of booking .ics files (Phase 6): a no-reply sender, not the owner's own email. */
+  BOOKING_ORGANIZER_EMAIL: z.email().default('no-reply@scheduler.localhost'),
 };
 
 /** The API also needs the Calendar OAuth callback (not the sign-in one: different scopes). */

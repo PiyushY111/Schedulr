@@ -1,0 +1,176 @@
+import type { Prisma } from '@scheduler/db';
+import { fromDbInstant, fromIsoUtc, toDbInstant } from '@scheduler/scheduling';
+import type { EpochMs, Interval } from '@scheduler/scheduling';
+import type { BookingTab } from '@scheduler/shared';
+
+import type { Database } from '../../lib/db';
+
+import { recordSelect, toRecord } from './booking.repository';
+import type { BookingRecord } from './booking.repository';
+import type { BookingCursor } from './cursor';
+
+export interface OwnerListFilter {
+  hostId: string;
+  now: EpochMs;
+  eventTypeId?: string | undefined;
+  /** Start times inside this range (from the owner-zone dates). */
+  range?: Interval | undefined;
+  q?: string | undefined;
+}
+
+export interface OwnerBookingRow extends BookingRecord {
+  ownerNotes: string | null;
+  cancelledAt: EpochMs | null;
+}
+
+const ownerSelect = { ...recordSelect, ownerNotes: true } as const satisfies Prisma.BookingSelect;
+
+/** `%`, `_` and `\` match themselves in the search (LIKE's escape character is `\`). */
+const likeEscape = (value: string) => value.replace(/[\\%_]/g, (char) => `\\${char}`);
+
+const TAB_ORDER: Record<BookingTab, { field: 'startUtc' | 'cancelledAt'; dir: 'asc' | 'desc' }> = {
+  upcoming: { field: 'startUtc', dir: 'asc' },
+  past: { field: 'startUtc', dir: 'desc' },
+  cancelled: { field: 'cancelledAt', dir: 'desc' },
+};
+
+function tabWhere(tab: BookingTab, now: EpochMs): Prisma.BookingWhereInput {
+  switch (tab) {
+    case 'upcoming':
+      return { status: 'CONFIRMED', endUtc: { gte: toDbInstant(now) } };
+    case 'past':
+      return { status: 'CONFIRMED', endUtc: { lt: toDbInstant(now) } };
+    case 'cancelled':
+      return { status: 'CANCELLED' };
+  }
+}
+
+function filterWhere({ hostId, eventTypeId, range, q }: OwnerListFilter): Prisma.BookingWhereInput {
+  const search =
+    q === undefined
+      ? {}
+      : {
+          OR: [
+            { uid: q },
+            {
+              attendees: {
+                some: {
+                  OR: [
+                    { name: { contains: likeEscape(q), mode: 'insensitive' as const } },
+                    { email: { contains: likeEscape(q), mode: 'insensitive' as const } },
+                  ],
+                },
+              },
+            },
+          ],
+        };
+  return {
+    hostId,
+    ...(eventTypeId === undefined ? {} : { eventTypeId }),
+    ...(range === undefined
+      ? {}
+      : { startUtc: { gte: toDbInstant(range.start), lt: toDbInstant(range.end) } }),
+    ...search,
+  };
+}
+
+function afterCursor(tab: BookingTab, cursor: BookingCursor): Prisma.BookingWhereInput {
+  const { field, dir } = TAB_ORDER[tab];
+  const key = toDbInstant(fromIsoUtc(cursor.key));
+  const beyond = dir === 'asc' ? { gt: key } : { lt: key };
+  const idBeyond = dir === 'asc' ? { gt: cursor.id } : { lt: cursor.id };
+  return { OR: [{ [field]: beyond }, { [field]: key, id: idBeyond }] };
+}
+
+const toOwnerRow = (
+  row: Prisma.BookingGetPayload<{ select: typeof ownerSelect }>,
+): OwnerBookingRow => ({
+  ...toRecord(row),
+  ownerNotes: row.ownerNotes,
+  cancelledAt: row.cancelledAt === null ? null : fromDbInstant(row.cancelledAt),
+});
+
+/** The owner's view of bookings (Prisma lives only here and in booking.repository). */
+export function createOwnerBookingRepository(prisma: Database) {
+  return {
+    /** One page of a tab (keyset on sort key + id), plus one extra row to know if more follow. */
+    async page(
+      tab: BookingTab,
+      filter: OwnerListFilter,
+      cursor: BookingCursor | undefined,
+      limit: number,
+    ) {
+      const { field, dir } = TAB_ORDER[tab];
+      const rows = await prisma.booking.findMany({
+        where: {
+          AND: [
+            filterWhere(filter),
+            tabWhere(tab, filter.now),
+            ...(cursor === undefined ? [] : [afterCursor(tab, cursor)]),
+          ],
+        },
+        orderBy: [{ [field]: dir }, { id: dir }],
+        take: limit + 1,
+        select: ownerSelect,
+      });
+      return rows.map(toOwnerRow);
+    },
+
+    async counts(filter: OwnerListFilter): Promise<Record<BookingTab, number>> {
+      const count = (tab: BookingTab) =>
+        prisma.booking.count({ where: { AND: [filterWhere(filter), tabWhere(tab, filter.now)] } });
+      const [upcoming, past, cancelled] = await Promise.all([
+        count('upcoming'),
+        count('past'),
+        count('cancelled'),
+      ]);
+      return { upcoming, past, cancelled };
+    },
+
+    async findByUid(hostId: string, uid: string): Promise<OwnerBookingRow | null> {
+      const row = await prisma.booking.findFirst({ where: { hostId, uid }, select: ownerSelect });
+      return row === null ? null : toOwnerRow(row);
+    },
+
+    /** Every row of a reschedule chain, and the history of all of them, oldest first. */
+    async chainOf(icsUid: string) {
+      const rows = await prisma.booking.findMany({
+        where: { icsUid },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true, uid: true, status: true, startUtc: true, endUtc: true },
+      });
+      const history = await prisma.bookingEvent.findMany({
+        where: { bookingId: { in: rows.map((row) => row.id) } },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: { type: true, actor: true, createdAt: true, detail: true },
+      });
+      return {
+        rows: rows.map((row) => ({
+          uid: row.uid,
+          status: row.status,
+          start: fromDbInstant(row.startUtc),
+          end: fromDbInstant(row.endUtc),
+        })),
+        history: history.map((event) => ({
+          type: event.type,
+          actor: event.actor,
+          at: fromDbInstant(event.createdAt),
+          detail: event.detail,
+        })),
+      };
+    },
+
+    async setNotes(bookingId: string, ownerNotes: string | null): Promise<void> {
+      await prisma.booking.update({
+        where: { id: bookingId },
+        data: { ownerNotes, events: { create: { type: 'NOTE_UPDATED', actor: 'owner' } } },
+      });
+    },
+
+    ownerTimeZone: async (hostId: string) =>
+      (await prisma.user.findUnique({ where: { id: hostId }, select: { timeZone: true } }))
+        ?.timeZone ?? 'UTC',
+  };
+}
+
+export type OwnerBookingRepository = ReturnType<typeof createOwnerBookingRepository>;

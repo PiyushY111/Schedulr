@@ -1,6 +1,8 @@
 import type { Job } from 'bullmq';
 import type { Redis } from 'ioredis';
 
+import { invalidateAvailability } from '@scheduler/cache';
+
 import type { JobProcessor, WorkerContext } from '../worker-factory';
 
 export const HEARTBEAT_KEY = 'worker:heartbeat';
@@ -62,6 +64,25 @@ export function createMaintenanceProcessor(redis: Redis): JobProcessor {
       context.logger.info(
         { purgedCount: result.count, cutoff: cutoff.toISOString(), olderThanDays },
         'Purged used and expired verification tokens',
+      );
+      return { purgedCount: result.count };
+    }
+
+    if (job.name === 'availability-invalidate') {
+      const { hostId } = job.data as { hostId: string };
+      const version = await invalidateAvailability(redis, hostId);
+      return { hostId, version };
+    }
+
+    if (job.name === 'purge-domain-events') {
+      const { olderThanDays } = job.data as { olderThanDays: number };
+      const cutoff = new Date(Date.now() - olderThanDays * DAY_MS);
+      const result = await context.prisma.domainEvent.deleteMany({
+        where: { publishedAt: { lt: cutoff } },
+      });
+      context.logger.info(
+        { purgedCount: result.count, olderThanDays },
+        'Purged published domain events',
       );
       return { purgedCount: result.count };
     }

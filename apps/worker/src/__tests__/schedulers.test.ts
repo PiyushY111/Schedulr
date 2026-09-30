@@ -6,7 +6,10 @@ import { flushTestRedis } from '@scheduler/testing';
 
 import {
   CALENDAR_REFRESH_SCHEDULER_ID,
+  OUTBOX_RELAY_EVERY_MS,
+  OUTBOX_RELAY_SCHEDULER_ID,
   registerCalendarSchedulers,
+  registerOutboxRelay,
   registerSchedulers,
   SCHEDULER_IDS,
 } from '../schedulers/register';
@@ -41,7 +44,7 @@ describe('registerSchedulers', () => {
 
     const schedulers = await queue.getJobSchedulers();
 
-    expect(schedulers).toHaveLength(4);
+    expect(schedulers).toHaveLength(5);
     const keys = schedulers.map((s) => s.key).sort();
     expect(keys).toEqual(
       [
@@ -49,8 +52,11 @@ describe('registerSchedulers', () => {
         SCHEDULER_IDS.PURGE_DEAD_LETTERS,
         SCHEDULER_IDS.PURGE_EXPIRED_SESSIONS,
         SCHEDULER_IDS.PURGE_VERIFICATION_TOKENS,
+        SCHEDULER_IDS.PURGE_DOMAIN_EVENTS,
       ].sort(),
     );
+    const outbox = schedulers.find((s) => s.key === SCHEDULER_IDS.PURGE_DOMAIN_EVENTS);
+    expect([outbox?.pattern, outbox?.name]).toEqual(['0 4 * * *', 'purge-domain-events']);
 
     const heartbeatScheduler = schedulers.find((s) => s.key === SCHEDULER_IDS.HEARTBEAT);
     expect(Number(heartbeatScheduler?.every)).toBe(5 * 60 * 1000);
@@ -105,5 +111,38 @@ describe('registerCalendarSchedulers', () => {
       name: 'refresh-all',
       every: 600_000,
     });
+  });
+});
+
+describe('registerOutboxRelay', () => {
+  let redis: Redis;
+  let queue: Queue;
+
+  beforeAll(() => {
+    redis = getTestRedis();
+  });
+
+  afterAll(async () => {
+    await redis.quit();
+  });
+
+  beforeEach(async () => {
+    await flushTestRedis(redis);
+    queue = createTestQueue('domain-events', redis);
+  });
+
+  afterEach(async () => {
+    await queue.close();
+  });
+
+  it('runs the relay every 2 s, once however often the worker restarts', async () => {
+    await registerOutboxRelay(queue, silentLogger);
+    await registerOutboxRelay(queue, silentLogger);
+
+    const schedulers = await queue.getJobSchedulers();
+
+    expect(schedulers.map((s) => [s.key, s.name, Number(s.every)])).toEqual([
+      [OUTBOX_RELAY_SCHEDULER_ID, 'relay', OUTBOX_RELAY_EVERY_MS],
+    ]);
   });
 });

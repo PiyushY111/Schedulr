@@ -91,3 +91,28 @@ export interface BookingConfirmation {
   icsUrl: string | null;
   redirectUrl: string | null;
 }
+
+export type PolicyRule = 'not_active' | 'started' | 'notice' | 'max_reschedules';
+
+/** `GET /public/manage/:token`: the invitee's booking, without anything private to the owner. */
+export interface ManageView {
+  uid: string;
+  status: 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'RESCHEDULED';
+  title: string;
+  startUtc: string;
+  endUtc: string;
+  timeZone: string;
+  durationMin: number;
+  /** Durations a reschedule may choose. */
+  durations: number[];
+  hostName: string;
+  /** Where to fetch slots for a reschedule. */
+  username: string;
+  eventSlug: string;
+  location: BookingLocationView;
+  cancelReason: string | null;
+  canReschedule: boolean;
+  canCancel: boolean;
+  rescheduleBlockedBy: PolicyRule | null;
+  cancelBlockedBy: PolicyRule | null;
+}

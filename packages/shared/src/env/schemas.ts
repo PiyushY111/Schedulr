@@ -216,10 +216,21 @@ export const workerEnvSchema = baseEnvSchema
     GOOGLE_CLIENT_ID: optional(z.string()),
     GOOGLE_CLIENT_SECRET: optional(z.string()),
     ...calendarShape,
+
+    // Links in booking emails (Phase 6): the same public URLs as the API's
+    WEB_PUBLIC_URL: httpUrl.default('http://localhost:5173'),
+    API_PUBLIC_URL: httpUrl.default('http://localhost:3100'),
   })
   .superRefine(refineTokenKeys)
   .superRefine(refineCalendar)
   .superRefine((env, ctx) => {
+    if (env.NODE_ENV === 'production') {
+      for (const key of ['WEB_PUBLIC_URL', 'API_PUBLIC_URL'] as const) {
+        if (!isHttps(env[key])) {
+          ctx.addIssue({ code: 'custom', path: [key], message: 'Must use https in production' });
+        }
+      }
+    }
     if (env.NODE_ENV === 'production' && isLocalDomain(mailboxDomain(env.MAIL_FROM))) {
       ctx.addIssue({
         code: 'custom',

@@ -1,0 +1,73 @@
+import { toIsoUtc } from '@scheduler/scheduling';
+import type { EpochMs } from '@scheduler/scheduling';
+
+import { escapeText, paramValue } from './escape';
+import { foldLine } from './fold';
+
+export interface IcsPerson {
+  name: string;
+  email: string;
+}
+
+export interface IcsInput {
+  method: 'REQUEST' | 'CANCEL';
+  /** Stable for the whole reschedule chain (`Booking.icsUid`). */
+  uid: string;
+  /** `Booking.icsSequence`: 0 on create, +1 on every reschedule and cancel. */
+  sequence: number;
+  dtstamp: EpochMs;
+  start: EpochMs;
+  end: EpochMs;
+  summary: string;
+  description: string;
+  location: string | null;
+  url: string | null;
+  organizer: IcsPerson;
+  attendees: readonly IcsPerson[];
+  status: 'CONFIRMED' | 'CANCELLED';
+}
+
+const MAX_TEXT = 4000;
+
+/** `20261005T043000Z`: always UTC, so no VTIMEZONE block is needed. */
+const utc = (instant: EpochMs) => toIsoUtc(instant).replace(/[-:]/g, '');
+const text = (value: string) => escapeText(value.slice(0, MAX_TEXT));
+// Addresses are validated emails; strip anything that could still break a line.
+const mailto = (email: string) => `mailto:${email.replace(/[\s"<>]/g, '')}`;
+
+/**
+ * An RFC 5545 calendar file for one booking (pure). Folded, CRLF-terminated, UTF-8. Invitee
+ * text is escaped and capped; names can't inject lines or parameters.
+ */
+export function buildIcs(input: IcsInput): string {
+  const event = [
+    'BEGIN:VEVENT',
+    `UID:${text(input.uid)}`,
+    `SEQUENCE:${String(input.sequence)}`,
+    `DTSTAMP:${utc(input.dtstamp)}`,
+    `DTSTART:${utc(input.start)}`,
+    `DTEND:${utc(input.end)}`,
+    `SUMMARY:${text(input.summary)}`,
+    ...(input.description === '' ? [] : [`DESCRIPTION:${text(input.description)}`]),
+    ...(input.location === null ? [] : [`LOCATION:${text(input.location)}`]),
+    ...(input.url === null ? [] : [`URL:${input.url}`]),
+    `ORGANIZER;CN=${paramValue(input.organizer.name)}:${mailto(input.organizer.email)}`,
+    ...input.attendees.map(
+      (attendee) =>
+        `ATTENDEE;CN=${paramValue(attendee.name)};ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;RSVP=FALSE:${mailto(attendee.email)}`,
+    ),
+    `STATUS:${input.status}`,
+    'TRANSP:OPAQUE',
+    'END:VEVENT',
+  ];
+  const calendar = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Scheduler//Booking//EN',
+    'CALSCALE:GREGORIAN',
+    `METHOD:${input.method}`,
+    ...event,
+    'END:VCALENDAR',
+  ];
+  return `${calendar.map(foldLine).join('\r\n')}\r\n`;
+}

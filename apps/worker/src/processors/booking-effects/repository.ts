@@ -1,0 +1,243 @@
+import { z } from 'zod';
+
+import type { Prisma } from '@scheduler/db';
+import { fromDbInstant, toDbInstant } from '@scheduler/scheduling';
+import type { EpochMs } from '@scheduler/scheduling';
+import { locationSchema } from '@scheduler/shared';
+import type { Location } from '@scheduler/shared';
+
+import { systemClock } from '../../lib/clock';
+import type { Clock } from '../../lib/clock';
+import type { Database } from '../../lib/db';
+import type { WriteResult } from '../calendar-write/ports';
+
+export interface LocationSnapshot {
+  location: Location | null;
+  inviteePhone: string | null;
+}
+
+const snapshotSchema = z.object({
+  location: locationSchema.nullable(),
+  inviteePhone: z.string().nullable(),
+});
+
+/** What every booking side effect (calendar, emails, .ics) is built from. */
+export interface EffectsView {
+  id: string;
+  uid: string;
+  icsUid: string;
+  icsSequence: number;
+  version: number;
+  status: 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'RESCHEDULED';
+  start: EpochMs;
+  end: EpochMs;
+  createdAt: EpochMs;
+  title: string;
+  hostId: string;
+  hostName: string;
+  hostEmail: string;
+  hostTimeZone: string;
+  inviteeTimeZone: string;
+  location: LocationSnapshot;
+  meetingUrl: string | null;
+  cancelReason: string | null;
+  attendees: { name: string; email: string; isGuest: boolean }[];
+  answers: { labelSnapshot: string; value: unknown }[];
+  /** The first booking of the reschedule chain: the calendar event is keyed by it. */
+  rootBookingId: string;
+  hasDestination: boolean;
+  /** A calendar write for this version failed for good (then Meet emails stop waiting). */
+  calendarFailed: boolean;
+}
+
+export interface OutboxRow {
+  id: string;
+  type: string;
+  aggregateId: string;
+  payload: unknown;
+}
+
+export type HistoryType = 'CALENDAR_SYNCED' | 'CALENDAR_FAILED' | 'EMAIL_SENT' | 'EMAIL_FAILED';
+
+const viewSelect = {
+  id: true,
+  uid: true,
+  icsUid: true,
+  icsSequence: true,
+  version: true,
+  status: true,
+  startUtc: true,
+  endUtc: true,
+  createdAt: true,
+  title: true,
+  hostId: true,
+  inviteeTimeZone: true,
+  location: true,
+  meetingUrl: true,
+  cancelReason: true,
+  host: { select: { name: true, email: true, timeZone: true } },
+  attendees: { select: { name: true, email: true, isGuest: true }, orderBy: { isGuest: 'asc' } },
+  answers: { select: { labelSnapshot: true, value: true } },
+  events: { where: { type: 'CALENDAR_FAILED' }, select: { detail: true } },
+} as const satisfies Prisma.BookingSelect;
+
+const RELAY_ATTEMPT_LIMIT = 20;
+
+/** The worker's only Prisma caller for bookings and the outbox. */
+export function createBookingEffectsRepository(prisma: Database, clock: Clock = systemClock) {
+  const rootOf = async (icsUid: string): Promise<string | null> =>
+    (
+      await prisma.booking.findFirst({
+        where: { icsUid, rescheduledFromId: null },
+        select: { id: true },
+      })
+    )?.id ?? null;
+
+  /** The chain row at `version`, found from the root id a calendar write carries. */
+  const chainRow = async (rootBookingId: string, version: number) => {
+    const root = await prisma.booking.findUnique({
+      where: { id: rootBookingId },
+      select: { icsUid: true },
+    });
+    if (root === null) return null;
+    return prisma.booking.findFirst({
+      where: { icsUid: root.icsUid, version },
+      select: { id: true },
+    });
+  };
+
+  const addHistory = async (
+    bookingId: string,
+    type: HistoryType,
+    detail: Prisma.InputJsonValue,
+  ) => {
+    await prisma.bookingEvent.create({ data: { bookingId, type, actor: 'system', detail } });
+  };
+
+  return {
+    async load(bookingId: string): Promise<EffectsView | null> {
+      const row = await prisma.booking.findUnique({ where: { id: bookingId }, select: viewSelect });
+      if (row === null) return null;
+      const [rootBookingId, destination] = await Promise.all([
+        rootOf(row.icsUid),
+        prisma.calendar.count({ where: { userId: row.hostId, isDestination: true } }),
+      ]);
+      const snapshot = snapshotSchema.safeParse(row.location);
+      return {
+        id: row.id,
+        uid: row.uid,
+        icsUid: row.icsUid,
+        icsSequence: row.icsSequence,
+        version: row.version,
+        status: row.status,
+        start: fromDbInstant(row.startUtc),
+        end: fromDbInstant(row.endUtc),
+        createdAt: fromDbInstant(row.createdAt),
+        title: row.title,
+        hostId: row.hostId,
+        hostName: row.host.name,
+        hostEmail: row.host.email,
+        hostTimeZone: row.host.timeZone,
+        inviteeTimeZone: row.inviteeTimeZone,
+        location: snapshot.success ? snapshot.data : { location: null, inviteePhone: null },
+        meetingUrl: row.meetingUrl,
+        cancelReason: row.cancelReason,
+        attendees: row.attendees,
+        answers: row.answers,
+        rootBookingId: rootBookingId ?? row.id,
+        hasDestination: destination > 0,
+        calendarFailed: row.events.some(
+          (event) => (event.detail as { version?: number } | null)?.version === row.version,
+        ),
+      };
+    },
+
+    /**
+     * Claims up to `limit` unpublished outbox rows (FOR UPDATE SKIP LOCKED, so concurrent relays
+     * never take the same row), hands each to `handle`, and marks the handled ones published.
+     * A failing row only gets `attempts + 1` and stays for the next run.
+     */
+    async relayBatch(
+      limit: number,
+      handle: (row: OutboxRow) => Promise<void>,
+    ): Promise<{ published: number; failed: number }> {
+      return prisma.$transaction(
+        async (tx) => {
+          const rows = await tx.$queryRaw<
+            { id: string; type: string; aggregate_id: string; payload: unknown }[]
+          >`
+            SELECT id, type, aggregate_id, payload FROM domain_events
+            WHERE published_at IS NULL AND attempts < ${RELAY_ATTEMPT_LIMIT}
+            ORDER BY created_at LIMIT ${limit} FOR UPDATE SKIP LOCKED`;
+          const done: string[] = [];
+          const failed: string[] = [];
+          for (const row of rows) {
+            try {
+              await handle({
+                id: row.id,
+                type: row.type,
+                aggregateId: row.aggregate_id,
+                payload: row.payload,
+              });
+              done.push(row.id);
+            } catch {
+              failed.push(row.id);
+            }
+          }
+          if (done.length > 0) {
+            await tx.domainEvent.updateMany({
+              where: { id: { in: done } },
+              data: { publishedAt: toDbInstant(clock.now()) },
+            });
+          }
+          if (failed.length > 0) {
+            await tx.domainEvent.updateMany({
+              where: { id: { in: failed } },
+              data: { attempts: { increment: 1 } },
+            });
+          }
+          return { published: done.length, failed: failed.length };
+        },
+        { timeout: 30_000 },
+      );
+    },
+
+    /** Stores Google's event id and Meet link on the chain row the write was for. */
+    async recordWrite(result: WriteResult): Promise<void> {
+      const row = await chainRow(result.bookingId, result.version);
+      if (row === null) return;
+      await prisma.booking.update({
+        where: { id: row.id },
+        data: {
+          externalEventId: result.externalEventId,
+          ...(result.meetingUrl === null ? {} : { meetingUrl: result.meetingUrl }),
+        },
+      });
+      await addHistory(row.id, 'CALENDAR_SYNCED', {
+        version: result.version,
+        conferenceStatus: result.conferenceStatus,
+      });
+    },
+
+    async recordWriteFailure(failure: {
+      bookingId: string;
+      version: number;
+      error: string;
+    }): Promise<void> {
+      const row = await chainRow(failure.bookingId, failure.version);
+      if (row !== null)
+        await addHistory(row.id, 'CALENDAR_FAILED', {
+          version: failure.version,
+          error: failure.error,
+        });
+    },
+
+    addHistory,
+
+    purgeDomainEvents: async (publishedBefore: Date) =>
+      (await prisma.domainEvent.deleteMany({ where: { publishedAt: { lt: publishedBefore } } }))
+        .count,
+  };
+}
+
+export type BookingEffectsRepository = ReturnType<typeof createBookingEffectsRepository>;

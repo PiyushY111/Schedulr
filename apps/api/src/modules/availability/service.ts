@@ -60,6 +60,23 @@ export function withoutHeld(result: SlotsResponse, held: readonly Interval[]): S
 
 export type SlotCheck = 'ok' | 'taken' | 'limit' | 'unavailable';
 
+interface RunIgnore {
+  limits?: boolean;
+  busy?: boolean;
+  bookingId?: string | undefined;
+  /** Read rules and bookings through this (a transaction), not the shared pool. */
+  repository?: SlotsRepository | undefined;
+  /** Busy time already fetched (so a transaction makes no Google or pool calls). */
+  google?: readonly Interval[] | undefined;
+}
+
+/** Inside a booking transaction: its own repository and the Google busy time read before it. */
+export interface CheckContext {
+  excludeBookingId?: string;
+  repository?: SlotsRepository;
+  google?: readonly Interval[];
+}
+
 const WEEK_MS = 7 * DAY_MS;
 const ALTERNATIVES_WINDOW_MS = 14 * DAY_MS;
 
@@ -85,32 +102,32 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
   /**
    * One engine run. Busy time = Google blocks + the host's active bookings, each padded by its
    * own event's buffers (Phase 4 D7); this event's bookings also count toward its limits.
-   * `ignore` drops inputs to explain a refusal (see `check`).
+   * `ignore` drops inputs to explain a refusal (see `check`); `ignore.bookingId` leaves out one
+   * booking (a reschedule's own old row, already superseded inside its transaction).
    */
   async function run(
     eventType: SlotEventType,
     range: Interval,
     duration: number,
-    ignore: { limits?: boolean; busy?: boolean } = {},
+    ignore: RunIgnore = {},
   ): Promise<Slot[]> {
-    const schedule = await repository.findSchedule(
-      eventType.ownerId,
-      eventType.settings.scheduleId,
-    );
+    const repo = ignore.repository ?? repository;
+    const schedule = await repo.findSchedule(eventType.ownerId, eventType.settings.scheduleId);
     if (schedule === null) return [];
     // An invitee's day can span two host dates: load the host dates a day either side. Limits
     // count whole weeks, so bookings are read a week either side.
     const hostZone = parseZone(schedule.timeZone);
     const around = { start: range.start - WEEK_MS, end: range.end + WEEK_MS };
-    const [overrides, google, bookings] = await Promise.all([
-      repository.findOverrides(
+    const [overrides, google, allBookings] = await Promise.all([
+      repo.findOverrides(
         schedule.id,
         addDays(localDateOf(range.start, hostZone), -1),
         addDays(localDateOf(range.end - 1, hostZone), 1),
       ),
-      ignore.busy === true ? [] : deps.busy.listBusy(eventType.ownerId, range),
-      repository.findActiveBookings(eventType.ownerId, around),
+      ignore.busy === true ? [] : (ignore.google ?? deps.busy.listBusy(eventType.ownerId, range)),
+      repo.findActiveBookings(eventType.ownerId, around),
     ]);
+    const bookings = allBookings.filter((b) => b.id !== ignore.bookingId);
     const booked =
       ignore.busy === true
         ? []
@@ -148,12 +165,7 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
   }
 
   /** The slots of a day either side of `start` (enough to see whether `start` is offered). */
-  const around = (
-    eventType: SlotEventType,
-    start: EpochMs,
-    duration: number,
-    ignore?: { limits?: boolean; busy?: boolean },
-  ) =>
+  const around = (eventType: SlotEventType, start: EpochMs, duration: number, ignore?: RunIgnore) =>
     run(
       eventType,
       { start: start - DAY_MS, end: start + duration * MINUTE_MS + DAY_MS },
@@ -210,12 +222,43 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
      * a full day/week, or outside the event's rules (hours, notice, window, step). Never cached:
      * the booking transaction calls this after taking the host lock.
      */
-    async check(eventType: SlotEventType, start: EpochMs, duration: number): Promise<SlotCheck> {
-      if (offers(await around(eventType, start, duration), start)) return 'ok';
-      if (offers(await around(eventType, start, duration, { limits: true }), start)) return 'limit';
-      if (offers(await around(eventType, start, duration, { limits: true, busy: true }), start))
+    async check(
+      eventType: SlotEventType,
+      start: EpochMs,
+      duration: number,
+      context: CheckContext = {},
+    ): Promise<SlotCheck> {
+      const using = {
+        bookingId: context.excludeBookingId,
+        repository: context.repository,
+        google: context.google,
+      };
+      if (offers(await around(eventType, start, duration, using), start)) return 'ok';
+      if (offers(await around(eventType, start, duration, { ...using, limits: true }), start))
+        return 'limit';
+      if (
+        offers(
+          await around(eventType, start, duration, { ...using, limits: true, busy: true }),
+          start,
+        )
+      )
         return 'taken';
       return 'unavailable';
+    },
+
+    /**
+     * Google busy time around `start`, read *before* a booking transaction: inside it every read
+     * goes through the transaction, so waiting transactions can never starve the pool.
+     */
+    busyAround: (eventType: SlotEventType, start: EpochMs, duration: number) =>
+      deps.busy.listBusy(eventType.ownerId, {
+        start: start - DAY_MS,
+        end: start + duration * MINUTE_MS + DAY_MS,
+      }),
+
+    /** Any live event type of the owner, active or not (reschedules of existing bookings). */
+    async eventTypeFor(ownerId: string, eventTypeId: string): Promise<SlotEventType | null> {
+      return repository.findOwnerEventType(ownerId, eventTypeId);
     },
 
     /** Up to `count` free starts after `from`, within two weeks (the SLOT_TAKEN alternatives). */

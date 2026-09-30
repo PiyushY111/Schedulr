@@ -23,10 +23,16 @@ import { apiRoutes } from './routes';
 
 const JSON_BODY_LIMIT = '100kb';
 
-/** Drops the query (string and parsed object) from request logs. */
+/** Secret links carry their token in the path (`/manage/<token>`, Phase 6): never log it. */
+const redactPathTokens = (url: string) => url.replace(/\/manage\/[^/?#]+/, '/manage/[redacted]');
+
+/** Drops the query (string and parsed object) and path tokens from request logs. */
 function withoutQueryString<T extends { url?: string; query?: unknown }>(req: T): T {
   const { query: _query, ...rest } = req;
-  return { ...rest, ...(req.url === undefined ? {} : { url: req.url.split('?')[0] }) } as T;
+  return {
+    ...rest,
+    ...(req.url === undefined ? {} : { url: redactPathTokens(req.url.split('?')[0] ?? '') }),
+  } as T;
 }
 
 export type { AppDeps } from './app-deps';

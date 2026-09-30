@@ -30,3 +30,4 @@ export type {
 } from './fake/fake-calendar-provider';
 export * from './google-oauth';
 export { createFakeOAuthClient, FAKE_ACCOUNT } from './fake/fake-oauth-client';
+export * from './ical';

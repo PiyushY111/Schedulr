@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { fromIsoDate, toIsoDate } from '@scheduler/db';
-import type { WeekStart } from '@scheduler/db';
+import type { Prisma, WeekStart } from '@scheduler/db';
 import { fromDbInstant, toDbInstant } from '@scheduler/scheduling';
 import type { Interval } from '@scheduler/scheduling';
 import type { SettingsRow } from '@scheduler/shared';
@@ -32,6 +32,7 @@ export interface SlotOverride {
 
 /** An active booking of the host, with its own event's buffers (Phase 6). */
 export interface SlotBooking {
+  id: string;
   start: number;
   end: number;
   eventTypeId: string;
@@ -87,7 +88,10 @@ const rangesSchema = z.array(
   z.object({ startMinute: z.number().int(), endMinute: z.number().int() }),
 );
 
-export function createSlotsRepository(prisma: Database): SlotsRepository {
+/** Works on the client or on a transaction (the booking recheck runs on its transaction). */
+export function createSlotsRepository(
+  prisma: Database | Prisma.TransactionClient,
+): SlotsRepository {
   return {
     findPublicEventType: async (username, slug) =>
       toSlotEventType(
@@ -124,6 +128,7 @@ export function createSlotsRepository(prisma: Database): SlotsRepository {
           endUtc: { gt: toDbInstant(range.start) },
         },
         select: {
+          id: true,
           startUtc: true,
           endUtc: true,
           eventTypeId: true,
@@ -133,6 +138,7 @@ export function createSlotsRepository(prisma: Database): SlotsRepository {
         },
       });
       return rows.map((row) => ({
+        id: row.id,
         start: fromDbInstant(row.startUtc),
         end: fromDbInstant(row.endUtc),
         eventTypeId: row.eventTypeId,

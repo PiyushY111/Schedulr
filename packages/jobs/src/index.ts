@@ -28,5 +28,27 @@ export {
   MEET_POLL_DELAY_MS,
 } from './producers/calendar-write';
 export { enqueueCalendarListSync, enqueueFullImport } from './producers/calendar-sync';
-export { BOOKING_EVENT_TYPES, bookingEventPayloadSchemas, isBookingEventType } from './booking-events';
-export type { BookingEventPayload, BookingEventType } from './booking-events';
+export {
+  BOOKING_EMAIL_AUDIENCES,
+  BOOKING_EMAIL_KINDS,
+  BOOKING_EVENT_TYPES,
+  bookingEmailJobOptions,
+  bookingEmailSchema,
+  bookingEventPayloadSchemas,
+  bookingJobIds,
+  encryptedLinksSchema,
+  isBookingEventType,
+} from './booking-events';
+export type {
+  BookingEmailAudience,
+  BookingEmailKind,
+  BookingEmailPayload,
+  BookingEventPayload,
+  BookingEventType,
+  EncryptedLinks,
+} from './booking-events';
+export {
+  enqueueAvailabilityInvalidate,
+  enqueueBookingEmail,
+  nudgeRelay,
+} from './producers/booking';

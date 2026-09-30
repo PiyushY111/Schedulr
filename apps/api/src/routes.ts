@@ -15,6 +15,12 @@ import { createPasswordResetController } from './modules/auth/password-reset.con
 import { createAvailabilityController } from './modules/availability/controller';
 import { availabilityRoutes, publicSlotsRoutes } from './modules/availability/routes';
 import { avatarRoutes } from './modules/avatar/avatar.routes';
+import { createManageController } from './modules/bookings/manage.controller';
+import { manageRoutes } from './modules/bookings/manage.routes';
+import { createOwnerBookingsController } from './modules/bookings/owner.controller';
+import { ownerBookingRoutes } from './modules/bookings/owner.routes';
+import { createPublicBookingsController } from './modules/bookings/public.controller';
+import { publicBookingRoutes } from './modules/bookings/public.routes';
 import { createEventSettingsController } from './modules/event-types/event-settings.controller';
 import { createEventTypesController } from './modules/event-types/event-types.controller';
 import { createEventTypeViews } from './modules/event-types/event-types.mapper';
@@ -76,6 +82,19 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
     '/public',
     holdsRoutes(createHoldsController(services.holds), services.holdLimiter),
   );
+  mount(
+    router,
+    '/public',
+    publicBookingRoutes(
+      createPublicBookingsController(services.bookings, services.ics),
+      services.bookingLimiter,
+    ),
+  );
+  mount(
+    router,
+    '/public',
+    manageRoutes(createManageController(services.manage), services.bookingLimiter),
+  );
   mount(router, '/public', publicRoutes(services.publicPages, services.slotsLimiter));
   // Google redirects here; outcomes are redirects to the web app (see integrationsCallbackRoutes).
   mount(
@@ -111,6 +130,11 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
     ),
   );
   mount(owner, '/availability', availabilityRoutes(availability));
+  mount(
+    owner,
+    '/bookings',
+    ownerBookingRoutes(createOwnerBookingsController(services.ownerBookings)),
+  );
   mount(
     owner,
     '/integrations',

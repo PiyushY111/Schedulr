@@ -17,6 +17,7 @@
     "@scheduler/config": "workspace:*",
     "@scheduler/testing": "workspace:*",
     "fast-check": "4.10.2",
+    "ical.js": "2.2.1",
     "vitest": "5.0.2"
   },
   "dependencies": {

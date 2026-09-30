@@ -179,4 +179,54 @@ describe('maintenance processor', () => {
     const result = await processor(mockJob, { prisma, logger: silentLogger });
     expect(result).toEqual({ status: 'unknown_job' });
   });
+
+  it('availability-invalidate bumps the host version (the backup of the API bump)', async () => {
+    const processor = createMaintenanceProcessor(redis);
+    const hostId = '11111111-1111-4111-8111-111111111111';
+
+    const first = await processor({ name: 'availability-invalidate', data: { hostId } } as Job, {
+      prisma,
+      logger: silentLogger,
+    });
+    const second = await processor({ name: 'availability-invalidate', data: { hostId } } as Job, {
+      prisma,
+      logger: silentLogger,
+    });
+
+    expect([first, second]).toEqual([
+      { hostId, version: 1 },
+      { hostId, version: 2 },
+    ]);
+  });
+
+  it('purge-domain-events deletes only rows published before the cutoff', async () => {
+    const processor = createMaintenanceProcessor(redis);
+    const day = 24 * 60 * 60 * 1000;
+    const aggregateId = '22222222-2222-4222-8222-222222222222';
+    await prisma.domainEvent.createMany({
+      data: [
+        {
+          type: 'booking.created',
+          aggregateId,
+          payload: {},
+          publishedAt: new Date(Date.now() - 8 * day),
+        },
+        {
+          type: 'booking.created',
+          aggregateId,
+          payload: {},
+          publishedAt: new Date(Date.now() - 1 * day),
+        },
+        { type: 'booking.created', aggregateId, payload: {} },
+      ],
+    });
+
+    const result = await processor(
+      { name: 'purge-domain-events', data: { olderThanDays: 7 } } as Job,
+      { prisma, logger: silentLogger },
+    );
+
+    expect(result).toEqual({ purgedCount: 1 });
+    expect(await prisma.domainEvent.count()).toBe(2);
+  });
 });

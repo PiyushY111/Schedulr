@@ -1,6 +1,6 @@
 import { createGoogleIdentityClient } from '@scheduler/integrations';
 import type { GoogleIdentityClient } from '@scheduler/integrations';
-import { QueueName } from '@scheduler/jobs';
+import { nudgeRelay, QueueName } from '@scheduler/jobs';
 import { createTokenCipher, parseKeyring } from '@scheduler/shared/crypto';
 import type { ApiEnv } from '@scheduler/shared/env';
 
@@ -44,6 +44,17 @@ import type { AvailabilityService } from './modules/availability/service';
 import { createAvailabilityService } from './modules/availability/service';
 import type { AvatarService } from './modules/avatar/avatar.service';
 import { createAvatarService } from './modules/avatar/avatar.service';
+import { createBookingRepository } from './modules/bookings/booking.repository';
+import { createBookingService } from './modules/bookings/booking.service';
+import type { BookingService, BookingServiceDeps } from './modules/bookings/booking.service';
+import { createIcsService } from './modules/bookings/ics.service';
+import type { IcsService } from './modules/bookings/ics.service';
+import { createIdempotencyStore } from './modules/bookings/idempotency';
+import { createManageService } from './modules/bookings/manage.service';
+import type { ManageService, ManageServiceDeps } from './modules/bookings/manage.service';
+import { createOwnerBookingRepository } from './modules/bookings/owner.repository';
+import { createOwnerBookingService } from './modules/bookings/owner.service';
+import type { OwnerBookingService } from './modules/bookings/owner.service';
 import { createEventSettingsRepository } from './modules/event-types/event-settings.repository';
 import { createEventSettingsService } from './modules/event-types/event-settings.service';
 import type { EventSettingsService } from './modules/event-types/event-settings.service';
@@ -106,6 +117,11 @@ export interface AppServices {
   questions: QuestionService;
   publicPages: PublicService;
   holds: HoldService;
+  bookings: BookingService;
+  ics: IcsService;
+  manage: ManageService;
+  ownerBookings: OwnerBookingService;
+  bookingLimiter: RateLimiterRedis;
   holdLimiter: RateLimiterRedis;
   questionRepository: QuestionRepository;
   calendarOAuth: OAuthService;
@@ -139,6 +155,13 @@ export function selectMedia(env: ApiEnv, logger: Logger): MediaPort {
     logger.warn('Cloudinary is not configured: using FakeMedia, avatar uploads will not work');
   }
   return createFakeMedia();
+}
+
+/** The outbox relay's queue (Phase 6 M5): nudged after each booking commit. A stub if absent. */
+function domainEventsQueueFrom(deps: AppDeps): Parameters<typeof nudgeRelay>[0] {
+  const queue = deps.queues.find((q) => q.name === QueueName.DOMAIN_EVENTS);
+  if (queue !== undefined) return queue as unknown as Parameters<typeof nudgeRelay>[0];
+  return { name: QueueName.DOMAIN_EVENTS, add: () => Promise.resolve(undefined) };
 }
 
 /** Jobs for the worker's calendar-sync processor; a stub queue when none was given (unit tests). */
@@ -231,6 +254,9 @@ export function buildServices(deps: AppDeps): AppServices {
   const views = createUserViews((publicId, version) => media.deliveryUrl(publicId, version));
 
   const holdRepository = createHoldRepository(redis);
+  const domainEventsQueue = domainEventsQueueFrom(deps);
+
+  const bookingRepository = createBookingRepository(prisma, logger);
   const availability = createAvailabilityService({
     repository: createSlotsRepository(prisma),
     busy: createCalendarBusySource({
@@ -252,6 +278,28 @@ export function buildServices(deps: AppDeps): AppServices {
         .filter((hold) => hold.sessionId !== viewer)
         .map(({ start, end }) => ({ start, end })),
   });
+
+  const bookingDeps: BookingServiceDeps & ManageServiceDeps = {
+    bookings: bookingRepository,
+    availability,
+    questions: questionRepository,
+    releaseHold: async (holdId, sessionId) => {
+      await holdRepository.release(holdId, sessionId);
+    },
+    idempotency: createIdempotencyStore(redis),
+    onAvailabilityChange,
+    // A failed nudge only delays side effects until the scheduled relay (every 2 s).
+    afterCommit: async () => {
+      await nudgeRelay(domainEventsQueue).catch((error: unknown) => {
+        logger.warn({ err: error }, 'Could not nudge the outbox relay');
+      });
+    },
+    cipher,
+    clock,
+    links: { webUrl: env.WEB_PUBLIC_URL, apiUrl: env.API_PUBLIC_URL },
+  };
+
+  const manage = createManageService(bookingDeps);
 
   return {
     sessions,
@@ -279,6 +327,23 @@ export function buildServices(deps: AppDeps): AppServices {
       maxPerHost: env.SLOT_HOLD_MAX_PER_HOST,
     }),
     holdLimiter: createRateLimiter(redis, RATE_LIMITS.holdIp),
+    ics: createIcsService({
+      bookings: bookingRepository,
+      clock,
+      settings: {
+        organizerEmail: env.BOOKING_ORGANIZER_EMAIL,
+        apiUrl: env.API_PUBLIC_URL,
+        webUrl: env.WEB_PUBLIC_URL,
+      },
+    }),
+    bookings: createBookingService(bookingDeps),
+    manage,
+    ownerBookings: createOwnerBookingService({
+      repository: createOwnerBookingRepository(prisma),
+      manage,
+      clock,
+    }),
+    bookingLimiter: createRateLimiter(redis, RATE_LIMITS.bookingIp),
     questions: createQuestionService(questionRepository),
     publicPages: createPublicService({
       profiles,

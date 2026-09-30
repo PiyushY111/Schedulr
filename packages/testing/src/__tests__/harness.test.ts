@@ -1,3 +1,5 @@
+import { readdirSync } from 'node:fs';
+
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 
 import { createPrismaClient, hasSchemaDrift } from '@scheduler/db';
@@ -23,6 +25,11 @@ beforeEach(async () => {
   await truncateAll(prisma);
 });
 
+/** Every migration folder in packages/db: all of them must be applied. */
+const MIGRATIONS = readdirSync(new URL('../../../db/prisma/migrations/', import.meta.url), {
+  withFileTypes: true,
+}).filter((entry) => entry.isDirectory()).length;
+
 const migrationCount = async () => {
   const [row] = await prisma.$queryRaw<
     [{ count: bigint }]
@@ -32,7 +39,7 @@ const migrationCount = async () => {
 
 describe('global setup', () => {
   it('applies every migration to the test database', async () => {
-    expect(await migrationCount()).toBe(11);
+    expect(await migrationCount()).toBe(MIGRATIONS);
   });
 
   it('enables the btree_gist and citext extensions', async () => {
@@ -69,7 +76,7 @@ describe('truncateAll', () => {
     await truncateAll(prisma);
 
     expect(await prisma.deadLetterJob.count()).toBe(0);
-    expect(await migrationCount()).toBe(11);
+    expect(await migrationCount()).toBe(MIGRATIONS);
   });
 });
 
@@ -81,7 +88,7 @@ describe('startPostgres with TEST_DATABASE_URL', { timeout: PRISMA_CLI_TIMEOUT_M
     await service.stop();
 
     expect(service.url).toBe(url);
-    expect(await migrationCount()).toBe(11);
+    expect(await migrationCount()).toBe(MIGRATIONS);
   });
 });
 

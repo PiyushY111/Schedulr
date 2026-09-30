@@ -4,6 +4,10 @@ import type { Redis } from 'ioredis';
 import {
   createQueue,
   createRedisConnection,
+  enqueueAvailabilityInvalidate,
+  enqueueBookingEmail,
+  enqueueCalendarCancel,
+  enqueueCalendarUpsert,
   enqueueEnsureMeetLink,
   QUEUE_NAMES,
   QueueName,
@@ -18,16 +22,21 @@ import { createDatabase, type Database } from './lib/db';
 import { createLogger, type Logger } from './logger';
 import { createMailer } from './mail/mailer';
 import { createMaintenanceProcessor, createEmailProcessor, remindersProcessor } from './processors';
+import { createBookingEffectsRepository } from './processors/booking-effects/repository';
+import { createBookingWriteSink } from './processors/booking-effects/sink';
+import { createBookingEmailHandler } from './processors/booking-email';
 import { createCalendarSyncProcessor } from './processors/calendar-sync/processor';
 import type { CalendarSyncQueue } from './processors/calendar-sync/queue';
 import { createCalendarSyncRepository } from './processors/calendar-sync/repository';
 import { createCalendarWriter } from './processors/calendar-write/calendar-writer';
-import {
-  createCalendarWriteProcessor,
-  createLoggingSink,
-} from './processors/calendar-write/processor';
+import { createCalendarWriteProcessor } from './processors/calendar-write/processor';
 import { createDestinationRepository } from './processors/calendar-write/repository';
-import { registerCalendarSchedulers, registerSchedulers } from './schedulers/register';
+import { createOutboxRelayProcessor } from './processors/outbox-relay';
+import {
+  registerCalendarSchedulers,
+  registerOutboxRelay,
+  registerSchedulers,
+} from './schedulers/register';
 import type { Closer } from './shutdown';
 import { createWorker, type JobProcessor } from './worker-factory';
 
@@ -91,16 +100,37 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
   const calendarWriteQueue = queues.get(QueueName.CALENDAR_WRITE) as
     { readonly name: 'calendar-write'; add: Queue['add'] } | undefined;
   if (calendarWriteQueue === undefined) throw new Error('Calendar-write queue not initialized');
+  const bookingEffects = createBookingEffectsRepository(prisma, clock);
+  const queueFor = <N extends QueueName>(name: N) => {
+    const queue = queues.get(name);
+    if (queue === undefined) throw new Error(`${name} queue not initialized`);
+    return queue as unknown as { readonly name: N; add: Queue['add'] };
+  };
+  const mailer = createMailer(env);
   const calendarWriter = createCalendarWriter({
     provider: calendar.provider,
     tokens: calendar.tokens,
     destinations: createDestinationRepository(prisma),
-    sink: createLoggingSink(logger),
+    sink: createBookingWriteSink(bookingEffects, logger),
     pollMeet: (payload) => enqueueEnsureMeetLink(calendarWriteQueue, payload),
   });
 
   const processorMap: Record<QueueName, JobProcessor> = {
-    [QueueName.EMAIL]: createEmailProcessor(createMailer(env)),
+    [QueueName.EMAIL]: createEmailProcessor(
+      mailer,
+      createBookingEmailHandler({
+        repository: bookingEffects,
+        mailer,
+        cipher,
+        redis: redisProducer,
+        clock,
+        settings: {
+          webUrl: env.WEB_PUBLIC_URL,
+          apiUrl: env.API_PUBLIC_URL,
+          organizerEmail: env.BOOKING_ORGANIZER_EMAIL,
+        },
+      }),
+    ),
     [QueueName.REMINDERS]: remindersProcessor,
     [QueueName.CALENDAR_SYNC]: createCalendarSyncProcessor({
       repository: calendarSyncRepository,
@@ -114,6 +144,16 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
     }),
     [QueueName.CALENDAR_WRITE]: createCalendarWriteProcessor(calendarWriter),
     [QueueName.MAINTENANCE]: createMaintenanceProcessor(redisProducer),
+    [QueueName.DOMAIN_EVENTS]: createOutboxRelayProcessor({
+      repository: bookingEffects,
+      sinks: {
+        upsertCalendar: (snapshot) => enqueueCalendarUpsert(calendarWriteQueue, snapshot),
+        cancelCalendar: (payload) => enqueueCalendarCancel(calendarWriteQueue, payload),
+        email: (payload) => enqueueBookingEmail(queueFor(QueueName.EMAIL), payload),
+        invalidate: (hostId, eventId) =>
+          enqueueAvailabilityInvalidate(queueFor(QueueName.MAINTENANCE), hostId, eventId),
+      },
+    }),
   };
 
   const workers = new Map<QueueName, Worker>();
@@ -142,6 +182,7 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
       throw new Error('Maintenance queue not initialized');
     }
     await registerSchedulers(maintenanceQueue, logger);
+    await registerOutboxRelay(queueFor(QueueName.DOMAIN_EVENTS) as unknown as Queue, logger);
     await registerCalendarSchedulers(
       calendarSyncQueue as unknown as Queue,
       env.BUSY_REFRESH_INTERVAL_MIN,

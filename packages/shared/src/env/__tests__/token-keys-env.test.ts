@@ -85,3 +85,20 @@ describe.each([
     ).toContain('development key');
   });
 });
+
+describe('worker public URLs (Phase 6 booking emails)', () => {
+  it('defaults to the dev URLs and requires https in production', () => {
+    expect(loadEnv(workerEnvSchema, dev)).toMatchObject({
+      WEB_PUBLIC_URL: 'http://localhost:5173',
+      API_PUBLIC_URL: 'http://localhost:3100',
+    });
+    const message = problems(() =>
+      loadEnv(workerEnvSchema, {
+        ...production,
+        TOKEN_ENCRYPTION_KEYS: realKeys,
+        WEB_PUBLIC_URL: 'http://app.example.com',
+      }),
+    );
+    expect(message).toContain('WEB_PUBLIC_URL');
+  });
+});

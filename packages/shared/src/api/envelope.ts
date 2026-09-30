@@ -5,6 +5,10 @@ import type { ErrorCode } from '../errors/error-codes';
 export interface ApiMeta {
   cursor?: string | null;
   total?: number;
+  /** Keyset pagination: pass back as `cursor` for the next page; null on the last page. */
+  nextCursor?: string | null;
+  /** Per-tab totals for badges (e.g. owner bookings). */
+  counts?: Record<string, number>;
 }
 
 export interface ApiSuccess<T> {

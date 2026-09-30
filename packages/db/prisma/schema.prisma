@@ -550,6 +550,8 @@ model Attendee {
 
   @@unique([bookingId, email])
   @@index([email])
+  /// Owner booking search (`ILIKE '%q%'`): raw migration 20260930060002_booking_search.
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "attendees_name_trgm")
   @@map("attendees")
 }
 

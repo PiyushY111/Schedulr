@@ -33,9 +33,13 @@ type IdempotencyRedis = Pick<Redis, 'set' | 'get' | 'del'>;
  * The Redis side of Idempotency-Key handling: a short lock so concurrent retries of one request
  * wait instead of racing, and the 201 body (with its one-time links) kept for replays.
  */
-export function createIdempotencyStore(redis: IdempotencyRedis, sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))) {
+export function createIdempotencyStore(
+  redis: IdempotencyRedis,
+  sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)),
+) {
   return {
-    acquire: async (key: string) => (await redis.set(lockKey(key), '1', 'PX', LOCK_MS, 'NX')) === 'OK',
+    acquire: async (key: string) =>
+      (await redis.set(lockKey(key), '1', 'PX', LOCK_MS, 'NX')) === 'OK',
     release: async (key: string) => {
       await redis.del(lockKey(key));
     },
