@@ -1,4 +1,12 @@
-import type { EventSettings, EventTypeView, Me, PublicProfile } from '@scheduler/shared';
+import type {
+  CalendarConnectionView,
+  CalendarView,
+  EventSettings,
+  EventTypeView,
+  IntegrationsView,
+  Me,
+  PublicProfile,
+} from '@scheduler/shared';
 
 /** Where the app's client sends requests in tests (jsdom origin + VITE_API_URL). */
 export const API = `${window.location.origin}/api/v1`;
@@ -68,6 +76,7 @@ export function eventTypeFixture(overrides: Partial<EventTypeView> = {}): EventT
     kind: 'ONE_ON_ONE',
     visibility: 'PUBLIC',
     color: '#2563eb',
+    locations: [],
     position: eventTypeCount,
     active: true,
     bookingUrl: `http://localhost:5173/jane/${slug}`,
@@ -78,3 +87,46 @@ export function eventTypeFixture(overrides: Partial<EventTypeView> = {}): EventT
 }
 
 export const ok = <T>(data: T) => ({ success: true, data });
+
+/** No Google connection yet (connecting is possible). */
+export const noIntegrations: IntegrationsView = {
+  available: true,
+  connections: [],
+  destinationCalendarId: null,
+  settings: { googleSendsInvites: false },
+  meetReady: false,
+};
+
+export function calendarFixture(overrides: Partial<CalendarView> = {}): CalendarView {
+  return {
+    id: '44444444-4444-4444-8444-444444444444',
+    name: 'jane@gmail.com',
+    color: '#9fe1e7',
+    timeZone: 'Europe/London',
+    isPrimary: true,
+    accessRole: 'owner',
+    writable: true,
+    checkConflicts: true,
+    isDestination: true,
+    ignoreFree: true,
+    ignoreAllDay: false,
+    ignoreDeclined: true,
+    lastSyncedAt: '2026-10-05T08:55:00.000Z',
+    syncError: null,
+    ...overrides,
+  };
+}
+
+export function connectionFixture(
+  overrides: Partial<CalendarConnectionView> = {},
+): CalendarConnectionView {
+  return {
+    id: '55555555-5555-4555-8555-555555555555',
+    provider: 'GOOGLE',
+    email: 'jane@gmail.com',
+    status: 'ACTIVE',
+    lastError: null,
+    calendars: [calendarFixture()],
+    ...overrides,
+  };
+}

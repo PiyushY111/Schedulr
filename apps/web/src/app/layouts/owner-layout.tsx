@@ -6,6 +6,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Plug,
   Settings,
 } from 'lucide-react';
 import * as React from 'react';
@@ -85,6 +86,7 @@ const navItems = [
   { label: 'Dashboard', href: '/app', icon: LayoutDashboard },
   { label: 'Event types', href: '/app/event-types', icon: CalendarClock },
   { label: 'Availability', href: '/app/availability', icon: Clock },
+  { label: 'Integrations', href: '/app/integrations', icon: Plug },
   { label: 'Settings', href: '/app/settings', icon: Settings },
 ];
 

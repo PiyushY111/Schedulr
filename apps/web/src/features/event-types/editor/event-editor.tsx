@@ -37,6 +37,8 @@ interface EventEditorProps {
   settings: EventSettings;
   schedules: ScheduleSummary[];
   username: string;
+  /** Google Meet locations can be added (an ACTIVE connection holds the destination). */
+  meetReady: boolean;
 }
 
 const isTab = (value: string | null): value is EditorTab =>
@@ -56,7 +58,13 @@ function tabMarks(forms: readonly UseFormReturn<FieldValues, unknown, FieldValue
  * Two forms, two saves (decision D2): Details → PATCH the event type; the other three tabs are
  * one settings form → PUT the settings. One Save button runs both.
  */
-export function EventEditor({ eventType, settings, schedules, username }: EventEditorProps) {
+export function EventEditor({
+  eventType,
+  settings,
+  schedules,
+  username,
+  meetReady,
+}: EventEditorProps) {
   const [params, setParams] = useSearchParams();
   const tab: EditorTab = isTab(params.get('tab')) ? (params.get('tab') as EditorTab) : 'details';
   /** The field to focus once it is visible (a ref: focusing needs no render of its own). */
@@ -209,7 +217,7 @@ export function EventEditor({ eventType, settings, schedules, username }: EventE
           })}
         </TabsList>
         <TabsContent value="details" forceMount hidden={tab !== 'details'}>
-          <DetailsTab form={details} username={username} />
+          <DetailsTab form={details} username={username} meetReady={meetReady} />
         </TabsContent>
         <TabsContent value="scheduling" forceMount hidden={tab !== 'scheduling'}>
           <SchedulingTab form={settingsForm} schedules={schedules} />

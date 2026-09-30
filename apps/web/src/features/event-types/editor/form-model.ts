@@ -17,7 +17,16 @@ export const TAB_LABELS: Record<EditorTab, string> = {
 
 /** Top-level form keys shown on each tab, in on-screen order. */
 export const TAB_FIELDS: Record<EditorTab, readonly string[]> = {
-  details: ['title', 'slug', 'description', 'durations', 'defaultDuration', 'color', 'visibility'],
+  details: [
+    'title',
+    'slug',
+    'description',
+    'durations',
+    'defaultDuration',
+    'locations',
+    'color',
+    'visibility',
+  ],
   scheduling: [
     'scheduleId',
     'window',
@@ -49,6 +58,7 @@ export const detailsOf = (eventType: EventTypeView): DetailsInput => ({
   defaultDuration: eventType.defaultDuration,
   visibility: eventType.visibility,
   color: eventType.color,
+  locations: eventType.locations,
 });
 
 /** Only the changed fields; an emptied description is cleared (null). */

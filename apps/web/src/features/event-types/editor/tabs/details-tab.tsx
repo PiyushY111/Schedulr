@@ -4,6 +4,7 @@ import type { UseFormReturn } from 'react-hook-form';
 import { Label, Textarea } from '@scheduler/ui';
 
 import { TextField } from '../../../../components/form-field.tsx';
+import { LocationEditor } from '../../components/location-editor/location-editor.tsx';
 import { describedBy } from '../fields/described-by.ts';
 import { DurationChips } from '../fields/duration-chips.tsx';
 import { FieldMessage } from '../fields/field-message.tsx';
@@ -14,7 +15,15 @@ type DetailsForm = UseFormReturn<DetailsInput, unknown, DetailsOutput>;
 const messageOf = (form: DetailsForm, path: string) =>
   (get(form.formState.errors, path) as { message?: string } | undefined)?.message;
 
-export function DetailsTab({ form, username }: { form: DetailsForm; username: string }) {
+export function DetailsTab({
+  form,
+  username,
+  meetReady,
+}: {
+  form: DetailsForm;
+  username: string;
+  meetReady: boolean;
+}) {
   const { register, watch, setValue } = form;
   const slug = watch('slug') ?? '';
   const descriptionError = messageOf(form, 'description');
@@ -63,6 +72,14 @@ export function DetailsTab({ form, username }: { form: DetailsForm; username: st
           {...register('color')}
         />
       </div>
+      <LocationEditor
+        value={watch('locations') ?? []}
+        meetReady={meetReady}
+        errorOf={(path) => messageOf(form, path === '' ? 'locations' : `locations.${path}`)}
+        onChange={(locations) => {
+          setValue('locations', locations, { shouldDirty: true });
+        }}
+      />
       <fieldset id="field-visibility" className="space-y-2">
         <legend className="text-sm font-medium">Visibility</legend>
         <label className="flex items-center gap-2 text-sm">

@@ -10,6 +10,7 @@ import { schedulesQueryOptions } from '../../../features/availability/api/schedu
 import { eventTypeQueryOptions } from '../../../features/event-types/api/event-types.ts';
 import { CopyLinkButton } from '../../../features/event-types/components/copy-link-button.tsx';
 import { EventEditor } from '../../../features/event-types/editor/event-editor.tsx';
+import { integrationsQueryOptions } from '../../../features/integrations/api.ts';
 import { ApiError } from '../../../lib/api-client.ts';
 import { formErrorMessage } from '../../../lib/form-errors.ts';
 
@@ -17,6 +18,8 @@ export function EventTypeEditorPage() {
   const { id = '' } = useParams();
   const eventType = useQuery(eventTypeQueryOptions(id));
   const schedules = useQuery(schedulesQueryOptions);
+  // Only decides whether Google Meet can be added; the editor works without it.
+  const integrations = useQuery(integrationsQueryOptions);
   const { data: me } = useQuery(meQueryOptions);
 
   const back = (
@@ -67,6 +70,7 @@ export function EventTypeEditorPage() {
         settings={settings}
         schedules={schedules.data}
         username={me?.username ?? ''}
+        meetReady={integrations.data?.meetReady ?? false}
       />
     </div>
   );

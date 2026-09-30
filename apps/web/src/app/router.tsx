@@ -132,6 +132,14 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
             { index: true, element: <Dashboard /> },
             eventTypeRoutes,
             availabilityRoutes,
+            {
+              path: 'integrations',
+              lazy: async () => ({
+                Component: (
+                  await import('../features/integrations/components/integrations-page.tsx')
+                ).IntegrationsPage,
+              }),
+            },
             settingsRoutes,
           ],
         },

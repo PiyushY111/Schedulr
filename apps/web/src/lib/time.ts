@@ -8,6 +8,7 @@ export {
   detectBrowserZone,
   formatDayHeading,
   formatSlotTime,
+  fromIsoUtc,
   isValidZone,
   listZones,
   localDateOf,

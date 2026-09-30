@@ -1,7 +1,7 @@
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 
-import { API, failure, janePublic, owner } from './fixtures.ts';
+import { API, failure, janePublic, noIntegrations, owner } from './fixtures.ts';
 
 /** Signed-in owner, setup done, Google off. Tests override with `server.use(...)`. */
 export const defaultHandlers = [
@@ -16,6 +16,7 @@ export const defaultHandlers = [
     ),
   ),
   http.get(`${API}/health`, () => HttpResponse.json({ status: 'ok', uptime: 1 })),
+  http.get(`${API}/integrations`, () => HttpResponse.json({ success: true, data: noIntegrations })),
   http.get(`${API}/public/users/:username`, ({ params }) =>
     params.username === 'jane'
       ? HttpResponse.json({ success: true, data: janePublic })
