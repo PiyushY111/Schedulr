@@ -45,14 +45,14 @@ Seeded events count after the next import ("Refresh now").
 
 ## 4. How it works
 
-| Piece                                                                           | Where                                                     |
-| ------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| Connect / callback / disconnect (PKCE, single-use state, scope check)           | `apps/api/src/modules/integrations/oauth.service.ts`      |
-| Tokens: AES-256-GCM, bound to row and field (AAD), refreshed under a Redis lock | `packages/integrations/src/google-oauth/token-manager.ts` |
-| Calendar list sync, 90-day import, 10-minute refresh                            | `apps/worker/src/processors/calendar-sync/`               |
-| Busy time for slots (toggles at query time, FreeBusy when stale)                | `apps/api/src/modules/availability/busy-source.ts`        |
-| Writing bookings (idempotent event id, Meet, invites off by default)            | `apps/worker/src/processors/calendar-write/`              |
-| Sync strategy and Phase 9 plan                                                  | `docs/adr/0010-google-calendar-sync-strategy.md`          |
+| Piece                                                                           | Where                                                   |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Connect / callback / disconnect (PKCE, single-use state, scope check)           | `server/api/src/modules/integrations/oauth.service.ts`  |
+| Tokens: AES-256-GCM, bound to row and field (AAD), refreshed under a Redis lock | `server/integrations/src/google-oauth/token-manager.ts` |
+| Calendar list sync, 90-day import, 10-minute refresh                            | `server/worker/src/processors/calendar-sync/`           |
+| Busy time for slots (toggles at query time, FreeBusy when stale)                | `server/api/src/modules/availability/busy-source.ts`    |
+| Writing bookings (idempotent event id, Meet, invites off by default)            | `server/worker/src/processors/calendar-write/`          |
+| Sync strategy and Phase 9 plan                                                  | `docs/adr/0010-google-calendar-sync-strategy.md`        |
 
 ## 5. Manual checks with a real account
 

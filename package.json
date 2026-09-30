@@ -17,7 +17,7 @@
     "e2e": "pnpm --filter @scheduler/e2e e2e",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "depcruise": "depcruise apps packages --config .dependency-cruiser.cjs",
+    "depcruise": "depcruise client server shared --config .dependency-cruiser.cjs",
     "bootstrap": "node infra/scripts/setup.mjs",
     "infra:up": "docker compose -f infra/compose/docker-compose.dev.yml up -d --wait",
     "infra:down": "docker compose -f infra/compose/docker-compose.dev.yml down",

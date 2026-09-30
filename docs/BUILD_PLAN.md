@@ -21,7 +21,7 @@ Each phase below matches the phase of the same number in the Release Plan tab an
 
 ```
 scheduler/
-├── apps/
+├── client/
 │   ├── web/                          # React SPA: owner dashboard + public booking pages
 │   │   └── src/
 │   │       ├── app/                  # providers, router, layouts, error boundaries
@@ -30,6 +30,9 @@ scheduler/
 │   │       ├── components/           # app-level shared components
 │   │       ├── lib/                  # api client, query client, i18n, date helpers
 │   │       └── main.tsx
+│   ├── embed/                        # embed script, v2 (under 10 KB)
+│   └── ui/                           # design system components + tokens
+├── server/
 │   ├── api/                          # Express REST API
 │   │   └── src/
 │   │       ├── app.ts                # app factory (testable, no listen)
@@ -40,15 +43,14 @@ scheduler/
 │   │       └── lib/                  # logger, errors, crypto, signed tokens
 │   ├── worker/                       # BullMQ: queues/, processors/, schedulers/
 │   ├── mailer/                       # own email engine runtime: outbound/, inbound/, dkim/, throttle/
-│   └── embed/                        # embed script, v2 (under 10 KB)
-├── packages/
 │   ├── db/                           # prisma schema, migrations, sql/, seed
+│   ├── cache/                        # Redis cache helpers
 │   ├── scheduling/                   # pure slot engine, rules, time module (zero I/O)
 │   ├── email-engine/                 # send API, state machine, suppression, bounce parsing
 │   ├── email-templates/              # React Email templates + preview server
-│   ├── integrations/                 # google-calendar/, google-meet/, ical/
+│   └── integrations/                 # google-calendar/, google-meet/, ical/
+├── shared/
 │   ├── shared/                       # zod schemas, types, env loader, error codes
-│   ├── ui/                           # design system components + tokens
 │   ├── testing/                      # factories, fixtures, testcontainers helpers
 │   └── config/                       # eslint, tsconfig, prettier, vitest presets
 ├── e2e/                              # Playwright tests
@@ -66,7 +68,7 @@ scheduler/
 └── pnpm-workspace.yaml
 ```
 
-Structure rules: controllers stay thin, services hold logic, and repositories are the only Prisma callers. Apps depend on packages, never the reverse, and packages/scheduling has no I/O (enforced by dependency-cruiser in CI). Env is read only through packages/shared.
+Structure rules: controllers stay thin, services hold logic, and repositories are the only Prisma callers. Apps depend on packages, never the reverse, and server/scheduling has no I/O (enforced by dependency-cruiser in CI). Env is read only through shared/shared.
 
 ## Data model
 
@@ -115,8 +117,8 @@ Goal: a running, tested, deployable skeleton before any feature code.
 - Husky, lint-staged, commitlint; .nvmrc (Node 22); dependency-cruiser boundary rules.
 
 **Infrastructure**
-- docker-compose.dev.yml: Postgres 16, Redis 7, Mailpit, MinIO; Zod-validated env in packages/shared.
-- Prisma baseline with seed script and raw-SQL migration folder; Testcontainers helper in packages/testing.
+- docker-compose.dev.yml: Postgres 16, Redis 7, Mailpit, MinIO; Zod-validated env in shared/shared.
+- Prisma baseline with seed script and raw-SQL migration folder; Testcontainers helper in shared/testing.
 
 **API, web, jobs, CI**
 - Express app factory, graceful shutdown, helmet, CORS allow-list, request IDs, Pino, typed AppError family, Zod validate() middleware, /health and /ready, /api/v1 prefix.
@@ -169,11 +171,11 @@ Done when: every event and availability setting round-trips exactly and invalid 
 
 Goal: a pure, heavily tested engine that turns rules into bookable slots.
 
-**Time module (packages/scheduling/src/time)**
+**Time module (server/scheduling/src/time)**
 - Convert local wall-time ranges to UTC for any IANA zone, handling spring-forward gaps, fall-back repeats, and 24:00 ends.
 - Zone list with offsets for pickers, zone validation, browser zone detection; lint rule banning raw date construction elsewhere.
 
-**Slot engine (packages/scheduling/src/engine)**
+**Slot engine (server/scheduling/src/engine)**
 - Stages as pure functions: expand working hours → apply overrides → subtract busy time padded by buffers → apply notice and window → chop into step-aligned slots → apply limits.
 - Interval helpers (merge, subtract, intersect) reused later for collective events.
 
@@ -189,7 +191,7 @@ Goal: slots respect your real calendars, and bookings land on them with a Meet l
 
 Data: CalendarConnection, Calendar, BusyBlock; locations JSON on EventType.
 
-**Integrations (packages/integrations)**
+**Integrations (server/integrations)**
 - CalendarProvider and ConferencingProvider interfaces with Google implementations.
 - OAuth with offline access, incremental scopes, state + PKCE in Redis; refresh tokens encrypted with AES-256-GCM (key-version prefix); NEEDS_RECONNECT on invalid_grant.
 
@@ -213,7 +215,7 @@ Data: Question, Answer, Booking, Attendee, BookingToken; btree_gist exclusion co
 
 **API**
 - Public profile endpoint (public fields, active public events, vacation-free for now).
-- buildBookingSchema() in packages/shared generating one Zod schema from the event's questions for web and API.
+- buildBookingSchema() in shared/shared generating one Zod schema from the event's questions for web and API.
 - POST /public/bookings: re-check slot, limits, and notice in a transaction; exclusion violation → 409 SLOT_TAKEN with the next three slots; Idempotency-Key replay; 5-minute Redis soft hold hides a slot from other sessions.
 - booking.created domain event → calendar write, Meet link, confirmation emails via MailerPort, cache invalidation.
 - RFC 5545 .ics builder (stable UID, SEQUENCE bumps, REQUEST/CANCEL) and token-protected download.
@@ -232,7 +234,7 @@ Goal: every email is sent by your own engine, delivered to real inboxes, and tra
 
 Data: EmailMessage, EmailEvent, Suppression, EmailDomain, ScheduledJob; emailIssue on Booking.
 
-**Engine (packages/email-engine, apps/mailer)**
+**Engine (server/email-engine, server/mailer)**
 - sendEmail({ template, to, data, category, bookingId?, dedupeKey? }) stores the message and enqueues it; state machine writes an event on every transition.
 - React Email templates with a typed registry: confirmation (invitee, owner), rescheduled, cancelled, reminder, verify email, reset password; HTML + plain text, under 100 KB, recipient-zone times.
 - MIME with Message-ID, List-Unsubscribe (+ one-click POST) on reminders, .ics as text/calendar; DKIM signing with your keys.
@@ -258,7 +260,7 @@ Tests: fill coverage gaps in scheduling, booking, and email; Playwright E2E for 
 
 **Infrastructure**
 - Multi-stage, non-root Dockerfiles for api, worker, mailer, and web; prod-like compose stack.
-- Staging and production: managed Postgres and Redis, static web hosting, and a VPS for apps/mailer with outbound port 25, static IP, and matching PTR.
+- Staging and production: managed Postgres and Redis, static web hosting, and a VPS for server/mailer with outbound port 25, static IP, and matching PTR.
 - Cloudflare DNS for app, API, and mail subdomains; Google OAuth production app and verification.
 
 Delivery: deploy.yml building images once per commit, gated migrations, staging smoke tests, manual approval to production, one-click rollback; DB-backed feature flags.
@@ -339,7 +341,7 @@ Group events: GROUP kind with seat limit and private attendee lists; one session
 
 Approvals: PENDING bookings hold the slot; invitee "request received" email; owner email with signed one-click approve/decline plus push; auto-expiry after N hours; Pending tab with bulk actions.
 
-Embeds: apps/embed (under 10 KB) with inline, popup, and floating badge; ?embed=1 mode with theme and prefill; origin-checked postMessage for resize and booking completed; framing allowed only on booking pages; QR codes and generated Open Graph images per event; Share & embed panel.
+Embeds: client/embed (under 10 KB) with inline, popup, and floating badge; ?embed=1 mode with theme and prefill; origin-checked postMessage for resize and booking completed; framing allowed only on booking pages; QR codes and generated Open Graph images per event; Share & embed panel.
 
 Tests: 20 parallel joins on a 5-seat slot, approval side effects and expiry, embed bundle size budget in CI.
 

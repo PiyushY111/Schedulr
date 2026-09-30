@@ -2,7 +2,7 @@ import { createPrismaClient } from '@scheduler/db';
 import type { Prisma, PrismaClient } from '@scheduler/db';
 import type { ApiEnv } from '@scheduler/shared/env';
 
-/** The only place in apps/api (besides repositories) that touches @scheduler/db. */
+/** The only place in server/api (besides repositories) that touches @scheduler/db. */
 export type Database = PrismaClient;
 
 export function createDatabase(env: Pick<ApiEnv, 'DATABASE_URL' | 'LOG_LEVEL'>): Database {

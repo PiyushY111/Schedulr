@@ -21,7 +21,7 @@ export interface StoredTokens {
   status: 'ACTIVE' | 'NEEDS_RECONNECT';
 }
 
-/** Implemented by the api and worker repositories (packages/integrations never touches the DB). */
+/** Implemented by the api and worker repositories (server/integrations never touches the DB). */
 export interface ConnectionTokenStore {
   load(connectionId: string): Promise<StoredTokens | null>;
   saveTokens(

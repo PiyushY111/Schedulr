@@ -22,6 +22,6 @@ a date, and four sections: Context, Decision, Alternatives considered, Consequen
 | 0005 | [Web-only client](0005-web-only.md)                                              | Accepted | 2026-09-29 |
 | 0006 | [Google-only integrations](0006-google-only-integrations.md)                     | Accepted | 2026-09-29 |
 | 0007 | [Dead-letter jobs persisted in PostgreSQL](0007-dead-letter-jobs-in-postgres.md) | Accepted | 2026-09-29 |
-| 0008 | [Shared `packages/jobs` for queue contracts](0008-shared-jobs-package.md)        | Accepted | 2026-09-29 |
+| 0008 | [Shared `server/jobs` for queue contracts](0008-shared-jobs-package.md)          | Accepted | 2026-09-29 |
 | 0009 | [Cloudinary for avatars](0009-cloudinary-for-avatars.md)                         | Accepted | 2026-09-29 |
 | 0010 | [Google Calendar sync strategy](0010-google-calendar-sync-strategy.md)           | Proposed | 2026-09-30 |

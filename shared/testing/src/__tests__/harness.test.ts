@@ -25,8 +25,8 @@ beforeEach(async () => {
   await truncateAll(prisma);
 });
 
-/** Every migration folder in packages/db: all of them must be applied. */
-const MIGRATIONS = readdirSync(new URL('../../../db/prisma/migrations/', import.meta.url), {
+/** Every migration folder in server/db: all of them must be applied. */
+const MIGRATIONS = readdirSync(new URL('../../../../server/db/prisma/migrations/', import.meta.url), {
   withFileTypes: true,
 }).filter((entry) => entry.isDirectory()).length;
 

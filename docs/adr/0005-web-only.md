@@ -12,9 +12,9 @@ self-hosted project must keep the number of clients small.
 
 ## Decision
 
-- The only client is the React + Vite single-page app in `apps/web`, serving both the owner
+- The only client is the React + Vite single-page app in `client/web`, serving both the owner
   dashboard (`/app`) and public booking pages (`/:username`), plus the lightweight embed script in
-  `apps/embed` (v2).
+  `client/embed` (v2).
 - The owner layout is responsive, so the same app works on phones.
 - We will not ship native iOS or Android apps, and we will not make the web app installable as a PWA
   (no web app manifest or service worker for install or offline use).

@@ -21,7 +21,7 @@ delivery.
   (empty; each developer fills them in their own `.env`), and
   `CLOUDINARY_AVATAR_FOLDER=scheduler/dev/avatars`.
 - The Cloudinary variables are used from Phase 2; they are not yet part of the Zod env schema in
-  `packages/shared`.
+  `shared/shared`.
 
 ## Alternatives considered
 

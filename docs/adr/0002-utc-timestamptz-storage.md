@@ -15,12 +15,12 @@ separately".
 
 - Every instant is stored as PostgreSQL `timestamptz` in UTC. The Prisma schema convention is
   `@db.Timestamptz(3)` for every timestamp (see the header comment in
-  `packages/db/prisma/schema.prisma`; `DeadLetterJob.failedAt` follows it).
+  `server/db/prisma/schema.prisma`; `DeadLetterJob.failedAt` follows it).
 - Instant columns in the data model carry a `Utc` suffix where the meaning matters (for example
   `startUtc` and `endUtc` on `Booking` and `BusyBlock` in the build plan data model).
 - Time zones are stored separately as IANA names (for example `User.timeZone`, added in Phase 2), never as fixed
   offsets.
-- All zone math goes through one time module built on Luxon in `packages/scheduling`, which has no
+- All zone math goes through one time module built on Luxon in `server/scheduling`, which has no
   I/O. It converts local wall-time ranges to UTC for any IANA zone, handling spring-forward gaps,
   fall-back repeats, and 24:00 ends (Phase 4).
 
@@ -38,5 +38,5 @@ separately".
 - Comparisons, range overlaps, and the booking exclusion constraint work on absolute instants.
 - Rendering always needs a target zone (the viewer's or the recipient's), so UIs and emails must
   pass it explicitly.
-- Luxon is not yet a dependency; it is added to `packages/scheduling` when the time module is built.
+- Luxon is not yet a dependency; it is added to `server/scheduling` when the time module is built.
 - Code outside the time module must not do its own zone arithmetic; reviews should enforce this.

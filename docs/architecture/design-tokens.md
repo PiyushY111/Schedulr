@@ -1,22 +1,22 @@
 # Design tokens
 
-`packages/ui/src/styles/tokens.css` is the implementation, and this document describes it. If the two disagree, the CSS wins: update this file in the same change that edits the tokens.
+`client/ui/src/styles/tokens.css` is the implementation, and this document describes it. If the two disagree, the CSS wins: update this file in the same change that edits the tokens.
 
 ## Where tokens live
 
 | File                                                   | Role                                                                                                                                                                                 |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `packages/ui/src/styles/tokens.css`                    | Raw CSS custom properties: colors for `:root` (light) and `.dark`, plus `--radius` and its steps                                                                                     |
-| `packages/ui/src/styles/globals.css`                   | `@import 'tailwindcss'`, imports `tokens.css`, maps tokens into Tailwind v4 with `@theme inline` (`--color-*`, `--radius-*`), base layer sets border, body background and text color |
-| `apps/web/src/index.css`                               | One line: `@import '@scheduler/ui/styles.css'`                                                                                                                                       |
+| `client/ui/src/styles/tokens.css`                      | Raw CSS custom properties: colors for `:root` (light) and `.dark`, plus `--radius` and its steps                                                                                     |
+| `client/ui/src/styles/globals.css`                     | `@import 'tailwindcss'`, imports `tokens.css`, maps tokens into Tailwind v4 with `@theme inline` (`--color-*`, `--radius-*`), base layer sets border, body background and text color |
+| `client/web/src/index.css`                             | One line: `@import '@scheduler/ui/styles.css'`                                                                                                                                       |
 | Tailwind v4 defaults (`tailwindcss@4.3.3` `theme.css`) | Everything not overridden: typography, spacing, shadows, easing, breakpoints                                                                                                         |
 
 Components use the semantic utilities (`bg-background`, `text-muted-foreground`, `ring-ring`, `rounded-lg` …), never raw color values.
 
 ## Theming
 
-- Three modes: light, dark, system. `ThemeProvider` (`apps/web/src/lib/theme.tsx`) stores the choice in `localStorage` key `theme` and toggles the `dark` class on `<html>`; system mode follows `prefers-color-scheme` live.
-- `apps/web/public/theme-init.js` runs before the app bundle and applies the class early, so there is no light flash on dark-mode loads.
+- Three modes: light, dark, system. `ThemeProvider` (`client/web/src/lib/theme.tsx`) stores the choice in `localStorage` key `theme` and toggles the `dark` class on `<html>`; system mode follows `prefers-color-scheme` live.
+- `client/web/public/theme-init.js` runs before the app bundle and applies the class early, so there is no light flash on dark-mode loads.
 - `globals.css` declares `@custom-variant dark (&:where(.dark, .dark *));`, so Tailwind's `dark:` utilities (theme toggle icon swap, the dashboard's `dark:text-emerald-400`) follow the same `.dark` class as the token colors, not the OS setting.
 
 ## Color

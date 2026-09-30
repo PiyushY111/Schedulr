@@ -1,10 +1,10 @@
 # Screens
 
-Screen inventory for the web app (`apps/web`), grouped by route tree. Each screen lists the phase from [BUILD_PLAN.md](../BUILD_PLAN.md) that builds it, its key states, and mobile notes. Flows that connect these screens are in [user-flows.md](./user-flows.md); visual tokens are in [design-tokens.md](./design-tokens.md).
+Screen inventory for the web app (`client/web`), grouped by route tree. Each screen lists the phase from [BUILD_PLAN.md](../BUILD_PLAN.md) that builds it, its key states, and mobile notes. Flows that connect these screens are in [user-flows.md](./user-flows.md); visual tokens are in [design-tokens.md](./design-tokens.md).
 
 Path sources:
 
-- **Exists** — defined in `apps/web/src/app/router.tsx` today.
+- **Exists** — defined in `client/web/src/app/router.tsx` today.
 - **Planned** — path taken from the phase's implementation plan; may still change.
 - **TBD** — BUILD_PLAN names the screen but no path is fixed yet.
 
@@ -28,13 +28,13 @@ Phase 1 has no auth guard: `/app` is reachable by anyone until Phase 2 adds `req
 
 ## Layouts
 
-| Layout         | File                                         | Structure                                                                                                      | Mobile                                                                                                                             |
-| -------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `RootLayout`   | `apps/web/src/app/layouts/root-layout.tsx`   | Skip link to `#main`, `Toaster` bottom-right                                                                   | Same at all widths                                                                                                                 |
-| `AuthLayout`   | `apps/web/src/app/layouts/auth-layout.tsx`   | 64 px header (logo, theme toggle), centered card column `max-w-md` on `bg-muted/40`                            | Padding `p-4`, `sm:p-8`                                                                                                            |
-| `OwnerLayout`  | `apps/web/src/app/layouts/owner-layout.tsx`  | Fixed 256 px sidebar at `lg` (1024 px) and up; sticky blurred top header; content `max-w-7xl`                  | Below `lg`: sidebar hidden, menu button opens a left `Sheet` drawer that closes on navigation; padding `p-4` / `sm:p-6` / `lg:p-8` |
-| `PublicLayout` | `apps/web/src/app/layouts/public-layout.tsx` | 64 px header (logo, theme toggle), centered content `max-w-4xl` on `bg-muted/30`                               | Padding `p-4` / `sm:p-6` / `lg:p-8`                                                                                                |
-| `RouteError`   | `apps/web/src/app/route-error.tsx`           | Error card per route tree; shows HTTP status, API error `code` and `requestId` when the error is an `ApiError` | Full-height centered card                                                                                                          |
+| Layout         | File                                           | Structure                                                                                                      | Mobile                                                                                                                             |
+| -------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `RootLayout`   | `client/web/src/app/layouts/root-layout.tsx`   | Skip link to `#main`, `Toaster` bottom-right                                                                   | Same at all widths                                                                                                                 |
+| `AuthLayout`   | `client/web/src/app/layouts/auth-layout.tsx`   | 64 px header (logo, theme toggle), centered card column `max-w-md` on `bg-muted/40`                            | Padding `p-4`, `sm:p-8`                                                                                                            |
+| `OwnerLayout`  | `client/web/src/app/layouts/owner-layout.tsx`  | Fixed 256 px sidebar at `lg` (1024 px) and up; sticky blurred top header; content `max-w-7xl`                  | Below `lg`: sidebar hidden, menu button opens a left `Sheet` drawer that closes on navigation; padding `p-4` / `sm:p-6` / `lg:p-8` |
+| `PublicLayout` | `client/web/src/app/layouts/public-layout.tsx` | 64 px header (logo, theme toggle), centered content `max-w-4xl` on `bg-muted/30`                               | Padding `p-4` / `sm:p-6` / `lg:p-8`                                                                                                |
+| `RouteError`   | `client/web/src/app/route-error.tsx`           | Error card per route tree; shows HTTP status, API error `code` and `requestId` when the error is an `ApiError` | Full-height centered card                                                                                                          |
 
 ## State conventions
 
@@ -150,4 +150,4 @@ Per-screen notes:
 
 ## Reserved paths
 
-`RESERVED_USERNAMES` (`packages/shared/src/constants/reserved-usernames.ts`) includes every planned top-level path (`auth`, `app`, `l`, `q`, `embed`, `booking`, `manage`, `unsubscribe`, `a`, `p`, `f`, `w`, `privacy`, `terms`, …), so no username can shadow a route. Add new top-level routes to it when they are planned.
+`RESERVED_USERNAMES` (`shared/shared/src/constants/reserved-usernames.ts`) includes every planned top-level path (`auth`, `app`, `l`, `q`, `embed`, `booking`, `manage`, `unsubscribe`, `a`, `p`, `f`, `w`, `privacy`, `terms`, …), so no username can shadow a route. Add new top-level routes to it when they are planned.

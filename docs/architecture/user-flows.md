@@ -176,7 +176,7 @@ stateDiagram-v2
 
 ## 6. Background jobs
 
-This flow exists today. Shared contracts live in `packages/jobs`; the runtime is `apps/worker`.
+This flow exists today. Shared contracts live in `server/jobs`; the runtime is `server/worker`.
 
 ```mermaid
 flowchart TD
@@ -199,18 +199,18 @@ flowchart TD
     pg --> purge["Daily 03:00 UTC purge removes rows older than 30 days"]
 ```
 
-| Setting                  | Value                                                                                          | Source                                   |
-| ------------------------ | ---------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| Attempts                 | 5                                                                                              | `packages/jobs/src/defaults.ts`          |
-| Backoff                  | Exponential, base delay 1000 ms (BullMQ: base × 2^(attempt−1))                                 | `packages/jobs/src/defaults.ts`          |
-| Completed retention      | 1 day, max 1000 jobs                                                                           | `packages/jobs/src/defaults.ts`          |
-| Failed retention (Redis) | 7 days                                                                                         | `packages/jobs/src/defaults.ts`          |
-| Key prefix               | `scheduler`                                                                                    | `packages/jobs/src/defaults.ts`          |
-| Worker concurrency       | 5 (default)                                                                                    | `apps/worker/src/worker-factory.ts`      |
-| Dead-letter trigger      | Unrecoverable error, or `attemptsMade >= attempts`                                             | `apps/worker/src/worker-factory.ts`      |
-| Dead-letter storage      | `DeadLetterJob` upsert on (queue, jobId); DB write failure is logged, not rethrown             | `apps/worker/src/dead-letter.ts`         |
-| Repeatable jobs          | `maintenance:heartbeat` every 5 min; `maintenance:purge-dead-letters` daily 03:00 UTC, 30 days | `apps/worker/src/schedulers/register.ts` |
+| Setting                  | Value                                                                                          | Source                                     |
+| ------------------------ | ---------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| Attempts                 | 5                                                                                              | `server/jobs/src/defaults.ts`              |
+| Backoff                  | Exponential, base delay 1000 ms (BullMQ: base × 2^(attempt−1))                                 | `server/jobs/src/defaults.ts`              |
+| Completed retention      | 1 day, max 1000 jobs                                                                           | `server/jobs/src/defaults.ts`              |
+| Failed retention (Redis) | 7 days                                                                                         | `server/jobs/src/defaults.ts`              |
+| Key prefix               | `scheduler`                                                                                    | `server/jobs/src/defaults.ts`              |
+| Worker concurrency       | 5 (default)                                                                                    | `server/worker/src/worker-factory.ts`      |
+| Dead-letter trigger      | Unrecoverable error, or `attemptsMade >= attempts`                                             | `server/worker/src/worker-factory.ts`      |
+| Dead-letter storage      | `DeadLetterJob` upsert on (queue, jobId); DB write failure is logged, not rethrown             | `server/worker/src/dead-letter.ts`         |
+| Repeatable jobs          | `maintenance:heartbeat` every 5 min; `maintenance:purge-dead-letters` daily 03:00 UTC, 30 days | `server/worker/src/schedulers/register.ts` |
 
-- Queues today: `email`, `reminders`, `calendar-sync`, `calendar-write`, `maintenance` (`packages/jobs/src/names.ts`). Only `maintenance` has job schemas in Phase 1; later phases add jobs to the others.
+- Queues today: `email`, `reminders`, `calendar-sync`, `calendar-write`, `maintenance` (`server/jobs/src/names.ts`). Only `maintenance` has job schemas in Phase 1; later phases add jobs to the others.
 - Bull Board is mounted by the API at `/admin/queues`.
 - Reminder jobs (Phase 7) use deterministic job IDs so they can be moved on reschedule and removed on cancel; a recovery job restores missing reminders after restarts.

@@ -16,7 +16,7 @@ brief lists non-Google integrations as a non-goal.
 - Integrate only Google Calendar (busy import, event writes, push notifications with incremental
   sync) and Google Meet (via `conferenceData` on the created event). The only other Google use is
   sign-in with identity scopes only (Phase 2).
-- Code lives in `packages/integrations` behind `CalendarProvider` and `ConferencingProvider`
+- Code lives in `server/integrations` behind `CalendarProvider` and `ConferencingProvider`
   interfaces (Phase 5), with Google as the only implementation.
 - Other meeting locations are non-integrated: in person, phone, custom link, or ask the invitee.
 - `.ics` files (RFC 5545) are attached to emails and downloadable, so invitees on any calendar can

@@ -51,15 +51,16 @@ that's a pnpm built-in.)
 ## Repo layout
 
 ```
-apps/       web (React + Vite), api (Express), worker (BullMQ), mailer, embed
-packages/   shared (env, errors, API envelope), db (Prisma), jobs (queue contracts),
-            scheduling, email-engine, email-templates, integrations, ui, testing, config
+client/     web (React + Vite), embed, ui (component library)
+server/     api (Express), worker (BullMQ), mailer; db (Prisma), jobs (queue contracts),
+            scheduling, email-engine, email-templates, integrations
+shared/     shared (env, errors, API envelope), config, testing
 infra/      compose/ (dev services), scripts/ (bootstrap), docker/, deploy/
 docs/       BUILD_PLAN.md, adr/, architecture/, product-brief.md
 ```
 
-Apps depend on packages, never on each other; `packages/scheduling` has no I/O; env is read only
-through `packages/shared`. See [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md) for the full plan and
+Apps depend on packages, never on each other; `server/scheduling` has no I/O; env is read only
+through `shared/shared`. See [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md) for the full plan and
 [docs/adr/](docs/adr/README.md) for key decisions.
 
 ## Testing

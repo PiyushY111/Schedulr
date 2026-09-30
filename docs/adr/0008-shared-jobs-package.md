@@ -1,12 +1,12 @@
-# 0008. `packages/jobs` for shared queue contracts
+# 0008. `server/jobs` for shared queue contracts
 
 - Status: Accepted
 - Date: 2026-09-29
 
 ## Context
 
-Producers and consumers of background jobs live in different apps: `apps/api` (and later
-`apps/mailer`) enqueue jobs, and `apps/worker` processes them. Both sides must agree on queue names,
+Producers and consumers of background jobs live in different apps: `server/api` (and later
+`server/mailer`) enqueue jobs, and `server/worker` processes them. Both sides must agree on queue names,
 job names, payload shapes, Redis key prefix, and default retry options. dependency-cruiser forbids
 apps from importing other apps (`apps-not-import-apps`: "Apps share code only through packages"),
 so the worker cannot export these contracts to the API. Where this code lives was open decision D2
@@ -14,7 +14,7 @@ in the Phase 1 plan.
 
 ## Decision
 
-Create `@scheduler/jobs` (`packages/jobs`) as the single home for queue contracts:
+Create `@scheduler/jobs` (`server/jobs`) as the single home for queue contracts:
 
 - `names.ts`: the `QueueName` registry (`email`, `reminders`, `calendar-sync`, `calendar-write`,
   `maintenance`) and `QUEUE_NAMES`.
@@ -32,10 +32,10 @@ The worker validates each job again with `parseJobPayload()` before running its 
 
 ## Alternatives considered
 
-- **Put contracts in `packages/shared`**: would pull BullMQ and ioredis into a package also used by
+- **Put contracts in `shared/shared`**: would pull BullMQ and ioredis into a package also used by
   the browser app.
 - **Duplicate names and schemas in each app**: drifts silently; a typo becomes a job nobody consumes.
-- **Let the API import from `apps/worker`**: violates the app boundary rule and couples deploys.
+- **Let the API import from `server/worker`**: violates the app boundary rule and couples deploys.
 
 ## Consequences
 

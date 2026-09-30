@@ -10,7 +10,7 @@ datasource db {
   provider = "postgresql"
 }
 
-/// A BullMQ job that exhausted its retries (or had an unrecoverable payload). Written by apps/worker.
+/// A BullMQ job that exhausted its retries (or had an unrecoverable payload). Written by server/worker.
 model DeadLetterJob {
   id           String   @id @default(uuid()) @db.Uuid
   queue        String

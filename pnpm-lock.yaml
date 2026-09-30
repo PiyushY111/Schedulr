@@ -16,7 +16,7 @@ importers:
         version: 21.2.3
       '@scheduler/config':
         specifier: workspace:*
-        version: link:packages/config
+        version: link:shared/config
       '@types/node':
         specifier: 22.20.4
         version: 22.20.4
@@ -42,122 +42,86 @@ importers:
         specifier: 5.0.2
         version: 5.0.2(@types/node@22.20.4)(@vitest/coverage-v8@5.0.2)(jsdom@30.1.1(@noble/hashes@1.8.0))(msw@2.15.0(@types/node@22.20.4)(typescript@6.0.3))(vite@8.3.1(@types/node@22.20.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
-  apps/api:
-    dependencies:
-      '@bull-board/api':
-        specifier: 9.10.1
-        version: 9.10.1(@bull-board/ui@9.10.1(bullmq@6.3.9(ioredis@6.0.0)(pg@8.23.0))(typescript@6.0.3))(bullmq@6.3.9(ioredis@6.0.0)(pg@8.23.0))(typescript@6.0.3)
-      '@bull-board/express':
-        specifier: 9.10.1
-        version: 9.10.1(bullmq@6.3.9(ioredis@6.0.0)(pg@8.23.0))(typescript@6.0.3)
-      '@scheduler/cache':
-        specifier: workspace:*
-        version: link:../../packages/cache
-      '@scheduler/db':
-        specifier: workspace:*
-        version: link:../../packages/db
-      '@scheduler/integrations':
-        specifier: workspace:*
-        version: link:../../packages/integrations
-      '@scheduler/jobs':
-        specifier: workspace:*
-        version: link:../../packages/jobs
-      '@scheduler/scheduling':
-        specifier: workspace:*
-        version: link:../../packages/scheduling
-      '@scheduler/shared':
-        specifier: workspace:*
-        version: link:../../packages/shared
-      argon2:
-        specifier: 0.45.1
-        version: 0.45.1
-      bullmq:
-        specifier: 6.3.9
-        version: 6.3.9(ioredis@6.0.0)(pg@8.23.0)
-      cloudinary:
-        specifier: 2.11.0
-        version: 2.11.0
-      cookie-parser:
-        specifier: 1.4.7
-        version: 1.4.7
-      cors:
-        specifier: 2.8.6
-        version: 2.8.6
-      express:
-        specifier: 5.2.1
-        version: 5.2.1
-      helmet:
-        specifier: 8.3.0
-        version: 8.3.0
-      ioredis:
-        specifier: 6.0.0
-        version: 6.0.0
-      pino:
-        specifier: 10.3.1
-        version: 10.3.1
-      pino-http:
-        specifier: 11.0.0
-        version: 11.0.0
-      rate-limiter-flexible:
-        specifier: 11.2.1
-        version: 11.2.1
-      zod:
-        specifier: 4.6.5
-        version: 4.6.5
+  client/embed:
     devDependencies:
       '@scheduler/config':
         specifier: workspace:*
-        version: link:../../packages/config
-      '@scheduler/testing':
+        version: link:../../shared/config
+
+  client/ui:
+    dependencies:
+      '@radix-ui/react-alert-dialog':
+        specifier: ^1.1.23
+        version: 1.1.23(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@radix-ui/react-dialog':
+        specifier: ^1.1.23
+        version: 1.1.23(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@radix-ui/react-dropdown-menu':
+        specifier: ^2.1.24
+        version: 2.1.24(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@radix-ui/react-popover':
+        specifier: ^1.1.23
+        version: 1.1.23(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@radix-ui/react-slot':
+        specifier: ^1.3.3
+        version: 1.3.3(@types/react@19.3.0)(react@19.3.0)
+      '@radix-ui/react-switch':
+        specifier: ^1.3.7
+        version: 1.3.7(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@radix-ui/react-tabs':
+        specifier: ^1.1.21
+        version: 1.1.21(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      clsx:
+        specifier: ^2.1.1
+        version: 2.1.1
+      lucide-react:
+        specifier: ^1.48.0
+        version: 1.48.0(react@19.3.0)
+      sonner:
+        specifier: ^2.0.8
+        version: 2.0.8(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      tailwind-merge:
+        specifier: ^3.7.0
+        version: 3.7.0
+      tw-animate-css:
+        specifier: 1.4.0
+        version: 1.4.0
+    devDependencies:
+      '@scheduler/config':
         specifier: workspace:*
-        version: link:../../packages/testing
-      '@types/cookie-parser':
-        specifier: 1.4.10
-        version: 1.4.10(@types/express@5.0.6)
-      '@types/cors':
-        specifier: 2.8.19
-        version: 2.8.19
-      '@types/express':
-        specifier: 5.0.6
-        version: 5.0.6
-      '@types/supertest':
-        specifier: 7.2.1
-        version: 7.2.1
-      ical.js:
-        specifier: 2.2.1
-        version: 2.2.1
-      msw:
-        specifier: 2.15.0
-        version: 2.15.0(@types/node@22.20.4)(typescript@6.0.3)
-      pino-pretty:
-        specifier: 13.1.3
-        version: 13.1.3
-      supertest:
-        specifier: 7.3.0
-        version: 7.3.0
-      tsup:
-        specifier: 8.5.1
-        version: 8.5.1(jiti@2.7.0)(postcss@8.5.28)(tsx@4.23.15)(typescript@6.0.3)(yaml@2.9.1)
-      tsx:
-        specifier: 4.23.15
-        version: 4.23.15
+        version: link:../../shared/config
+      '@tailwindcss/vite':
+        specifier: ^4.3.3
+        version: 4.3.3(vite@8.3.1(@types/node@22.20.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+      '@testing-library/jest-dom':
+        specifier: 7.0.1
+        version: 7.0.1(@testing-library/dom@10.4.2)(vitest@5.0.2)
+      '@testing-library/react':
+        specifier: ^16.3.3
+        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@testing-library/user-event':
+        specifier: 14.6.7
+        version: 14.6.7(@testing-library/dom@10.4.2)
+      '@types/react':
+        specifier: ^19.3.0
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.0)
+      react:
+        specifier: ^19.3.0
+        version: 19.3.0
+      react-dom:
+        specifier: ^19.3.0
+        version: 19.3.0(react@19.3.0)
+      tailwindcss:
+        specifier: ^4.3.3
+        version: 4.3.3
       vitest:
         specifier: 5.0.2
-        version: 5.0.2(@types/node@22.20.4)(@vitest/coverage-v8@5.0.2)(jsdom@30.1.1(@noble/hashes@1.8.0))(msw@2.15.0(@types/node@22.20.4)(typescript@6.0.3))(vite@8.3.1(@types/node@22.20.4)(esbuild@0.27.7)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.0.2(@types/node@22.20.4)(@vitest/coverage-v8@5.0.2)(jsdom@30.1.1(@noble/hashes@1.8.0))(msw@2.15.0(@types/node@22.20.4)(typescript@6.0.3))(vite@8.3.1(@types/node@22.20.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
-  apps/embed:
-    devDependencies:
-      '@scheduler/config':
-        specifier: workspace:*
-        version: link:../../packages/config
-
-  apps/mailer:
-    devDependencies:
-      '@scheduler/config':
-        specifier: workspace:*
-        version: link:../../packages/config
-
-  apps/web:
+  client/web:
     dependencies:
       '@dnd-kit/core':
         specifier: ^6.3.1
@@ -173,13 +137,13 @@ importers:
         version: 5.9.1(@standard-schema/spec@1.1.0)(ajv@8.20.0)(effect@3.20.0)(react-hook-form@7.89.0(@types/react@19.3.0)(react@19.3.0))(valibot@1.5.0(typescript@6.0.3))(zod@4.6.5)
       '@scheduler/scheduling':
         specifier: workspace:*
-        version: link:../../packages/scheduling
+        version: link:../../server/scheduling
       '@scheduler/shared':
         specifier: workspace:*
-        version: link:../../packages/shared
+        version: link:../../shared/shared
       '@scheduler/ui':
         specifier: workspace:*
-        version: link:../../packages/ui
+        version: link:../ui
       '@tanstack/react-query':
         specifier: ^5.104.0
         version: 5.104.0(react@19.3.0)
@@ -213,7 +177,7 @@ importers:
     devDependencies:
       '@scheduler/config':
         specifier: workspace:*
-        version: link:../../packages/config
+        version: link:../../shared/config
       '@tailwindcss/vite':
         specifier: ^4.3.3
         version: 4.3.3(vite@8.3.1(@types/node@22.20.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
@@ -254,29 +218,300 @@ importers:
         specifier: ^0.1.0
         version: 0.1.0(vitest@5.0.2)
 
-  apps/worker:
+  e2e:
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.63.0
+        version: 1.63.0
+      '@scheduler/config':
+        specifier: workspace:*
+        version: link:../shared/config
+      '@scheduler/db':
+        specifier: workspace:*
+        version: link:../server/db
+      '@scheduler/testing':
+        specifier: workspace:*
+        version: link:../shared/testing
+      ical.js:
+        specifier: 2.2.1
+        version: 2.2.1
+      ioredis:
+        specifier: 6.0.0
+        version: 6.0.0
+
+  server/api:
+    dependencies:
+      '@bull-board/api':
+        specifier: 9.10.1
+        version: 9.10.1(@bull-board/ui@9.10.1(bullmq@6.3.9(ioredis@6.0.0)(pg@8.23.0))(typescript@6.0.3))(bullmq@6.3.9(ioredis@6.0.0)(pg@8.23.0))(typescript@6.0.3)
+      '@bull-board/express':
+        specifier: 9.10.1
+        version: 9.10.1(bullmq@6.3.9(ioredis@6.0.0)(pg@8.23.0))(typescript@6.0.3)
+      '@scheduler/cache':
+        specifier: workspace:*
+        version: link:../cache
+      '@scheduler/db':
+        specifier: workspace:*
+        version: link:../db
+      '@scheduler/integrations':
+        specifier: workspace:*
+        version: link:../integrations
+      '@scheduler/jobs':
+        specifier: workspace:*
+        version: link:../jobs
+      '@scheduler/scheduling':
+        specifier: workspace:*
+        version: link:../scheduling
+      '@scheduler/shared':
+        specifier: workspace:*
+        version: link:../../shared/shared
+      argon2:
+        specifier: 0.45.1
+        version: 0.45.1
+      bullmq:
+        specifier: 6.3.9
+        version: 6.3.9(ioredis@6.0.0)(pg@8.23.0)
+      cloudinary:
+        specifier: 2.11.0
+        version: 2.11.0
+      cookie-parser:
+        specifier: 1.4.7
+        version: 1.4.7
+      cors:
+        specifier: 2.8.6
+        version: 2.8.6
+      express:
+        specifier: 5.2.1
+        version: 5.2.1
+      helmet:
+        specifier: 8.3.0
+        version: 8.3.0
+      ioredis:
+        specifier: 6.0.0
+        version: 6.0.0
+      pino:
+        specifier: 10.3.1
+        version: 10.3.1
+      pino-http:
+        specifier: 11.0.0
+        version: 11.0.0
+      rate-limiter-flexible:
+        specifier: 11.2.1
+        version: 11.2.1
+      zod:
+        specifier: 4.6.5
+        version: 4.6.5
+    devDependencies:
+      '@scheduler/config':
+        specifier: workspace:*
+        version: link:../../shared/config
+      '@scheduler/testing':
+        specifier: workspace:*
+        version: link:../../shared/testing
+      '@types/cookie-parser':
+        specifier: 1.4.10
+        version: 1.4.10(@types/express@5.0.6)
+      '@types/cors':
+        specifier: 2.8.19
+        version: 2.8.19
+      '@types/express':
+        specifier: 5.0.6
+        version: 5.0.6
+      '@types/supertest':
+        specifier: 7.2.1
+        version: 7.2.1
+      ical.js:
+        specifier: 2.2.1
+        version: 2.2.1
+      msw:
+        specifier: 2.15.0
+        version: 2.15.0(@types/node@22.20.4)(typescript@6.0.3)
+      pino-pretty:
+        specifier: 13.1.3
+        version: 13.1.3
+      supertest:
+        specifier: 7.3.0
+        version: 7.3.0
+      tsup:
+        specifier: 8.5.1
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.28)(tsx@4.23.15)(typescript@6.0.3)(yaml@2.9.1)
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
+      vitest:
+        specifier: 5.0.2
+        version: 5.0.2(@types/node@22.20.4)(@vitest/coverage-v8@5.0.2)(jsdom@30.1.1(@noble/hashes@1.8.0))(msw@2.15.0(@types/node@22.20.4)(typescript@6.0.3))(vite@8.3.1(@types/node@22.20.4)(esbuild@0.27.7)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  server/cache:
+    dependencies:
+      ioredis:
+        specifier: 6.0.0
+        version: 6.0.0
+    devDependencies:
+      '@scheduler/config':
+        specifier: workspace:*
+        version: link:../../shared/config
+      '@scheduler/testing':
+        specifier: workspace:*
+        version: link:../../shared/testing
+      vitest:
+        specifier: 5.0.2
+        version: 5.0.2(@types/node@22.20.4)(@vitest/coverage-v8@5.0.2)(jsdom@30.1.1(@noble/hashes@1.8.0))(msw@2.15.0(@types/node@22.20.4)(typescript@6.0.3))(vite@8.3.1(@types/node@22.20.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  server/db:
+    dependencies:
+      '@prisma/adapter-pg':
+        specifier: 7.10.0
+        version: 7.10.0
+      '@prisma/client':
+        specifier: 7.10.0
+        version: 7.10.0(prisma@7.10.0(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(magicast@0.5.5)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@6.0.3))(typescript@6.0.3)
+      '@scheduler/shared':
+        specifier: workspace:*
+        version: link:../../shared/shared
+      zod:
+        specifier: 4.6.5
+        version: 4.6.5
+    devDependencies:
+      '@scheduler/config':
+        specifier: workspace:*
+        version: link:../../shared/config
+      prisma:
+        specifier: 7.10.0
+        version: 7.10.0(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(magicast@0.5.5)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@6.0.3)
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
+
+  server/email-engine:
+    dependencies:
+      nodemailer:
+        specifier: 10.0.12
+        version: 10.0.12
+    devDependencies:
+      '@scheduler/config':
+        specifier: workspace:*
+        version: link:../../shared/config
+      '@types/nodemailer':
+        specifier: 8.0.2
+        version: 8.0.2
+      '@types/smtp-server':
+        specifier: 3.5.13
+        version: 3.5.13
+      smtp-server:
+        specifier: 3.19.15
+        version: 3.19.15
+      vitest:
+        specifier: 5.0.2
+        version: 5.0.2(@types/node@22.20.4)(@vitest/coverage-v8@5.0.2)(jsdom@30.1.1(@noble/hashes@1.8.0))(msw@2.15.0(@types/node@22.20.4)(typescript@6.0.3))(vite@8.3.1(@types/node@22.20.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  server/email-templates:
+    devDependencies:
+      '@scheduler/config':
+        specifier: workspace:*
+        version: link:../../shared/config
+
+  server/integrations:
+    dependencies:
+      '@scheduler/scheduling':
+        specifier: workspace:*
+        version: link:../scheduling
+      jose:
+        specifier: 6.2.12
+        version: 6.2.12
+      msw:
+        specifier: 2.15.0
+        version: 2.15.0(@types/node@22.20.4)(typescript@6.0.3)
+      openid-client:
+        specifier: 6.8.8
+        version: 6.8.8
+      zod:
+        specifier: 4.6.5
+        version: 4.6.5
+    devDependencies:
+      '@scheduler/config':
+        specifier: workspace:*
+        version: link:../../shared/config
+      '@scheduler/testing':
+        specifier: workspace:*
+        version: link:../../shared/testing
+      fast-check:
+        specifier: 4.10.2
+        version: 4.10.2
+      ical.js:
+        specifier: 2.2.1
+        version: 2.2.1
+      node-ical:
+        specifier: 0.27.2
+        version: 0.27.2
+      vitest:
+        specifier: 5.0.2
+        version: 5.0.2(@types/node@22.20.4)(@vitest/coverage-v8@5.0.2)(jsdom@30.1.1(@noble/hashes@1.8.0))(msw@2.15.0(@types/node@22.20.4)(typescript@6.0.3))(vite@8.3.1(@types/node@22.20.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  server/jobs:
+    dependencies:
+      bullmq:
+        specifier: 6.3.9
+        version: 6.3.9(ioredis@6.0.0)(pg@8.23.0)
+      ioredis:
+        specifier: 6.0.0
+        version: 6.0.0
+      zod:
+        specifier: 4.6.5
+        version: 4.6.5
+    devDependencies:
+      '@scheduler/config':
+        specifier: workspace:*
+        version: link:../../shared/config
+
+  server/mailer:
+    devDependencies:
+      '@scheduler/config':
+        specifier: workspace:*
+        version: link:../../shared/config
+
+  server/scheduling:
+    dependencies:
+      luxon:
+        specifier: 3.7.2
+        version: 3.7.2
+      zod:
+        specifier: 4.6.5
+        version: 4.6.5
+    devDependencies:
+      '@scheduler/config':
+        specifier: workspace:*
+        version: link:../../shared/config
+      '@types/luxon':
+        specifier: 3.7.6
+        version: 3.7.6
+      fast-check:
+        specifier: 4.10.2
+        version: 4.10.2
+
+  server/worker:
     dependencies:
       '@scheduler/cache':
         specifier: workspace:*
-        version: link:../../packages/cache
+        version: link:../cache
       '@scheduler/db':
         specifier: workspace:*
-        version: link:../../packages/db
+        version: link:../db
       '@scheduler/email-engine':
         specifier: workspace:*
-        version: link:../../packages/email-engine
+        version: link:../email-engine
       '@scheduler/integrations':
         specifier: workspace:*
-        version: link:../../packages/integrations
+        version: link:../integrations
       '@scheduler/jobs':
         specifier: workspace:*
-        version: link:../../packages/jobs
+        version: link:../jobs
       '@scheduler/scheduling':
         specifier: workspace:*
-        version: link:../../packages/scheduling
+        version: link:../scheduling
       '@scheduler/shared':
         specifier: workspace:*
-        version: link:../../packages/shared
+        version: link:../../shared/shared
       bullmq:
         specifier: 6.3.9
         version: 6.3.9(ioredis@6.0.0)(pg@8.23.0)
@@ -292,10 +527,10 @@ importers:
     devDependencies:
       '@scheduler/config':
         specifier: workspace:*
-        version: link:../../packages/config
+        version: link:../../shared/config
       '@scheduler/testing':
         specifier: workspace:*
-        version: link:../../packages/testing
+        version: link:../../shared/testing
       msw:
         specifier: 2.15.0
         version: 2.15.0(@types/node@22.20.4)(typescript@6.0.3)
@@ -312,44 +547,7 @@ importers:
         specifier: 5.0.2
         version: 5.0.2(@types/node@22.20.4)(@vitest/coverage-v8@5.0.2)(jsdom@30.1.1(@noble/hashes@1.8.0))(msw@2.15.0(@types/node@22.20.4)(typescript@6.0.3))(vite@8.3.1(@types/node@22.20.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
-  e2e:
-    devDependencies:
-      '@playwright/test':
-        specifier: 1.63.0
-        version: 1.63.0
-      '@scheduler/config':
-        specifier: workspace:*
-        version: link:../packages/config
-      '@scheduler/db':
-        specifier: workspace:*
-        version: link:../packages/db
-      '@scheduler/testing':
-        specifier: workspace:*
-        version: link:../packages/testing
-      ical.js:
-        specifier: 2.2.1
-        version: 2.2.1
-      ioredis:
-        specifier: 6.0.0
-        version: 6.0.0
-
-  packages/cache:
-    dependencies:
-      ioredis:
-        specifier: 6.0.0
-        version: 6.0.0
-    devDependencies:
-      '@scheduler/config':
-        specifier: workspace:*
-        version: link:../config
-      '@scheduler/testing':
-        specifier: workspace:*
-        version: link:../testing
-      vitest:
-        specifier: 5.0.2
-        version: 5.0.2(@types/node@22.20.4)(@vitest/coverage-v8@5.0.2)(jsdom@30.1.1(@noble/hashes@1.8.0))(msw@2.15.0(@types/node@22.20.4)(typescript@6.0.3))(vite@8.3.1(@types/node@22.20.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
-
-  packages/config:
+  shared/config:
     dependencies:
       '@eslint/js':
         specifier: 9.39.5
@@ -413,132 +611,7 @@ importers:
         specifier: 6.0.3
         version: 6.0.3
 
-  packages/db:
-    dependencies:
-      '@prisma/adapter-pg':
-        specifier: 7.10.0
-        version: 7.10.0
-      '@prisma/client':
-        specifier: 7.10.0
-        version: 7.10.0(prisma@7.10.0(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(magicast@0.5.5)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@6.0.3))(typescript@6.0.3)
-      '@scheduler/shared':
-        specifier: workspace:*
-        version: link:../shared
-      zod:
-        specifier: 4.6.5
-        version: 4.6.5
-    devDependencies:
-      '@scheduler/config':
-        specifier: workspace:*
-        version: link:../config
-      prisma:
-        specifier: 7.10.0
-        version: 7.10.0(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(magicast@0.5.5)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@6.0.3)
-      tsx:
-        specifier: 4.23.15
-        version: 4.23.15
-
-  packages/email-engine:
-    dependencies:
-      nodemailer:
-        specifier: 10.0.12
-        version: 10.0.12
-    devDependencies:
-      '@scheduler/config':
-        specifier: workspace:*
-        version: link:../config
-      '@types/nodemailer':
-        specifier: 8.0.2
-        version: 8.0.2
-      '@types/smtp-server':
-        specifier: 3.5.13
-        version: 3.5.13
-      smtp-server:
-        specifier: 3.19.15
-        version: 3.19.15
-      vitest:
-        specifier: 5.0.2
-        version: 5.0.2(@types/node@22.20.4)(@vitest/coverage-v8@5.0.2)(jsdom@30.1.1(@noble/hashes@1.8.0))(msw@2.15.0(@types/node@22.20.4)(typescript@6.0.3))(vite@8.3.1(@types/node@22.20.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
-
-  packages/email-templates:
-    devDependencies:
-      '@scheduler/config':
-        specifier: workspace:*
-        version: link:../config
-
-  packages/integrations:
-    dependencies:
-      '@scheduler/scheduling':
-        specifier: workspace:*
-        version: link:../scheduling
-      jose:
-        specifier: 6.2.12
-        version: 6.2.12
-      msw:
-        specifier: 2.15.0
-        version: 2.15.0(@types/node@22.20.4)(typescript@6.0.3)
-      openid-client:
-        specifier: 6.8.8
-        version: 6.8.8
-      zod:
-        specifier: 4.6.5
-        version: 4.6.5
-    devDependencies:
-      '@scheduler/config':
-        specifier: workspace:*
-        version: link:../config
-      '@scheduler/testing':
-        specifier: workspace:*
-        version: link:../testing
-      fast-check:
-        specifier: 4.10.2
-        version: 4.10.2
-      ical.js:
-        specifier: 2.2.1
-        version: 2.2.1
-      node-ical:
-        specifier: 0.27.2
-        version: 0.27.2
-      vitest:
-        specifier: 5.0.2
-        version: 5.0.2(@types/node@22.20.4)(@vitest/coverage-v8@5.0.2)(jsdom@30.1.1(@noble/hashes@1.8.0))(msw@2.15.0(@types/node@22.20.4)(typescript@6.0.3))(vite@8.3.1(@types/node@22.20.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
-
-  packages/jobs:
-    dependencies:
-      bullmq:
-        specifier: 6.3.9
-        version: 6.3.9(ioredis@6.0.0)(pg@8.23.0)
-      ioredis:
-        specifier: 6.0.0
-        version: 6.0.0
-      zod:
-        specifier: 4.6.5
-        version: 4.6.5
-    devDependencies:
-      '@scheduler/config':
-        specifier: workspace:*
-        version: link:../config
-
-  packages/scheduling:
-    dependencies:
-      luxon:
-        specifier: 3.7.2
-        version: 3.7.2
-      zod:
-        specifier: 4.6.5
-        version: 4.6.5
-    devDependencies:
-      '@scheduler/config':
-        specifier: workspace:*
-        version: link:../config
-      '@types/luxon':
-        specifier: 3.7.6
-        version: 3.7.6
-      fast-check:
-        specifier: 4.10.2
-        version: 4.10.2
-
-  packages/shared:
+  shared/shared:
     dependencies:
       zod:
         specifier: 4.6.5
@@ -548,11 +621,11 @@ importers:
         specifier: workspace:*
         version: link:../config
 
-  packages/testing:
+  shared/testing:
     dependencies:
       '@scheduler/db':
         specifier: workspace:*
-        version: link:../db
+        version: link:../../server/db
       '@scheduler/shared':
         specifier: workspace:*
         version: link:../shared
@@ -578,79 +651,6 @@ importers:
       '@scheduler/config':
         specifier: workspace:*
         version: link:../config
-      vitest:
-        specifier: 5.0.2
-        version: 5.0.2(@types/node@22.20.4)(@vitest/coverage-v8@5.0.2)(jsdom@30.1.1(@noble/hashes@1.8.0))(msw@2.15.0(@types/node@22.20.4)(typescript@6.0.3))(vite@8.3.1(@types/node@22.20.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
-
-  packages/ui:
-    dependencies:
-      '@radix-ui/react-alert-dialog':
-        specifier: ^1.1.23
-        version: 1.1.23(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@radix-ui/react-dialog':
-        specifier: ^1.1.23
-        version: 1.1.23(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@radix-ui/react-dropdown-menu':
-        specifier: ^2.1.24
-        version: 2.1.24(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@radix-ui/react-popover':
-        specifier: ^1.1.23
-        version: 1.1.23(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@radix-ui/react-slot':
-        specifier: ^1.3.3
-        version: 1.3.3(@types/react@19.3.0)(react@19.3.0)
-      '@radix-ui/react-switch':
-        specifier: ^1.3.7
-        version: 1.3.7(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@radix-ui/react-tabs':
-        specifier: ^1.1.21
-        version: 1.1.21(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      clsx:
-        specifier: ^2.1.1
-        version: 2.1.1
-      lucide-react:
-        specifier: ^1.48.0
-        version: 1.48.0(react@19.3.0)
-      sonner:
-        specifier: ^2.0.8
-        version: 2.0.8(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      tailwind-merge:
-        specifier: ^3.7.0
-        version: 3.7.0
-      tw-animate-css:
-        specifier: 1.4.0
-        version: 1.4.0
-    devDependencies:
-      '@scheduler/config':
-        specifier: workspace:*
-        version: link:../config
-      '@tailwindcss/vite':
-        specifier: ^4.3.3
-        version: 4.3.3(vite@8.3.1(@types/node@22.20.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
-      '@testing-library/jest-dom':
-        specifier: 7.0.1
-        version: 7.0.1(@testing-library/dom@10.4.2)(vitest@5.0.2)
-      '@testing-library/react':
-        specifier: ^16.3.3
-        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@testing-library/user-event':
-        specifier: 14.6.7
-        version: 14.6.7(@testing-library/dom@10.4.2)
-      '@types/react':
-        specifier: ^19.3.0
-        version: 19.3.0
-      '@types/react-dom':
-        specifier: ^19.3.0
-        version: 19.3.0(@types/react@19.3.0)
-      react:
-        specifier: ^19.3.0
-        version: 19.3.0
-      react-dom:
-        specifier: ^19.3.0
-        version: 19.3.0(react@19.3.0)
-      tailwindcss:
-        specifier: ^4.3.3
-        version: 4.3.3
       vitest:
         specifier: 5.0.2
         version: 5.0.2(@types/node@22.20.4)(@vitest/coverage-v8@5.0.2)(jsdom@30.1.1(@noble/hashes@1.8.0))(msw@2.15.0(@types/node@22.20.4)(typescript@6.0.3))(vite@8.3.1(@types/node@22.20.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))

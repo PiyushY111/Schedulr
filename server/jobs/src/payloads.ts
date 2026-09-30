@@ -14,7 +14,7 @@ import type { QueueName } from './names';
 const MAX_DEAD_LETTER_AGE_DAYS = 365;
 const MAX_SESSION_RETENTION_DAYS = 365;
 
-/** Auth emails the worker can render (apps/worker/src/mail/auth-templates.ts). */
+/** Auth emails the worker can render (server/worker/src/mail/auth-templates.ts). */
 export const AUTH_EMAIL_KINDS = [
   'verify-email',
   'reset-password',
@@ -40,7 +40,7 @@ export type SendAuthEmailPayload = z.infer<typeof sendAuthEmailSchema>;
 /** Payload schema for every job, per queue. Queues without jobs yet stay empty until their phase. */
 export const jobPayloadSchemas = {
   email: {
-    /** Holds a live token link: enqueue with removeOnComplete (apps/api/src/lib/auth-mail.ts). */
+    /** Holds a live token link: enqueue with removeOnComplete (server/api/src/lib/auth-mail.ts). */
     'send-auth': sendAuthEmailSchema,
     /** A booking email (Phase 6 M5); links inside stay encrypted until the worker renders it. */
     'booking-email': bookingEmailSchema,

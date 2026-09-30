@@ -4,16 +4,15 @@ import { react } from '@scheduler/config/eslint/react';
 import { defineConfig } from 'eslint/config';
 
 const REACT_FILES = [
-  'apps/web/**/*.{ts,tsx}',
-  'packages/ui/**/*.{ts,tsx}',
-  'packages/email-templates/**/*.{ts,tsx}',
+  'client/web/**/*.{ts,tsx}',
+  'client/ui/**/*.{ts,tsx}',
+  'server/email-templates/**/*.{ts,tsx}',
 ];
 
 const NODE_FILES = [
-  'apps/api/**/*.ts',
-  'apps/worker/**/*.ts',
-  'apps/mailer/**/*.ts',
-  'packages/**/*.{ts,js}',
+  'server/**/*.{ts,js}',
+  'shared/**/*.{ts,js}',
+  'client/ui/**/*.{ts,js}',
   'e2e/**/*.ts',
   '*.{js,mjs,cjs}',
 ];

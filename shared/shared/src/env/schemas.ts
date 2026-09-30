@@ -246,7 +246,7 @@ export type ApiEnv = z.infer<typeof apiEnvSchema>;
 export type WorkerEnv = z.infer<typeof workerEnvSchema>;
 
 /**
- * Test harness (packages/testing). By default every run starts its own Testcontainers;
+ * Test harness (shared/testing). By default every run starts its own Testcontainers;
  * these optional overrides point at an existing Postgres/Redis instead (no Docker available).
  */
 export const testEnvSchema = z.object({

@@ -1,4 +1,4 @@
 {
-  "extends": "./packages/config/tsconfig/node.json",
+  "extends": "./shared/config/tsconfig/node.json",
   "files": []
 }

@@ -1,4 +1,4 @@
-// Keys provided by @scheduler/testing's globalSetup (see packages/testing/src/global-setup.ts).
+// Keys provided by @scheduler/testing's globalSetup (see shared/testing/src/global-setup.ts).
 import 'vitest';
 
 declare module 'vitest' {
