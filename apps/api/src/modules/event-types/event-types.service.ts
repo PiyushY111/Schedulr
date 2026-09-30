@@ -1,5 +1,5 @@
 import { ErrorCode, slugify } from '@scheduler/shared';
-import type { EventTypeCreate, EventTypeUpdate } from '@scheduler/shared';
+import type { EventTypeCreate, EventTypeUpdate, Location } from '@scheduler/shared';
 
 import { AppError, fieldError, NotFoundError } from '../../lib/errors';
 import { noInvalidation } from '../availability/invalidation';
@@ -26,6 +26,25 @@ const slugTaken = (suggestion: string) =>
     details: { suggestion },
   });
 
+const GOOGLE_NOT_CONNECTED_MESSAGE =
+  'Connect Google Calendar and choose a booking calendar before adding Google Meet';
+
+/** Google Meet links are created on the destination calendar, so both must exist (M6). */
+const meetNotReady = () =>
+  new AppError(ErrorCode.GOOGLE_NOT_CONNECTED, 400, GOOGLE_NOT_CONNECTED_MESSAGE, {
+    details: {
+      field: 'locations',
+      body: {
+        formErrors: [],
+        fieldErrors: { locations: [GOOGLE_NOT_CONNECTED_MESSAGE] },
+        issues: [{ path: ['locations'], message: GOOGLE_NOT_CONNECTED_MESSAGE }],
+      },
+    },
+  });
+
+/** Whether the owner can have Google Meet locations right now. */
+export type MeetReadiness = (ownerId: string) => Promise<boolean>;
+
 const found = <T>(value: T | null): T => {
   if (value === null) throw notFound();
   return value;
@@ -38,7 +57,14 @@ const found = <T>(value: T | null): T => {
 export function createEventTypeService(
   eventTypes: EventTypeRepository,
   onAvailabilityChange: AvailabilityInvalidator = noInvalidation,
+  meetReady: MeetReadiness = () => Promise.resolve(false),
 ) {
+  /** Only a Meet being added is checked: existing ones stay (the UI warns while it is broken). */
+  async function checkLocations(ownerId: string, locations: readonly Location[] | undefined) {
+    if (!locations?.some((location) => location.kind === 'google_meet')) return;
+    if (!(await meetReady(ownerId))) throw meetNotReady();
+  }
+
   const changed = async <T>(ownerId: string, value: T): Promise<T> => {
     await onAvailabilityChange(ownerId);
     return value;
@@ -91,6 +117,7 @@ export function createEventTypeService(
     get: async (ownerId: string, id: string) => found(await eventTypes.findById(ownerId, id)),
 
     async create(ownerId: string, { slug, description, ...input }: EventTypeCreate) {
+      await checkLocations(ownerId, input.locations);
       const create = (choice: SlugChoice) =>
         eventTypes.create(ownerId, { ...input, description: description ?? null, slug: choice });
       if (slug !== undefined) {
@@ -105,6 +132,7 @@ export function createEventTypeService(
 
     async update(ownerId: string, id: string, patch: EventTypeUpdate) {
       await checkDurations(ownerId, id, patch);
+      await checkLocations(ownerId, patch.locations);
       const write = async () => found(await eventTypes.update(ownerId, id, patch));
       const saved = await (patch.slug === undefined
         ? write()

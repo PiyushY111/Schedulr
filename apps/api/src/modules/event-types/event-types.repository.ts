@@ -1,5 +1,6 @@
 import type { EventKind, EventVisibility, Prisma } from '@scheduler/db';
-import type { EventTypeUpdate, SettingsRow } from '@scheduler/shared';
+import { eventLocationsSchema } from '@scheduler/shared';
+import type { EventTypeUpdate, Location, SettingsRow } from '@scheduler/shared';
 
 import { lockOwner } from '../../lib/db';
 import type { Database } from '../../lib/db';
@@ -19,6 +20,7 @@ export interface EventTypeRecord {
   kind: EventKind;
   visibility: EventVisibility;
   color: string;
+  locations: Location[];
   position: number;
   active: boolean;
   createdAt: Date;
@@ -45,6 +47,7 @@ export interface NewEventType {
   defaultDuration: number;
   visibility: EventVisibility;
   color: string;
+  locations: Location[];
 }
 
 /** The slug is used by another live event type of the owner (the partial unique index decided). */
@@ -93,6 +96,7 @@ const EVENT_TYPE_FIELDS = {
   kind: true,
   visibility: true,
   color: true,
+  locations: true,
   position: true,
   active: true,
   createdAt: true,
@@ -109,8 +113,13 @@ const LIST_ORDER = [
 type Row = Prisma.EventTypeGetPayload<{ select: typeof EVENT_TYPE_FIELDS }>;
 type RowWithSettings = Prisma.EventTypeGetPayload<{ select: typeof WITH_SETTINGS }>;
 
-const recordOf = ({ owner, ...row }: Row): EventTypeRecord => ({
+/** Stored JSON is only ever written through the schema; anything else reads as "no location". */
+const locationsOf = (stored: Prisma.JsonValue): Location[] =>
+  eventLocationsSchema.safeParse(stored).data ?? [];
+
+const recordOf = ({ owner, locations, ...row }: Row): EventTypeRecord => ({
   ...row,
+  locations: locationsOf(locations),
   ownerUsername: owner.username,
 });
 
@@ -188,13 +197,14 @@ export function createEventTypeRepository(prisma: Database, logger?: Logger): Ev
 
     slugsStartingWith: (ownerId, prefix) => liveSlugs(prisma, ownerId, prefix),
 
-    create: (ownerId, { slug, ...eventType }) =>
+    create: (ownerId, { slug, locations, ...eventType }) =>
       guardSlug(() =>
         prisma.$transaction(async (tx) => {
           await lockOwner(tx, ownerId);
           const row = await tx.eventType.create({
             data: {
               ...eventType,
+              locations: locations,
               slug: await chooseSlug(tx, ownerId, slug),
               ownerId,
               position: await nextPosition(tx, ownerId),
@@ -234,7 +244,7 @@ export function createEventTypeRepository(prisma: Database, logger?: Logger): Ev
               ...fields,
               title: copy.title,
               slug: await chooseSlug(tx, ownerId, copy.slug),
-              // Phase 5 edits locations; copy them as stored.
+              // Copied as stored (M6): the copy offers the same places.
               locations: locations as Prisma.InputJsonValue,
               ownerId,
               active: false,

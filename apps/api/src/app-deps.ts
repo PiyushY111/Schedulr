@@ -1,7 +1,12 @@
-import type { Queue } from 'bullmq';
+import type { JobsOptions, Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
 
-import type { GoogleIdentityClient } from '@scheduler/integrations';
+import type {
+  CalendarProvider,
+  GoogleIdentityClient,
+  GoogleOAuthClient,
+} from '@scheduler/integrations';
+import type { TokenCipher } from '@scheduler/shared/crypto';
 import type { ApiEnv } from '@scheduler/shared/env';
 
 import type { BackgroundTasks } from './lib/background';
@@ -28,6 +33,17 @@ export interface AppDeps {
   googleIdentity?: GoogleIdentityClient;
   /** Media storage; tests inject FakeMedia. Defaults from CLOUDINARY_* env. */
   media?: MediaPort;
+  /** Where calendar-sync jobs go (the worker imports Google busy time). Defaults to `queues`. */
+  calendarSyncQueue?: {
+    readonly name: 'calendar-sync';
+    add(name: string, data: unknown, opts?: JobsOptions): Promise<unknown>;
+  };
+  /** OAuth token encryption; defaults to the TOKEN_ENCRYPTION_* keyring. */
+  tokenCipher?: TokenCipher;
+  /** Google Calendar adapter; tests pass one backed by MSW. Defaults from CALENDAR_PROVIDER. */
+  calendarProvider?: CalendarProvider;
+  /** Google Calendar OAuth (connect); tests inject one with a local JWKS. */
+  calendarOAuth?: GoogleOAuthClient;
   /** Wall clock (Phase 4: the slot engine takes `now` as input); tests pass `fixedClock(ms)`. Defaults to `systemClock`. */
   clock?: Clock;
 }

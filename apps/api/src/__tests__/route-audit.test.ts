@@ -30,6 +30,8 @@ const PUBLIC_ROUTES = new Set([
   'GET /public/users/:username',
   // Public slots (Phase 4 M4): computed from public event settings, rate limited per IP.
   'GET /public/:username/:eventSlug/slots',
+  // Google Calendar connect (Phase 5 M3): single-use state bound to the signed-in owner.
+  'GET /integrations/google/callback',
 ]);
 
 const deps = stubDeps();

@@ -25,6 +25,7 @@ export function createEventTypeViews(webUrl: string): EventTypeViews {
     kind: record.kind,
     visibility: record.visibility,
     color: record.color,
+    locations: record.locations,
     position: record.position,
     active: record.active,
     bookingUrl: `${webUrl.replace(/\/$/, '')}/${ownerUsername}/${record.slug}`,

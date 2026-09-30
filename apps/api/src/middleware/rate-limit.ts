@@ -38,6 +38,10 @@ export const RATE_LIMITS = {
   googleStartIp: { keyPrefix: 'google-start:ip', points: 20, durationSec: 15 * MINUTE },
   /** Emailed-token submissions (verify / reset): cheap to send, a reset costs an argon2 hash. */
   tokenIp: { keyPrefix: 'token:ip', points: 10, durationSec: 15 * MINUTE },
+  /** Google Calendar connects (each stores a 10-minute state). */
+  calendarConnectUser: { keyPrefix: 'calendar-connect:user', points: 10, durationSec: HOUR },
+  /** "Refresh now": each enqueues an import per calendar. */
+  calendarRefreshUser: { keyPrefix: 'calendar-refresh:user', points: 2, durationSec: MINUTE },
 } as const satisfies Record<string, RateLimitRule>;
 
 const REDIS_KEY_PREFIX = 'rl';

@@ -1,5 +1,7 @@
 import { createGoogleIdentityClient } from '@scheduler/integrations';
 import type { GoogleIdentityClient } from '@scheduler/integrations';
+import { QueueName } from '@scheduler/jobs';
+import { createTokenCipher, parseKeyring } from '@scheduler/shared/crypto';
 import type { ApiEnv } from '@scheduler/shared/env';
 
 import type { AppDeps } from './app-deps';
@@ -33,7 +35,8 @@ import { createLockout } from './modules/auth/lockout';
 import { createPasswordResetService } from './modules/auth/password-reset.service';
 import type { PasswordResetService } from './modules/auth/password-reset.service';
 import { createUserRepository } from './modules/auth/user.repository';
-import { emptyBusySource } from './modules/availability/busy-source';
+import { createCalendarBusySource } from './modules/availability/busy-source';
+import { createBusyRepository } from './modules/availability/busy.repository';
 import { createSlotsCache } from './modules/availability/cache';
 import { createAvailabilityInvalidator } from './modules/availability/invalidation';
 import { createSlotsRepository } from './modules/availability/repository';
@@ -47,6 +50,14 @@ import type { EventSettingsService } from './modules/event-types/event-settings.
 import { createEventTypeRepository } from './modules/event-types/event-types.repository';
 import { createEventTypeService } from './modules/event-types/event-types.service';
 import type { EventTypeService } from './modules/event-types/event-types.service';
+import type { CalendarBackend } from './modules/integrations/calendar-backend';
+import { createCalendarBackend } from './modules/integrations/calendar-backend';
+import type { CalendarsService } from './modules/integrations/calendars.service';
+import { createCalendarsService } from './modules/integrations/calendars.service';
+import { createCalendarOAuthStateStore } from './modules/integrations/oauth-state.store';
+import type { CalendarSyncQueue, OAuthService } from './modules/integrations/oauth.service';
+import { createOAuthService } from './modules/integrations/oauth.service';
+import { createIntegrationsRepository } from './modules/integrations/repository';
 import { createProfileRepository } from './modules/profile/profile.repository';
 import { createProfileService } from './modules/profile/profile.service';
 import type { ProfileService } from './modules/profile/profile.service';
@@ -82,6 +93,11 @@ export interface AppServices {
   eventSettings: EventSettingsService;
   availability: AvailabilityService;
   slotsLimiter: RateLimiterRedis;
+  calendarOAuth: OAuthService;
+  calendars: CalendarsService;
+  calendarBackend: CalendarBackend;
+  calendarConnectLimiter: RateLimiterRedis;
+  calendarRefreshLimiter: RateLimiterRedis;
   usernameCheckLimiter: RateLimiterRedis;
   avatars: AvatarService;
   avatarLimiter: RateLimiterRedis;
@@ -108,6 +124,14 @@ export function selectMedia(env: ApiEnv, logger: Logger): MediaPort {
     logger.warn('Cloudinary is not configured: using FakeMedia, avatar uploads will not work');
   }
   return createFakeMedia();
+}
+
+/** Jobs for the worker's calendar-sync processor; a stub queue when none was given (unit tests). */
+function calendarSyncQueueFrom(deps: AppDeps): CalendarSyncQueue {
+  const queue =
+    deps.calendarSyncQueue ?? deps.queues.find((q) => q.name === QueueName.CALENDAR_SYNC);
+  if (queue !== undefined) return queue as CalendarSyncQueue;
+  return { name: QueueName.CALENDAR_SYNC, add: () => Promise.resolve(undefined) };
 }
 
 /** Google sign-in is off unless both credentials are set (env schema enforces the pair). */
@@ -159,6 +183,32 @@ export function buildServices(deps: AppDeps): AppServices {
     onOwnerCreated: (user) => schedules.ensureDefault(user.id, user.timeZone),
   });
 
+  const clock = deps.clock ?? systemClock;
+  const cipher =
+    deps.tokenCipher ??
+    createTokenCipher(parseKeyring(env.TOKEN_ENCRYPTION_KEYS, env.TOKEN_ENCRYPTION_ACTIVE_KEY_ID));
+  const integrations = createIntegrationsRepository(prisma, clock);
+  const calendarBackend = createCalendarBackend({
+    env,
+    redis,
+    clock,
+    cipher,
+    tokenStore: integrations.tokenStore,
+    provider: deps.calendarProvider,
+    oauth: deps.calendarOAuth,
+  });
+  const syncQueue = calendarSyncQueueFrom(deps);
+  const calendarOAuth = createOAuthService({
+    oauth: calendarBackend.oauth,
+    states: createCalendarOAuthStateStore(redis),
+    repository: integrations,
+    cipher,
+    syncQueue,
+    redis,
+    clock,
+    logger,
+  });
+
   const profiles = createProfileRepository(prisma);
   const media = deps.media ?? selectMedia(env, logger);
   const views = createUserViews((publicId, version) => media.deliveryUrl(publicId, version));
@@ -174,6 +224,7 @@ export function buildServices(deps: AppDeps): AppServices {
     eventTypes: createEventTypeService(
       createEventTypeRepository(prisma, logger),
       onAvailabilityChange,
+      (ownerId) => integrations.meetReady(ownerId),
     ),
     eventSettings: createEventSettingsService({
       settings: createEventSettingsRepository(prisma, logger),
@@ -181,11 +232,31 @@ export function buildServices(deps: AppDeps): AppServices {
     }),
     availability: createAvailabilityService({
       repository: createSlotsRepository(prisma),
-      busy: emptyBusySource,
-      clock: deps.clock ?? systemClock,
+      busy: createCalendarBusySource({
+        repository: createBusyRepository(prisma),
+        provider: calendarBackend.provider,
+        tokens: calendarBackend.tokens,
+        redis,
+        syncQueue,
+        clock,
+        logger,
+        staleAfterMin: env.BUSY_STALE_AFTER_MIN,
+      }),
+      clock,
       assertInput: env.NODE_ENV !== 'production',
       cache: createSlotsCache(redis, env.SLOTS_CACHE_TTL_SEC, logger),
     }),
+    calendarOAuth,
+    calendarBackend,
+    calendars: createCalendarsService({
+      repository: integrations,
+      syncQueue,
+      redis,
+      clock,
+      available: calendarOAuth.available,
+    }),
+    calendarConnectLimiter: createRateLimiter(redis, RATE_LIMITS.calendarConnectUser),
+    calendarRefreshLimiter: createRateLimiter(redis, RATE_LIMITS.calendarRefreshUser),
     slotsLimiter: createRateLimiter(redis, {
       keyPrefix: 'slots:ip',
       points: env.PUBLIC_SLOTS_RATE_LIMIT_PER_MIN,

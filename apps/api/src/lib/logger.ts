@@ -15,6 +15,17 @@ export const REDACT_PATHS = [
   'res.headers.location',
   '*.password',
   '*.token',
+  // OAuth (Phase 5): tokens, codes and PKCE verifiers never reach the logs.
+  '*.accessToken',
+  '*.refreshToken',
+  '*.access_token',
+  '*.refresh_token',
+  '*.id_token',
+  '*.code',
+  '*.code_verifier',
+  '*.codeVerifier',
+  'authorization',
+  '*.authorization',
 ];
 
 export function createLogger(env: Pick<ApiEnv, 'LOG_LEVEL' | 'NODE_ENV'>): Logger {

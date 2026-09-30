@@ -19,6 +19,8 @@ import { createEventSettingsController } from './modules/event-types/event-setti
 import { createEventTypesController } from './modules/event-types/event-types.controller';
 import { createEventTypeViews } from './modules/event-types/event-types.mapper';
 import { eventTypesRoutes } from './modules/event-types/event-types.routes';
+import { devFakeCalendarRoutes } from './modules/integrations/dev-fake.routes';
+import { integrationsCallbackRoutes, integrationsRoutes } from './modules/integrations/routes';
 import { metaRoutes } from './modules/meta/routes';
 import { profileRoutes } from './modules/profile/profile.routes';
 import { publicProfileRoutes } from './modules/public-profile/public-profile.routes';
@@ -63,6 +65,12 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
   mount(router, '/public', publicProfileRoutes(services.publicProfile));
   const availability = createAvailabilityController(services.availability);
   mount(router, '/public', publicSlotsRoutes(availability, services.slotsLimiter));
+  // Google redirects here; outcomes are redirects to the web app (see integrationsCallbackRoutes).
+  mount(
+    router,
+    '/integrations/google',
+    integrationsCallbackRoutes(services.calendarOAuth, deps.env),
+  );
 
   // Owner only: everything below, including unknown paths. Auth runs before CSRF so anonymous
   // callers get 401, not 403.
@@ -90,6 +98,20 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
     ),
   );
   mount(owner, '/availability', availabilityRoutes(availability));
+  mount(
+    owner,
+    '/integrations',
+    integrationsRoutes({
+      oauth: services.calendarOAuth,
+      calendars: services.calendars,
+      connectLimiter: services.calendarConnectLimiter,
+      refreshLimiter: services.calendarRefreshLimiter,
+    }),
+  );
+  const { fake } = services.calendarBackend;
+  if (fake !== undefined && deps.env.NODE_ENV !== 'production') {
+    mount(owner, '/dev/fake-calendar', devFakeCalendarRoutes(fake));
+  }
   mount(owner, '/', profileRoutes(services.profile, services.usernameCheckLimiter, views));
   mount(router, '/', owner);
   return router;
