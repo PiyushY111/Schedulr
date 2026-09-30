@@ -18,6 +18,8 @@ describe('googleEventIdFor', () => {
   });
 
   it('prefixes the hex of the booking id', () => {
-    expect(googleEventIdFor('0B1C8A1E-3F7E-4C1A-9B7A-2A4F8F7B9C10')).toBe('sch0b1c8a1e3f7e4c1a9b7a2a4f8f7b9c10');
+    expect(googleEventIdFor('0B1C8A1E-3F7E-4C1A-9B7A-2A4F8F7B9C10')).toBe(
+      'sch0b1c8a1e3f7e4c1a9b7a2a4f8f7b9c10',
+    );
   });
 });

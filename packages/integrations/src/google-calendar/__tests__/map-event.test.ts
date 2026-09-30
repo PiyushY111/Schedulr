@@ -15,23 +15,63 @@ describe('mapEvent', () => {
   it.each([
     [
       'event-timed',
-      { externalEventId: 'timed1', start: at('2026-10-05T09:00:00Z'), end: at('2026-10-05T10:00:00Z'), transparency: 'opaque', isAllDay: false, selfResponse: null, bookingId: null },
+      {
+        externalEventId: 'timed1',
+        start: at('2026-10-05T09:00:00Z'),
+        end: at('2026-10-05T10:00:00Z'),
+        transparency: 'opaque',
+        isAllDay: false,
+        selfResponse: null,
+        bookingId: null,
+      },
     ],
     [
       'event-transparent',
-      { externalEventId: 'free1', start: at('2026-10-05T14:00:00Z'), end: at('2026-10-05T15:00:00Z'), transparency: 'transparent', isAllDay: false, selfResponse: null, bookingId: null },
+      {
+        externalEventId: 'free1',
+        start: at('2026-10-05T14:00:00Z'),
+        end: at('2026-10-05T15:00:00Z'),
+        transparency: 'transparent',
+        isAllDay: false,
+        selfResponse: null,
+        bookingId: null,
+      },
     ],
     [
       'event-declined',
-      { externalEventId: 'declined1', start: at('2026-10-05T16:00:00Z'), end: at('2026-10-05T16:30:00Z'), transparency: 'opaque', isAllDay: false, selfResponse: 'declined', bookingId: null },
+      {
+        externalEventId: 'declined1',
+        start: at('2026-10-05T16:00:00Z'),
+        end: at('2026-10-05T16:30:00Z'),
+        transparency: 'opaque',
+        isAllDay: false,
+        selfResponse: 'declined',
+        bookingId: null,
+      },
     ],
     [
       'event-ooo',
-      { externalEventId: 'ooo1', start: at('2026-10-05T23:00:00Z'), end: at('2026-10-06T23:00:00Z'), transparency: 'opaque', isAllDay: false, selfResponse: null, bookingId: null },
+      {
+        externalEventId: 'ooo1',
+        start: at('2026-10-05T23:00:00Z'),
+        end: at('2026-10-06T23:00:00Z'),
+        transparency: 'opaque',
+        isAllDay: false,
+        selfResponse: null,
+        bookingId: null,
+      },
     ],
     [
       'event-own-booking',
-      { externalEventId: 'sch0b1c8a1e3f7e4c1a9b7a2a4f8f7b9c10', start: at('2026-10-05T12:00:00Z'), end: at('2026-10-05T12:30:00Z'), transparency: 'opaque', isAllDay: false, selfResponse: null, bookingId: '0b1c8a1e-3f7e-4c1a-9b7a-2a4f8f7b9c10' },
+      {
+        externalEventId: 'sch0b1c8a1e3f7e4c1a9b7a2a4f8f7b9c10',
+        start: at('2026-10-05T12:00:00Z'),
+        end: at('2026-10-05T12:30:00Z'),
+        transparency: 'opaque',
+        isAllDay: false,
+        selfResponse: null,
+        bookingId: '0b1c8a1e-3f7e-4c1a-9b7a-2a4f8f7b9c10',
+      },
     ],
   ])('maps %s', (name, expected) => {
     expect(map(name)).toEqual(expected);
@@ -58,9 +98,16 @@ describe('mapEvent', () => {
   });
 
   it("uses the event's own zone for all-day dates when it has one", () => {
-    const event = googleEventSchema.parse({ ...fixture<object>('event-multi-day'), start: { date: '2026-10-05', timeZone: 'America/New_York' }, end: { date: '2026-10-06' } });
+    const event = googleEventSchema.parse({
+      ...(fixture('event-multi-day') as object),
+      start: { date: '2026-10-05', timeZone: 'America/New_York' },
+      end: { date: '2026-10-06' },
+    });
 
-    expect(mapEvent(event, LONDON)).toMatchObject({ start: at('2026-10-05T04:00:00Z'), end: at('2026-10-06T04:00:00Z') });
+    expect(mapEvent(event, LONDON)).toMatchObject({
+      start: at('2026-10-05T04:00:00Z'),
+      end: at('2026-10-06T04:00:00Z'),
+    });
   });
 
   it('drops an event without usable times', () => {

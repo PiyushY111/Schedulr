@@ -17,11 +17,11 @@
     "@scheduler/config": "workspace:*",
     "@scheduler/testing": "workspace:*",
     "fast-check": "4.10.2",
-    "jose": "6.2.12",
     "vitest": "5.0.2"
   },
   "dependencies": {
     "@scheduler/scheduling": "workspace:*",
+    "jose": "6.2.12",
     "msw": "2.15.0",
     "openid-client": "6.8.8",
     "zod": "4.6.5"

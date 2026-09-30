@@ -23,7 +23,10 @@ afterAll(() => {
   server.close();
 });
 
-const auth = { getAccessToken: () => Promise.resolve('token'), forceRefresh: () => Promise.resolve('token') };
+const auth = {
+  getAccessToken: () => Promise.resolve('token'),
+  forceRefresh: () => Promise.resolve('token'),
+};
 const provider = createGoogleCalendarProvider({ sleep: () => Promise.resolve() });
 const BOOKING = '0b1c8a1e-3f7e-4c1a-9b7a-2a4f8f7b9c10';
 const HOLIDAYS = 'team#holidays@group.v.calendar.google.com';
@@ -45,7 +48,7 @@ const input = (overrides: Partial<CalendarEventInput> = {}): CalendarEventInput 
 
 describe('listCalendars', () => {
   it('follows pages and maps each entry', async () => {
-    const [first, ...rest] = fixture<{ items: unknown[] }>('calendar-list').items;
+    const [first, ...rest] = (fixture('calendar-list') as { items: unknown[] }).items;
     server.use(
       http.get(`${GOOGLE_CALENDAR_BASE}/users/me/calendarList`, ({ request }) => {
         const url = new URL(request.url);
@@ -59,17 +62,49 @@ describe('listCalendars', () => {
     const calendars = await provider.listCalendars(auth);
 
     expect(calendars).toEqual([
-      { externalId: 'jane@example.com', name: 'jane@example.com', color: '#9fe1e7', timeZone: 'Europe/London', isPrimary: true, accessRole: 'owner' },
-      { externalId: HOLIDAYS, name: 'Holidays', color: '#f83a22', timeZone: 'Asia/Kolkata', isPrimary: false, accessRole: 'reader' },
-      { externalId: 'boss@example.com', name: 'Boss', color: null, timeZone: 'America/New_York', isPrimary: false, accessRole: 'freeBusyReader' },
-      { externalId: 'weird@example.com', name: 'No zone', color: null, timeZone: 'UTC', isPrimary: false, accessRole: 'writer' },
+      {
+        externalId: 'jane@example.com',
+        name: 'jane@example.com',
+        color: '#9fe1e7',
+        timeZone: 'Europe/London',
+        isPrimary: true,
+        accessRole: 'owner',
+      },
+      {
+        externalId: HOLIDAYS,
+        name: 'Holidays',
+        color: '#f83a22',
+        timeZone: 'Asia/Kolkata',
+        isPrimary: false,
+        accessRole: 'reader',
+      },
+      {
+        externalId: 'boss@example.com',
+        name: 'Boss',
+        color: null,
+        timeZone: 'America/New_York',
+        isPrimary: false,
+        accessRole: 'freeBusyReader',
+      },
+      {
+        externalId: 'weird@example.com',
+        name: 'No zone',
+        color: null,
+        timeZone: 'UTC',
+        isPrimary: false,
+        accessRole: 'writer',
+      },
     ]);
   });
 });
 
 describe('listEventsPage', () => {
   it('returns nextPageToken until the last page, which carries the sync token', async () => {
-    const pages: Record<string, string> = { '': 'events-page-1', 'page-2': 'events-page-2', 'page-3': 'events-page-3' };
+    const pages: Record<string, string> = {
+      '': 'events-page-1',
+      'page-2': 'events-page-2',
+      'page-3': 'events-page-3',
+    };
     let query: URLSearchParams | undefined;
     server.use(
       http.get(`${GOOGLE_CALENDAR_BASE}/calendars/:id/events`, ({ request }) => {
@@ -77,13 +112,26 @@ describe('listEventsPage', () => {
         return HttpResponse.json(fixture(pages[query.get('pageToken') ?? ''] ?? 'events-page-1'));
       }),
     );
-    const q = { timeMin: fromIsoUtc('2026-10-01T00:00:00Z'), timeMax: fromIsoUtc('2026-12-30T00:00:00Z') };
+    const q = {
+      timeMin: fromIsoUtc('2026-10-01T00:00:00Z'),
+      timeMax: fromIsoUtc('2026-12-30T00:00:00Z'),
+    };
 
     const first = await provider.listEventsPage(auth, 'jane@example.com', q);
-    const second = await provider.listEventsPage(auth, 'jane@example.com', { ...q, pageToken: 'page-2' });
-    const last = await provider.listEventsPage(auth, 'jane@example.com', { ...q, pageToken: 'page-3' });
+    const second = await provider.listEventsPage(auth, 'jane@example.com', {
+      ...q,
+      pageToken: 'page-2',
+    });
+    const last = await provider.listEventsPage(auth, 'jane@example.com', {
+      ...q,
+      pageToken: 'page-3',
+    });
 
-    expect([first.nextPageToken, second.nextPageToken, last.nextPageToken]).toEqual(['page-2', 'page-3', null]);
+    expect([first.nextPageToken, second.nextPageToken, last.nextPageToken]).toEqual([
+      'page-2',
+      'page-3',
+      null,
+    ]);
     expect(last).toMatchObject({ nextSyncToken: 'sync-abc', events: [] });
     expect(first.events.map((e) => e.externalEventId)).toEqual(['p1']);
     expect(Object.fromEntries(query ?? [])).toMatchObject({
@@ -107,13 +155,17 @@ describe('listEventsPage', () => {
 
     await provider.listEventsPage(auth, HOLIDAYS, { timeMin: 0, timeMax: 1 });
 
-    expect(path).toBe('/calendar/v3/calendars/team%23holidays%40group.v.calendar.google.com/events');
+    expect(path).toBe(
+      '/calendar/v3/calendars/team%23holidays%40group.v.calendar.google.com/events',
+    );
   });
 });
 
 describe('freeBusy', () => {
   it('returns busy time per calendar and reports the ones that failed', async () => {
-    server.use(http.post(`${GOOGLE_CALENDAR_BASE}/freeBusy`, () => HttpResponse.json(fixture('freebusy'))));
+    server.use(
+      http.post(`${GOOGLE_CALENDAR_BASE}/freeBusy`, () => HttpResponse.json(fixture('freebusy'))),
+    );
 
     const result = await provider.freeBusy(auth, ['jane@example.com', HOLIDAYS], {
       start: fromIsoUtc('2026-10-05T00:00:00Z'),
@@ -143,16 +195,30 @@ describe('writing events (against the in-memory Google mock)', () => {
       start: { dateTime: '2026-10-05T12:00:00Z', timeZone: 'Europe/London' },
       attendees: [{ email: 'sam@example.com', displayName: 'Sam' }],
       extendedProperties: { private: { schedulerBookingId: BOOKING, schedulerVersion: '1' } },
-      conferenceData: { createRequest: { requestId: `${BOOKING}-v1`, conferenceSolutionKey: { type: 'hangoutsMeet' } } },
+      conferenceData: {
+        createRequest: {
+          requestId: `${BOOKING}-v1`,
+          conferenceSolutionKey: { type: 'hangoutsMeet' },
+        },
+      },
     });
-    expect(ref).toMatchObject({ externalEventId: 'sch0b1c8a1e3f7e4c1a9b7a2a4f8f7b9c10', status: 'confirmed', conferenceStatus: 'pending', meetingUrl: null });
+    expect(ref).toMatchObject({
+      externalEventId: 'sch0b1c8a1e3f7e4c1a9b7a2a4f8f7b9c10',
+      status: 'confirmed',
+      conferenceStatus: 'pending',
+      meetingUrl: null,
+    });
   });
 
   it('adds no conference without Meet and passes the location text', async () => {
     const state = createGoogleMockState();
     server.use(...googleHandlers(state));
 
-    await provider.createEvent(auth, 'jane@example.com', input({ conference: null, location: '221B Baker St' }));
+    await provider.createEvent(
+      auth,
+      'jane@example.com',
+      input({ conference: null, location: '221B Baker St' }),
+    );
 
     expect(state.inserts[0]?.body).toMatchObject({ location: '221B Baker St' });
     expect(state.inserts[0]?.body).not.toHaveProperty('conferenceData');
@@ -163,7 +229,9 @@ describe('writing events (against the in-memory Google mock)', () => {
     server.use(...googleHandlers(state));
     await provider.createEvent(auth, 'jane@example.com', input());
 
-    await expect(provider.createEvent(auth, 'jane@example.com', input())).rejects.toMatchObject({ name: 'ProviderConflictError' });
+    await expect(provider.createEvent(auth, 'jane@example.com', input())).rejects.toMatchObject({
+      name: 'ProviderConflictError',
+    });
   });
 
   it('gets, updates, finds by booking id and cancels', async () => {
@@ -173,11 +241,19 @@ describe('writing events (against the in-memory Google mock)', () => {
     state.completeConference(created.externalEventId, 'https://meet.google.com/abc-defg-hij');
 
     const fetched = await provider.getEvent(auth, 'jane@example.com', created.externalEventId);
-    const updated = await provider.updateEvent(auth, 'jane@example.com', created.externalEventId, input({ summary: 'Moved', version: 2 }));
+    const updated = await provider.updateEvent(
+      auth,
+      'jane@example.com',
+      created.externalEventId,
+      input({ summary: 'Moved', version: 2 }),
+    );
     const found = await provider.findEventByBookingId(auth, 'jane@example.com', BOOKING);
     await provider.cancelEvent(auth, 'jane@example.com', created.externalEventId, 'none');
 
-    expect(fetched).toMatchObject({ conferenceStatus: 'success', meetingUrl: 'https://meet.google.com/abc-defg-hij' });
+    expect(fetched).toMatchObject({
+      conferenceStatus: 'success',
+      meetingUrl: 'https://meet.google.com/abc-defg-hij',
+    });
     expect(state.events.get(created.externalEventId)?.summary).toBe('Moved');
     expect(updated.status).toBe('confirmed');
     expect(found?.externalEventId).toBe(created.externalEventId);
@@ -188,9 +264,20 @@ describe('writing events (against the in-memory Google mock)', () => {
     server.use(...googleHandlers(createGoogleMockState()));
 
     await expect(provider.getEvent(auth, 'jane@example.com', 'nope')).resolves.toBeNull();
-    await expect(provider.findEventByBookingId(auth, 'jane@example.com', BOOKING)).resolves.toBeNull();
-    await expect(provider.cancelEvent(auth, 'jane@example.com', 'nope', 'all')).resolves.toBeUndefined();
-    server.use(http.delete(`${GOOGLE_CALENDAR_BASE}/calendars/:id/events/:eventId`, () => new HttpResponse(null, { status: 410 })));
-    await expect(provider.cancelEvent(auth, 'jane@example.com', 'gone', 'all')).resolves.toBeUndefined();
+    await expect(
+      provider.findEventByBookingId(auth, 'jane@example.com', BOOKING),
+    ).resolves.toBeNull();
+    await expect(
+      provider.cancelEvent(auth, 'jane@example.com', 'nope', 'all'),
+    ).resolves.toBeUndefined();
+    server.use(
+      http.delete(
+        `${GOOGLE_CALENDAR_BASE}/calendars/:id/events/:eventId`,
+        () => new HttpResponse(null, { status: 410 }),
+      ),
+    );
+    await expect(
+      provider.cancelEvent(auth, 'jane@example.com', 'gone', 'all'),
+    ).resolves.toBeUndefined();
   });
 });

@@ -40,7 +40,8 @@ function tokens() {
   };
 }
 
-const get = (auth = tokens()) => googleFetch({ auth, method: 'GET', path: '/things', schema: thing });
+const get = (auth = tokens()) =>
+  googleFetch({ auth, method: 'GET', path: '/things', schema: thing });
 
 describe('googleFetch', () => {
   it('sends the bearer token and parses the body', async () => {
@@ -61,7 +62,9 @@ describe('googleFetch', () => {
     server.use(
       http.get(URL, ({ request }) => {
         seen.push(request.headers.get('authorization'));
-        return seen.length === 1 ? new HttpResponse(null, { status: 401 }) : HttpResponse.json({ ok: true });
+        return seen.length === 1
+          ? new HttpResponse(null, { status: 401 })
+          : HttpResponse.json({ ok: true });
       }),
     );
     const auth = tokens();
@@ -78,7 +81,9 @@ describe('googleFetch', () => {
   });
 
   it('maps 429 with Retry-After to a retryable rate-limit error', async () => {
-    server.use(http.get(URL, () => new HttpResponse(null, { status: 429, headers: { 'Retry-After': '7' } })));
+    server.use(
+      http.get(URL, () => new HttpResponse(null, { status: 429, headers: { 'Retry-After': '7' } })),
+    );
 
     const error = await get().catch((e: unknown) => e);
 
@@ -87,8 +92,13 @@ describe('googleFetch', () => {
   });
 
   it('maps a 403 rateLimitExceeded to a rate-limit error and other 403s to a permission error', async () => {
-    server.use(http.get(URL, () => HttpResponse.json(fixture('error-rate-limit'), { status: 403 })));
-    await expect(get()).rejects.toMatchObject({ name: 'ProviderRateLimitError', retryAfterMs: null });
+    server.use(
+      http.get(URL, () => HttpResponse.json(fixture('error-rate-limit'), { status: 403 })),
+    );
+    await expect(get()).rejects.toMatchObject({
+      name: 'ProviderRateLimitError',
+      retryAfterMs: null,
+    });
 
     server.use(http.get(URL, () => HttpResponse.json(fixture('error-forbidden'), { status: 403 })));
     const error = await get().catch((e: unknown) => e);
@@ -117,7 +127,12 @@ describe('googleFetch', () => {
     );
     const sleep = vi.fn(() => Promise.resolve());
 
-    const error = await createGoogleFetch({ sleep, random: () => 0.5 })({ auth: tokens(), method: 'GET', path: '/things', schema: thing }).catch((e: unknown) => e);
+    const error = await createGoogleFetch({ sleep, random: () => 0.5 })({
+      auth: tokens(),
+      method: 'GET',
+      path: '/things',
+      schema: thing,
+    }).catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(ProviderUnavailableError);
     expect(error).toMatchObject({ retryable: true });
@@ -140,7 +155,13 @@ describe('googleFetch', () => {
   it('names the schema when the body does not match, without echoing it', async () => {
     server.use(http.get(URL, () => HttpResponse.json({ ok: 'yes', secret: 'ya29.token' })));
 
-    const error = await googleFetch({ auth: tokens(), method: 'GET', path: '/things', schema: thing, schemaName: 'Thing' }).catch((e: unknown) => e);
+    const error = await googleFetch({
+      auth: tokens(),
+      method: 'GET',
+      path: '/things',
+      schema: thing,
+      schemaName: 'Thing',
+    }).catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(ProviderResponseError);
     expect(String(error)).toContain('Thing');
@@ -156,9 +177,15 @@ describe('googleFetch', () => {
       }),
     );
 
-    const result = await googleFetch({ auth: tokens(), method: 'POST', path: '/things', query: { a: '1', skip: undefined }, body: { x: 1 } });
-
-    expect(result).toBeUndefined();
+    await expect(
+      googleFetch({
+        auth: tokens(),
+        method: 'POST',
+        path: '/things',
+        query: { a: '1', skip: undefined },
+        body: { x: 1 },
+      }),
+    ).resolves.toBeUndefined();
     expect(seen).toEqual({ url: `${URL}?a=1`, body: { x: 1 } });
   });
 });
