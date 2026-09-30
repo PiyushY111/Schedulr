@@ -8,41 +8,61 @@ export const SLOT_STEPS = [5, 10, 15, 20, 30, 45, 60, 90, 120] as const;
 const NINETY_DAYS_MIN = 129_600;
 const THIRTY_DAYS_MIN = 43_200;
 
-const buffer = z
-  .number()
-  .int()
+/** A whole number, worded for people: an emptied number input arrives as NaN. */
+const whole = () => z.number({ error: 'Enter a whole number' }).int('Enter a whole number');
+
+/** Unknown keys are rejected (strict objects) with a sentence rather than Zod's wording. */
+const unknownKeys = (message: string) => ({
+  error: (issue: { code?: string }) => (issue.code === 'unrecognized_keys' ? message : undefined),
+});
+const UNKNOWN_SETTING = 'Remove settings this version does not know';
+
+const buffer = whole()
   .min(0, 'Use 0 or more minutes')
   .max(240, 'Use at most 4 hours')
   .multipleOf(5, 'Use a multiple of 5 minutes');
 
-const policyNotice = z.number().int().min(0).max(THIRTY_DAYS_MIN, 'Use at most 30 days').nullable();
+const policyNotice = whole()
+  .min(0, 'Use 0 or more minutes')
+  .max(THIRTY_DAYS_MIN, 'Use at most 30 days')
+  .nullable();
 
-const window = z.discriminatedUnion('type', [
-  z.strictObject({
-    type: z.literal('ROLLING'),
-    days: z.number().int().min(1, 'Use at least 1 day').max(365, 'Use at most 365 days'),
-    businessDays: z.boolean(),
-  }),
-  z
-    .strictObject({ type: z.literal('RANGE'), start: isoDate, end: isoDate })
-    .refine((range) => range.end >= range.start, {
-      path: ['end'],
-      message: 'The end date must be on or after the start date',
+const window = z.discriminatedUnion(
+  'type',
+  [
+    z.strictObject({
+      type: z.literal('ROLLING'),
+      days: whole().min(1, 'Use at least 1 day').max(365, 'Use at most 365 days'),
+      businessDays: z.boolean(),
     }),
-  z.strictObject({ type: z.literal('INDEFINITE') }),
-]);
+    z
+      .strictObject({ type: z.literal('RANGE'), start: isoDate, end: isoDate })
+      .refine((range) => range.end >= range.start, {
+        path: ['end'],
+        message: 'The end date must be on or after the start date',
+      }),
+    z.strictObject({ type: z.literal('INDEFINITE') }),
+  ],
+  { error: 'Choose how far ahead people can book' },
+);
 
 const guests = z.discriminatedUnion('allow', [
   z.strictObject({ allow: z.literal(false) }),
   z.strictObject({
     allow: z.literal(true),
-    max: z.number().int().min(1, 'Allow at least 1 guest').max(10, 'Allow at most 10 guests'),
+    max: whole().min(1, 'Allow at least 1 guest').max(10, 'Allow at most 10 guests'),
   }),
 ]);
 
 const timeZone = z.discriminatedUnion('mode', [
-  z.strictObject({ mode: z.literal('INVITEE') }),
-  z.strictObject({ mode: z.literal('FIXED'), zone: ianaTimeZone }),
+  z.strictObject(
+    { mode: z.literal('INVITEE') },
+    unknownKeys('A fixed zone applies only when everyone sees one zone'),
+  ),
+  z.strictObject({
+    mode: z.literal('FIXED'),
+    zone: z.string({ error: 'Choose a time zone' }).pipe(ianaTimeZone),
+  }),
 ]);
 
 /**
@@ -50,32 +70,31 @@ const timeZone = z.discriminatedUnion('mode', [
  * unrepresentable; `toSettingsRow` / `fromSettingsRow` flatten to and from the table columns.
  */
 export const eventSettingsSchema = z
-  .strictObject({
-    bufferBeforeMin: buffer,
-    bufferAfterMin: buffer,
-    minNoticeMin: z
-      .number()
-      .int()
-      .min(0, 'Use 0 or more minutes')
-      .max(NINETY_DAYS_MIN, 'Use at most 90 days'),
-    window,
-    slotStepMin: z
-      .number()
-      .int()
-      .refine((step) => (SLOT_STEPS as readonly number[]).includes(step), 'Choose a listed step')
-      .nullable(),
-    dailyLimit: z.number().int().min(1, 'Use at least 1').max(50, 'Use at most 50').nullable(),
-    weeklyLimit: z.number().int().min(1, 'Use at least 1').max(250, 'Use at most 250').nullable(),
-    scheduleId: z.uuid('Choose a schedule').nullable(),
-    guests,
-    redirectUrl: httpsUrl.nullable(),
-    timeZone,
-    reschedulePolicy: z.strictObject({
-      rescheduleMinNoticeMin: policyNotice,
-      cancelMinNoticeMin: policyNotice,
-      maxReschedules: z.number().int().min(0).max(10, 'Use at most 10').nullable(),
-    }),
-  })
+  .strictObject(
+    {
+      bufferBeforeMin: buffer,
+      bufferAfterMin: buffer,
+      minNoticeMin: whole()
+        .min(0, 'Use 0 or more minutes')
+        .max(NINETY_DAYS_MIN, 'Use at most 90 days'),
+      window,
+      slotStepMin: whole()
+        .refine((step) => (SLOT_STEPS as readonly number[]).includes(step), 'Choose a listed step')
+        .nullable(),
+      dailyLimit: whole().min(1, 'Use at least 1').max(50, 'Use at most 50').nullable(),
+      weeklyLimit: whole().min(1, 'Use at least 1').max(250, 'Use at most 250').nullable(),
+      scheduleId: z.uuid('Choose a schedule').nullable(),
+      guests,
+      redirectUrl: httpsUrl.nullable(),
+      timeZone,
+      reschedulePolicy: z.strictObject({
+        rescheduleMinNoticeMin: policyNotice,
+        cancelMinNoticeMin: policyNotice,
+        maxReschedules: whole().min(0, 'Use 0 or more').max(10, 'Use at most 10').nullable(),
+      }),
+    },
+    unknownKeys(UNKNOWN_SETTING),
+  )
   .superRefine((settings, ctx) => {
     if (
       settings.dailyLimit !== null &&

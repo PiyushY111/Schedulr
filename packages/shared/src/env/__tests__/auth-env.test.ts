@@ -24,6 +24,8 @@ const productionApiSource = {
   CLOUDINARY_CLOUD_NAME: 'demo',
   CLOUDINARY_API_KEY: '123456789012345',
   CLOUDINARY_API_SECRET: 'cloudinary-secret',
+  // A throwaway production keyring (never the dev key).
+  TOKEN_ENCRYPTION_KEYS: `1:${Buffer.alloc(32, 7).toString('base64')}`,
 };
 
 const google = {
@@ -231,13 +233,22 @@ describe('workerEnvSchema — mail vars', () => {
   );
 
   it('rejects a localhost sender in production', () => {
-    const source = { ...workerSource, NODE_ENV: 'production' };
+    const source = {
+      ...workerSource,
+      NODE_ENV: 'production',
+      TOKEN_ENCRYPTION_KEYS: productionApiSource.TOKEN_ENCRYPTION_KEYS,
+    };
 
     expect(issueKeys(() => loadEnv(workerEnvSchema, source))).toEqual(['MAIL_FROM']);
   });
 
   it('accepts a real sender in production', () => {
-    const source = { ...workerSource, NODE_ENV: 'production', MAIL_FROM: 'Scheduler <hi@acme.io>' };
+    const source = {
+      ...workerSource,
+      NODE_ENV: 'production',
+      TOKEN_ENCRYPTION_KEYS: productionApiSource.TOKEN_ENCRYPTION_KEYS,
+      MAIL_FROM: 'Scheduler <hi@acme.io>',
+    };
 
     expect(loadEnv(workerEnvSchema, source).NODE_ENV).toBe('production');
   });

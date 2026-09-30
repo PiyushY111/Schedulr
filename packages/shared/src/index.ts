@@ -118,3 +118,5 @@ export type {
   OverrideView,
 } from './schemas/date-override';
 export { addDays, daysBetween, isoWeekday, todayIn } from './calendar-date';
+export { MAX_SLOTS_RANGE_DAYS, slotSchema, slotsResponseSchema } from './schemas/slots';
+export type { Slot, SlotsResponse } from './schemas/slots';

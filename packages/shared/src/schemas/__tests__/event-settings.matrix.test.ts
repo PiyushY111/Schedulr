@@ -15,6 +15,29 @@ describe('eventSettingsSchema validation matrix', () => {
     if (!expected && path) expect(result.error?.issues[0]?.path).toEqual(path);
   });
 
+  // The editor shows these verbatim, so none may be Zod's developer wording.
+  const ZOD_WORDING = /expected|received|Invalid input|Unrecognized key|Too (small|big)/i;
+  const invalidInputs = [
+    ...matrix.filter((row) => !row.valid).map((row) => [row.name, row.input] as const),
+    ['an emptied number field', { minNoticeMin: Number.NaN }],
+    ['an emptied limit', { dailyLimit: Number.NaN }],
+    ['a fractional buffer', { bufferBeforeMin: 7.5 }],
+    [
+      'a negative reschedule notice',
+      { reschedulePolicy: { ...valid.reschedulePolicy, rescheduleMinNoticeMin: -1 } },
+    ],
+    ['FIXED without a zone', { timeZone: { mode: 'FIXED' } }],
+    ['INVITEE with a zone', { timeZone: { mode: 'INVITEE', zone: 'Asia/Kolkata' } }],
+    ['a range with empty dates', { window: { type: 'RANGE', start: '', end: '' } }],
+  ] as const;
+
+  it.each(invalidInputs)('gives a sentence for people for %s', (_name, input) => {
+    const result = eventSettingsSchema.safeParse({ ...valid, ...input });
+
+    expect(result.success).toBe(false);
+    for (const issue of result.error?.issues ?? []) expect(issue.message).not.toMatch(ZOD_WORDING);
+  });
+
   it('writes messages as sentences for people', () => {
     const result = eventSettingsSchema.safeParse({ ...valid, dailyLimit: 5, weeklyLimit: 3 });
 

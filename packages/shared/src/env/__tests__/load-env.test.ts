@@ -25,6 +25,8 @@ const productionSource = {
   CLOUDINARY_CLOUD_NAME: 'demo',
   CLOUDINARY_API_KEY: '123456789012345',
   CLOUDINARY_API_SECRET: 'cloudinary-secret',
+  // A throwaway production keyring (never the dev key).
+  TOKEN_ENCRYPTION_KEYS: `1:${Buffer.alloc(32, 7).toString('base64')}`,
 };
 
 function captureError(fn: () => unknown): EnvValidationError {

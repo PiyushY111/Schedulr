@@ -45,6 +45,14 @@ module.exports = {
       to: { path: '^packages/email-engine/src/adapters/' },
     },
     {
+      name: 'web-no-node-crypto',
+      comment:
+        'The token cipher (@scheduler/shared/crypto) is Node-only and holds the key handling; the browser never needs it.',
+      severity: 'error',
+      from: { path: '^apps/web/' },
+      to: { path: '^packages/shared/src/crypto/' },
+    },
+    {
       name: 'only-repositories-use-db',
       comment: 'Repositories are the only Prisma callers.',
       severity: 'error',

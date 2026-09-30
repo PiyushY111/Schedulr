@@ -6,6 +6,8 @@ export { hasSchemaDrift, runMigrations } from './migrate';
 export {
   Prisma,
   PrismaClient,
+  CalendarConnectionStatus,
+  CalendarProvider,
   TimeFormat,
   EventKind,
   EventVisibility,
@@ -18,6 +20,10 @@ export {
 } from './generated/prisma/client';
 export type {
   AvailabilityRule,
+  BusyBlock,
+  Calendar,
+  CalendarConnection,
+  UserCalendarSettings,
   DateOverride,
   DeadLetterJob,
   EventType,

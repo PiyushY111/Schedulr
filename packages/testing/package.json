@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./global-setup": "./src/global-setup.ts",
-    "./oidc": "./src/fake-oidc.ts"
+    "./oidc": "./src/fake-oidc.ts",
+    "./redis-setup": "./src/redis-setup.ts"
   },
   "scripts": {
     "lint": "eslint .",

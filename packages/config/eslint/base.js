@@ -17,6 +17,82 @@ export const ignores = globalIgnores([
   '**/src/generated/**',
 ]);
 
+/** Phase 1–3 files that predate the raw-time rule. */
+const LEGACY_RAW_TIME_FILES = [
+  'apps/api/src/lib/media/fake-media.ts',
+  'apps/api/src/modules/account/account.service.ts',
+  'apps/api/src/modules/auth/google/google-auth.service.ts',
+  'apps/api/src/modules/avatar/avatar.service.ts',
+  'apps/api/src/modules/event-types/event-settings.service.ts',
+  'apps/api/src/modules/event-types/event-types.repository.ts',
+  'apps/api/src/modules/schedules/overrides.service.ts',
+  'apps/api/src/modules/schedules/schedules.repository.ts',
+  'apps/api/src/modules/sessions/session.service.ts',
+  'apps/api/src/modules/verification/verification.service.ts',
+  'apps/web/src/features/availability/lib/calendar.ts',
+  'apps/web/src/features/availability/lib/rules-form.ts',
+  'apps/web/src/features/settings/components/sessions-list.tsx',
+  'apps/web/src/routes/owner/settings/preferences.tsx',
+  'apps/worker/src/dead-letter.ts',
+  'apps/worker/src/processors/maintenance.ts',
+  'packages/db/src/iso-date.ts',
+  'packages/integrations/src/google-identity/client.ts',
+  'packages/shared/src/calendar-date.ts',
+  'packages/shared/src/schemas/common.ts',
+];
+
+const TIME_HELPERS = 'Use @scheduler/scheduling time helpers';
+
+/**
+ * Phase 4: zone math lives in one DST-safe place. Raw `Date` construction/parsing and direct Luxon
+ * imports are banned outside `packages/scheduling/src/time`; the clock is read only through
+ * `apps/<app>/src/lib/clock.ts`, which apps inject as a dependency.
+ */
+const rawTimeRules = [
+  {
+    files: ['**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        { selector: "NewExpression[callee.name='Date']", message: TIME_HELPERS },
+        {
+          selector: "CallExpression[callee.object.name='Date'][callee.property.name='parse']",
+          message: TIME_HELPERS,
+        },
+      ],
+      'no-restricted-imports': [
+        'error',
+        { name: 'luxon', message: 'Import time helpers from @scheduler/scheduling' },
+      ],
+      'no-restricted-properties': [
+        'error',
+        { object: 'Date', property: 'now', message: 'Read the time from the injected clock' },
+      ],
+    },
+  },
+  {
+    files: ['**/src/lib/clock.ts'],
+    rules: { 'no-restricted-properties': 'off' },
+  },
+  {
+    // The time module itself, config files, test code, and the Phase 1–3 files that predate the
+    // rule (to move onto the time helpers and injected clock as they are next touched).
+    files: [
+      'packages/scheduling/src/time/**',
+      '**/*.config.*',
+      'packages/testing/**',
+      '**/__tests__/**',
+      '**/*.test.{ts,tsx}',
+      ...LEGACY_RAW_TIME_FILES,
+    ],
+    rules: {
+      'no-restricted-syntax': 'off',
+      'no-restricted-imports': 'off',
+      'no-restricted-properties': 'off',
+    },
+  },
+];
+
 /**
  * Rules shared by every TypeScript/JavaScript file in the repo.
  * @param {string} tsconfigRootDir absolute path used by typed linting
@@ -79,6 +155,7 @@ export function base(tsconfigRootDir) {
         '@typescript-eslint/no-unsafe-call': 'off',
       },
     },
+    ...rawTimeRules,
   );
 }
 

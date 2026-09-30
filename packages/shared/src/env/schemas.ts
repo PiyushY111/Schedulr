@@ -16,6 +16,7 @@ import {
   postgresUrl,
   redisUrl,
 } from './parsers';
+import { refineTokenKeys, tokenKeysShape, withTokenKeyDefaults } from './token-keys';
 
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 10_000;
 const DEFAULT_WORKER_CONCURRENCY = 5;
@@ -81,6 +82,12 @@ const apiEnvObject = baseEnvSchema.extend({
   CLOUDINARY_API_KEY: optional(z.string()),
   CLOUDINARY_API_SECRET: optional(z.string()),
   CLOUDINARY_AVATAR_FOLDER: z.string().min(1).default('scheduler/avatars'),
+
+  // Public slots (Phase 4): cache freshness and per-IP limit
+  SLOTS_CACHE_TTL_SEC: z.coerce.number().int().min(1).max(3600).default(60),
+  PUBLIC_SLOTS_RATE_LIMIT_PER_MIN: z.coerce.number().int().min(1).max(10_000).default(60),
+
+  ...tokenKeysShape,
 });
 
 type ApiEnvShape = z.infer<typeof apiEnvObject>;
@@ -159,6 +166,7 @@ export const apiEnvSchema = apiEnvObject
   .superRefine(refineGoogle)
   .superRefine(refineCloudinary)
   .superRefine(refineApiProduction)
+  .superRefine(refineTokenKeys)
   .superRefine((env, ctx) => {
     if (env.NODE_ENV !== 'production') return;
 
@@ -177,7 +185,10 @@ export const apiEnvSchema = apiEnvObject
   })
   // A wrong hop count lets clients spoof their IP (too high) or share one bucket (too low),
   // so production must state it; development defaults to the Vite proxy.
-  .transform((env) => ({ ...env, TRUST_PROXY: env.TRUST_PROXY ?? DEFAULT_TRUST_PROXY_HOPS }));
+  .transform((env) => ({
+    ...withTokenKeyDefaults(env),
+    TRUST_PROXY: env.TRUST_PROXY ?? DEFAULT_TRUST_PROXY_HOPS,
+  }));
 
 const DEV_MAIL_FROM = 'Scheduler <no-reply@localhost>';
 const isLocalDomain = (domain: string) => domain === 'localhost' || domain.endsWith('.localhost');
@@ -191,7 +202,10 @@ export const workerEnvSchema = baseEnvSchema
     MAIL_FROM: mailbox.default(DEV_MAIL_FROM),
     SMTP_HOST: z.string().min(1).default('localhost'),
     SMTP_PORT: port.default(1025),
+
+    ...tokenKeysShape,
   })
+  .superRefine(refineTokenKeys)
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production' && isLocalDomain(mailboxDomain(env.MAIL_FROM))) {
       ctx.addIssue({
@@ -200,7 +214,8 @@ export const workerEnvSchema = baseEnvSchema
         message: 'Must use a real sender domain in production',
       });
     }
-  });
+  })
+  .transform(withTokenKeyDefaults);
 
 export type BaseEnv = z.infer<typeof baseEnvSchema>;
 export type ApiEnv = z.infer<typeof apiEnvSchema>;

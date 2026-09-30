@@ -11,3 +11,7 @@ export * from './components/badge.tsx';
 export * from './components/alert.tsx';
 export * from './components/avatar.tsx';
 export * from './components/dialog.tsx';
+export * from './components/switch.tsx';
+export * from './components/alert-dialog.tsx';
+export * from './components/tabs.tsx';
+export * from './components/popover.tsx';

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, inject } from 'vitest';
 
-import { createPrismaClient, Prisma } from '@scheduler/db';
-import type { PrismaClient } from '@scheduler/db';
+import { createPrismaClient } from '@scheduler/db';
+import type { Prisma, PrismaClient } from '@scheduler/db';
 
 import { truncateAll } from '../db';
 import { createOwner } from '../factories';
@@ -25,28 +25,7 @@ beforeEach(async () => {
   } = await createOwner(prisma));
 });
 
-const UNIQUE = '23505';
-const CHECK = '23514';
-const EXCLUSION = '23P01';
-
-/** The Postgres SQLSTATE behind a failed write (undefined if it succeeded). */
-async function sqlState(write: Promise<unknown>): Promise<string | undefined> {
-  try {
-    await write;
-  } catch (error) {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError ||
-      error instanceof Prisma.PrismaClientUnknownRequestError
-    ) {
-      const meta = (
-        error as { meta?: { driverAdapterError?: { cause?: { originalCode?: string } } } }
-      ).meta;
-      return meta?.driverAdapterError?.cause?.originalCode ?? 'unknown';
-    }
-    throw error;
-  }
-  return undefined;
-}
+import { CHECK, EXCLUSION, sqlState, UNIQUE } from './sql-state';
 
 describe('event types', () => {
   it('rejects the same slug twice for one owner, case-insensitively', async () => {
