@@ -1,0 +1,23 @@
+{
+  "name": "@scheduler/cache",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
+  },
+  "devDependencies": {
+    "@scheduler/config": "workspace:*",
+    "@scheduler/testing": "workspace:*",
+    "vitest": "5.0.2"
+  },
+  "dependencies": {
+    "ioredis": "6.0.0"
+  }
+}

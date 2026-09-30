@@ -1,0 +1,27 @@
+/** Per-owner availability version; missing means 0. */
+export const availabilityVersionKey = (ownerId: string): string => `avail:ver:${ownerId}`;
+
+export interface SlotsCacheKeyParts {
+  ownerId: string;
+  version: number;
+  eventTypeId: string;
+  duration: number;
+  /** Canonical zone name, so one zone never makes two entries. */
+  timeZone: string;
+  /** Invitee-local dates, `YYYY-MM-DD`. */
+  from: string;
+  to: string;
+}
+
+/** One cached slots response. The version is part of the key, so a bump orphans every old entry. */
+export const slotsCacheKey = (parts: SlotsCacheKeyParts): string =>
+  [
+    'slots',
+    parts.ownerId,
+    `v${String(parts.version)}`,
+    parts.eventTypeId,
+    String(parts.duration),
+    parts.timeZone,
+    parts.from,
+    parts.to,
+  ].join(':');
