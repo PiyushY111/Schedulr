@@ -90,6 +90,8 @@ model User {
   schedules           Schedule[]
   calendarConnections CalendarConnection[]
   calendarSettings    UserCalendarSettings?
+  /// Phase 6: bookings this user hosts (moves to BookingHost in Phase 13).
+  hostedBookings      Booking[]
 
   @@map("users")
 }
@@ -193,8 +195,10 @@ model EventType {
   createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  owner    User               @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  settings EventTypeSettings?
+  owner     User               @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  settings  EventTypeSettings?
+  questions Question[]
+  bookings  Booking[]
 
   @@index([ownerId, position])
   @@map("event_types")
@@ -401,4 +405,213 @@ model UserCalendarSettings {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("user_calendar_settings")
+}
+
+// --- Phase 6: bookings ---------------------------------------------------------------------
+
+/// PENDING is reserved for Phase 12 approvals. RESCHEDULED marks the superseded row of a chain.
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  RESCHEDULED
+
+  @@map("booking_status")
+}
+
+enum QuestionType {
+  SHORT_TEXT
+  LONG_TEXT
+  EMAIL
+  PHONE
+  SINGLE_SELECT
+  MULTI_SELECT
+  CHECKBOX
+  NUMBER
+
+  @@map("question_type")
+}
+
+enum BookingTokenPurpose {
+  MANAGE
+  ICS
+
+  @@map("booking_token_purpose")
+}
+
+enum BookingEventType {
+  CREATED
+  RESCHEDULED
+  CANCELLED
+  NOTE_UPDATED
+  CALENDAR_SYNCED
+  CALENDAR_FAILED
+  EMAIL_SENT
+  EMAIL_FAILED
+
+  @@map("booking_event_type")
+}
+
+/// A booking-form question of an event type. Removing one deactivates it: old answers stay readable.
+model Question {
+  id          String       @id @default(uuid()) @db.Uuid
+  eventTypeId String       @map("event_type_id") @db.Uuid
+  type        QuestionType
+  label       String       @db.VarChar(200)
+  helpText    String?      @map("help_text") @db.VarChar(500)
+  /// Choices for SINGLE_SELECT / MULTI_SELECT.
+  options     String[]
+  required    Boolean      @default(false)
+  position    Int
+  active      Boolean      @default(true)
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  eventType EventType @relation(fields: [eventTypeId], references: [id], onDelete: Cascade)
+  answers   Answer[]
+
+  @@index([eventTypeId, position])
+  @@map("questions")
+}
+
+/// One booked meeting. Never upserted: creation is always an INSERT, so the exclusion
+/// constraint (raw migration) decides races.
+model Booking {
+  id                String        @id @default(uuid()) @db.Uuid
+  /// Public id in URLs: 22 random base62 characters (decision D2).
+  uid               String        @unique
+  eventTypeId       String        @map("event_type_id") @db.Uuid
+  /// Moves to BookingHost in Phase 13.
+  hostId            String        @map("host_id") @db.Uuid
+  status            BookingStatus @default(CONFIRMED)
+  startUtc          DateTime      @map("start_utc") @db.Timestamptz(3)
+  endUtc            DateTime      @map("end_utc") @db.Timestamptz(3)
+  /// IANA zone the invitee booked in.
+  inviteeTimeZone   String        @map("invitee_time_zone")
+  durationMin       Int           @map("duration_min")
+  /// Snapshot of the event title at booking time.
+  title             String        @db.VarChar(200)
+  /// Snapshot of the chosen location (Phase 5 `Location`).
+  location          Json          @default("null")
+  meetingUrl        String?       @map("meeting_url")
+  /// Google event id (Phase 5 calendar writer).
+  externalEventId   String?       @map("external_event_id")
+  /// Stable across a reschedule chain (M6).
+  icsUid            String        @map("ics_uid")
+  /// RFC 5545 SEQUENCE, bumped on reschedule and cancel.
+  icsSequence       Int           @default(0) @map("ics_sequence")
+  /// Bumped on every change; calendar writes compare it (Phase 5 D6).
+  version           Int           @default(1)
+  idempotencyKey    String?       @unique @map("idempotency_key")
+  /// sha256 of the canonical request body, to refuse a reused key with another body.
+  requestHash       String?       @map("request_hash")
+  /// Chain: the booking this one replaced.
+  rescheduledFromId String?       @unique @map("rescheduled_from_id") @db.Uuid
+  rescheduleCount   Int           @default(0) @map("reschedule_count")
+  cancelReason      String?       @map("cancel_reason") @db.VarChar(1000)
+  /// 'owner' | 'invitee'
+  cancelledBy       String?       @map("cancelled_by")
+  cancelledAt       DateTime?     @map("cancelled_at") @db.Timestamptz(3)
+  /// Private to the owner.
+  ownerNotes        String?       @map("owner_notes") @db.VarChar(5000)
+  /// Set by Phase 7 when an email bounced.
+  emailIssue        Boolean       @default(false) @map("email_issue")
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  eventType       EventType      @relation(fields: [eventTypeId], references: [id])
+  host            User           @relation(fields: [hostId], references: [id])
+  attendees       Attendee[]
+  answers         Answer[]
+  tokens          BookingToken[]
+  events          BookingEvent[]
+  rescheduledFrom Booking?       @relation("Reschedule", fields: [rescheduledFromId], references: [id])
+  rescheduledTo   Booking?       @relation("Reschedule")
+
+  @@index([hostId, startUtc])
+  @@index([hostId, status, startUtc])
+  @@index([icsUid])
+  @@index([eventTypeId, startUtc])
+  @@map("bookings")
+}
+
+model Attendee {
+  id        String  @id @default(uuid()) @db.Uuid
+  bookingId String  @map("booking_id") @db.Uuid
+  name      String  @db.VarChar(100)
+  email     String  @db.Citext
+  /// Guests get the confirmation and .ics, but no manage link (D7).
+  isGuest   Boolean @default(false) @map("is_guest")
+  timeZone  String? @map("time_zone")
+  /// Phase 10.
+  noShow    Boolean @default(false) @map("no_show")
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@unique([bookingId, email])
+  @@index([email])
+  @@map("attendees")
+}
+
+model Answer {
+  id            String @id @default(uuid()) @db.Uuid
+  bookingId     String @map("booking_id") @db.Uuid
+  questionId    String @map("question_id") @db.Uuid
+  /// string | string[] | boolean | number
+  value         Json
+  /// The question label when the booking was made.
+  labelSnapshot String @map("label_snapshot") @db.VarChar(200)
+
+  booking  Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  question Question @relation(fields: [questionId], references: [id])
+
+  @@unique([bookingId, questionId])
+  @@map("answers")
+}
+
+/// Invitee links (manage, .ics). Only the sha256 of the token is stored.
+model BookingToken {
+  id        String              @id @default(uuid()) @db.Uuid
+  bookingId String              @map("booking_id") @db.Uuid
+  purpose   BookingTokenPurpose
+  tokenHash String              @unique @map("token_hash")
+  expiresAt DateTime            @map("expires_at") @db.Timestamptz(3)
+  revokedAt DateTime?           @map("revoked_at") @db.Timestamptz(3)
+  createdAt DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId, purpose])
+  @@map("booking_tokens")
+}
+
+/// Per-booking history (decision D8), append-only.
+model BookingEvent {
+  id        String           @id @default(uuid()) @db.Uuid
+  bookingId String           @map("booking_id") @db.Uuid
+  type      BookingEventType
+  /// 'owner' | 'invitee' | 'system'
+  actor     String
+  detail    Json?
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId, createdAt])
+  @@map("booking_events")
+}
+
+/// Transactional outbox (decision D1): written in the booking transaction, relayed to BullMQ.
+model DomainEvent {
+  id          String    @id @default(uuid()) @db.Uuid
+  /// 'booking.created' | 'booking.rescheduled' | 'booking.cancelled'
+  type        String
+  aggregateId String    @map("aggregate_id") @db.Uuid
+  payload     Json
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  publishedAt DateTime? @map("published_at") @db.Timestamptz(3)
+  attempts    Int       @default(0)
+
+  @@index([publishedAt, createdAt])
+  @@map("domain_events")
 }

@@ -135,3 +135,10 @@ export type {
   IntegrationsView,
 } from './schemas/integrations';
 export * from './locations';
+export * from './booking';
+export type {
+  PublicEventPage,
+  PublicEventSummary,
+  PublicHost,
+  PublicProfilePage,
+} from './schemas/public';

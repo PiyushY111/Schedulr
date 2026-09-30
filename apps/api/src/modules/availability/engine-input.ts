@@ -30,6 +30,8 @@ export interface EngineInputSource {
   schedule: SlotSchedule;
   overrides: readonly SlotOverride[];
   busy: readonly Interval[];
+  /** Starts of this event type's active bookings, for the daily/weekly limits (Phase 6). */
+  existingBookingStarts?: readonly EpochMs[];
   duration: number;
 }
 
@@ -47,8 +49,7 @@ export function toEngineInput(source: EngineInputSource): EngineInput {
       date: override.date as LocalDate,
     })),
     busy: source.busy,
-    // Phase 6 fills this from bookings.
-    existingBookingStarts: [],
+    existingBookingStarts: source.existingBookingStarts ?? [],
     settings: {
       durationMin: duration,
       slotStepMin: settings.slotStepMin ?? duration,

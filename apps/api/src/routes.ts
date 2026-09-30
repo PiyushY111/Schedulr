@@ -19,11 +19,16 @@ import { createEventSettingsController } from './modules/event-types/event-setti
 import { createEventTypesController } from './modules/event-types/event-types.controller';
 import { createEventTypeViews } from './modules/event-types/event-types.mapper';
 import { eventTypesRoutes } from './modules/event-types/event-types.routes';
+import { createHoldsController } from './modules/holds/controller';
+import { holdsRoutes } from './modules/holds/routes';
 import { devFakeCalendarRoutes } from './modules/integrations/dev-fake.routes';
 import { integrationsCallbackRoutes, integrationsRoutes } from './modules/integrations/routes';
 import { metaRoutes } from './modules/meta/routes';
 import { profileRoutes } from './modules/profile/profile.routes';
+import { publicRoutes } from './modules/public/routes';
 import { publicProfileRoutes } from './modules/public-profile/public-profile.routes';
+import { createQuestionsController } from './modules/questions/controller';
+import { questionsRoutes } from './modules/questions/routes';
 import { createOverridesController } from './modules/schedules/overrides.controller';
 import { createSchedulesController } from './modules/schedules/schedules.controller';
 import { schedulesRoutes } from './modules/schedules/schedules.routes';
@@ -65,6 +70,13 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
   mount(router, '/public', publicProfileRoutes(services.publicProfile));
   const availability = createAvailabilityController(services.availability);
   mount(router, '/public', publicSlotsRoutes(availability, services.slotsLimiter));
+  // After /users/:username and the slots route: a username never equals `users` (reserved).
+  mount(
+    router,
+    '/public',
+    holdsRoutes(createHoldsController(services.holds), services.holdLimiter),
+  );
+  mount(router, '/public', publicRoutes(services.publicPages, services.slotsLimiter));
   // Google redirects here; outcomes are redirects to the web app (see integrationsCallbackRoutes).
   mount(
     router,
@@ -89,6 +101,7 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
       createEventSettingsController(services.eventSettings),
     ),
   );
+  mount(owner, '/event-types', questionsRoutes(createQuestionsController(services.questions)));
   mount(
     owner,
     '/schedules',

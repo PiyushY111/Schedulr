@@ -1,0 +1,93 @@
+import { z } from 'zod';
+
+import { timeZoneSchema } from '../schemas/auth';
+
+import { buildBookingSchema, E164 } from './build-booking-schema';
+import type { BuildBookingSchemaInput } from './build-booking-schema';
+
+/** One key per booking attempt (a UUID, reused on network retries). */
+export const IDEMPOTENCY_KEY_HEADER = 'Idempotency-Key';
+
+export const idempotencyKeySchema = z
+  .string('Send an Idempotency-Key header')
+  .regex(/^[A-Za-z0-9_-]{16,128}$/, 'Use 16–128 letters, digits, - or _ as the Idempotency-Key');
+
+const RFC_3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
+const instant = z.string().regex(RFC_3339, 'Use an ISO instant, like 2026-10-05T10:00:00Z');
+
+const durationIn = (durations: readonly number[]) =>
+  z.int().refine((minutes) => durations.includes(minutes), 'Choose one of the listed durations');
+
+export interface BookingRequestInput extends BuildBookingSchemaInput {
+  durations: readonly number[];
+  /** How many locations the event offers (0 = "details will be shared by the host"). */
+  locationCount: number;
+}
+
+/**
+ * `POST /public/bookings/:username/:eventSlug` body: when and how, plus the invitee's form
+ * (nested because the form schema carries refinements). The web app builds the same schema.
+ */
+export function bookingRequestSchemaFor(input: BookingRequestInput) {
+  return z.strictObject({
+    startUtc: instant,
+    durationMin: durationIn(input.durations),
+    /** The invitee's zone (emails, the manage page). */
+    timeZone: timeZoneSchema,
+    locationIndex: z
+      .int()
+      .min(0)
+      .max(Math.max(input.locationCount - 1, 0), 'Choose one of the listed locations')
+      .default(0),
+    /** For "the host calls you" locations. */
+    inviteePhone: z
+      .string()
+      .trim()
+      .regex(E164, 'Use an international number, like +44 20 7946 0958')
+      .optional(),
+    /** The soft hold taken when the slot was picked; released once booked. */
+    holdId: z.uuid('Send the hold id you were given').optional(),
+    form: buildBookingSchema(input),
+  });
+}
+
+export type BookingRequest = z.output<ReturnType<typeof bookingRequestSchemaFor>>;
+
+/** `POST /public/manage/:token/reschedule` body. */
+export function rescheduleRequestSchemaFor(input: { durations: readonly number[] }) {
+  return z.strictObject({
+    startUtc: instant,
+    durationMin: durationIn(input.durations).optional(),
+    timeZone: timeZoneSchema,
+  });
+}
+
+export type RescheduleRequest = z.output<ReturnType<typeof rescheduleRequestSchemaFor>>;
+
+export const cancelRequestSchema = z.strictObject({
+  reason: z.string().trim().max(1000, 'Use at most 1000 characters').optional(),
+});
+
+export type CancelRequest = z.output<typeof cancelRequestSchema>;
+
+/** What the invitee sees about the meeting place (from `resolveLocation`). */
+export interface BookingLocationView {
+  kind: string;
+  label: string;
+  text: string;
+  href: string | null;
+}
+
+/** 201 body of a booking or reschedule. */
+export interface BookingConfirmation {
+  uid: string;
+  startUtc: string;
+  endUtc: string;
+  timeZone: string;
+  title: string;
+  location: BookingLocationView;
+  /** Null only on a late replay whose links are no longer cached (the email still has them). */
+  manageUrl: string | null;
+  icsUrl: string | null;
+  redirectUrl: string | null;
+}

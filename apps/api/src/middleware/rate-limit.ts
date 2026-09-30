@@ -42,6 +42,8 @@ export const RATE_LIMITS = {
   calendarConnectUser: { keyPrefix: 'calendar-connect:user', points: 10, durationSec: HOUR },
   /** "Refresh now": each enqueues an import per calendar. */
   calendarRefreshUser: { keyPrefix: 'calendar-refresh:user', points: 2, durationSec: MINUTE },
+  /** Soft holds per IP: stops one visitor from holding a whole calendar. */
+  holdIp: { keyPrefix: 'hold:ip', points: 20, durationSec: MINUTE },
 } as const satisfies Record<string, RateLimitRule>;
 
 const REDIS_KEY_PREFIX = 'rl';

@@ -9,3 +9,5 @@ export type { EventTypeFixture, RuleFixture, ScheduleFixture } from './factories
 export { DEFAULT_EVENT_SETTINGS, EVENT_SETTINGS_ROUND_TRIP } from './fixtures/event-settings';
 export { createBusyBlock, createCalendar, createCalendarConnection } from './factories/calendar';
 export type { BusyBlockFixture, CalendarFixture, ConnectionFixture } from './factories/calendar';
+export { createAttendee, createBooking, createQuestion, testBookingUid } from './factories/booking';
+export type { BookingFixture } from './factories/booking';

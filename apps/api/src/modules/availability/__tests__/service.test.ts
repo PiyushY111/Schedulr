@@ -55,6 +55,7 @@ function stubRepository(overrides: Partial<SlotsRepository> = {}): SlotsReposito
     findOverrides: vi.fn(() =>
       Promise.resolve([{ date: '2026-10-06', unavailable: true, ranges: [] }]),
     ),
+    findActiveBookings: vi.fn(() => Promise.resolve([])),
     ...overrides,
   };
 }

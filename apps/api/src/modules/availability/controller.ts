@@ -3,6 +3,7 @@ import type { RequestHandler } from 'express';
 import { apiSuccess } from '@scheduler/shared';
 
 import { authOf } from '../../lib/request';
+import { holdViewerOf } from '../holds/controller';
 
 import type { PreviewQuery, SlotsQuery } from './schemas';
 import type { AvailabilityService } from './service';
@@ -16,6 +17,8 @@ export function createAvailabilityController(service: AvailabilityService) {
       username,
       eventSlug,
       req.valid.query as SlotsQuery,
+      // Other visitors' soft holds are hidden; the viewer's own hold stays visible.
+      holdViewerOf(req),
     );
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Cache', cache);

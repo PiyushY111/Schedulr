@@ -2,6 +2,8 @@ import { z } from 'zod';
 
 import { fromIsoDate, toIsoDate } from '@scheduler/db';
 import type { WeekStart } from '@scheduler/db';
+import { fromDbInstant, toDbInstant } from '@scheduler/scheduling';
+import type { Interval } from '@scheduler/scheduling';
 import type { SettingsRow } from '@scheduler/shared';
 
 import type { Database } from '../../lib/db';
@@ -28,6 +30,15 @@ export interface SlotOverride {
   ranges: { startMinute: number; endMinute: number }[];
 }
 
+/** An active booking of the host, with its own event's buffers (Phase 6). */
+export interface SlotBooking {
+  start: number;
+  end: number;
+  eventTypeId: string;
+  bufferBeforeMin: number;
+  bufferAfterMin: number;
+}
+
 export interface SlotsRepository {
   /** Live and active, by the owner's username and the event's slug (both case-insensitive). */
   findPublicEventType: (username: string, slug: string) => Promise<SlotEventType | null>;
@@ -37,6 +48,8 @@ export interface SlotsRepository {
   findSchedule: (ownerId: string, scheduleId: string | null) => Promise<SlotSchedule | null>;
   /** Overrides on host-local dates `from`…`to`, both inclusive. */
   findOverrides: (scheduleId: string, from: string, to: string) => Promise<SlotOverride[]>;
+  /** The host's PENDING/CONFIRMED bookings overlapping `range` (the ones that block time). */
+  findActiveBookings: (hostId: string, range: Interval) => Promise<SlotBooking[]>;
 }
 
 const EVENT_SELECT = {
@@ -101,6 +114,32 @@ export function createSlotsRepository(prisma: Database): SlotsRepository {
           rules: { select: { weekday: true, startMinute: true, endMinute: true } },
         },
       }),
+
+    async findActiveBookings(hostId, range) {
+      const rows = await prisma.booking.findMany({
+        where: {
+          hostId,
+          status: { in: ['PENDING', 'CONFIRMED'] },
+          startUtc: { lt: toDbInstant(range.end) },
+          endUtc: { gt: toDbInstant(range.start) },
+        },
+        select: {
+          startUtc: true,
+          endUtc: true,
+          eventTypeId: true,
+          eventType: {
+            select: { settings: { select: { bufferBeforeMin: true, bufferAfterMin: true } } },
+          },
+        },
+      });
+      return rows.map((row) => ({
+        start: fromDbInstant(row.startUtc),
+        end: fromDbInstant(row.endUtc),
+        eventTypeId: row.eventTypeId,
+        bufferBeforeMin: row.eventType.settings?.bufferBeforeMin ?? 0,
+        bufferAfterMin: row.eventType.settings?.bufferAfterMin ?? 0,
+      }));
+    },
 
     async findOverrides(scheduleId, from, to) {
       const rows = await prisma.dateOverride.findMany({

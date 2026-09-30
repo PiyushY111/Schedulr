@@ -30,6 +30,12 @@ const PUBLIC_ROUTES = new Set([
   'GET /public/users/:username',
   // Public slots (Phase 4 M4): computed from public event settings, rate limited per IP.
   'GET /public/:username/:eventSlug/slots',
+  // Public booking pages (Phase 6 M2): allow-listed fields only, rate limited per IP.
+  'GET /public/:username',
+  // Soft holds (Phase 6 M3): scoped to an anonymous booking session, rate limited per IP.
+  'POST /public/holds',
+  'DELETE /public/holds/:holdId',
+  'GET /public/:username/:eventSlug',
   // Google Calendar connect (Phase 5 M3): single-use state bound to the signed-in owner.
   'GET /integrations/google/callback',
 ]);

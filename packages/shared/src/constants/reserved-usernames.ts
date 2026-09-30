@@ -26,6 +26,10 @@ export const RESERVED_USERNAMES = [
   'w',
   'privacy',
   'terms',
+  // Sub-paths of /api/v1/public (Phase 6): a user with one of these names would shadow them
+  'users',
+  'holds',
+  'bookings',
 ] as const;
 
 const reserved: ReadonlySet<string> = new Set(RESERVED_USERNAMES);

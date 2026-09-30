@@ -50,6 +50,9 @@ import type { EventSettingsService } from './modules/event-types/event-settings.
 import { createEventTypeRepository } from './modules/event-types/event-types.repository';
 import { createEventTypeService } from './modules/event-types/event-types.service';
 import type { EventTypeService } from './modules/event-types/event-types.service';
+import { createHoldRepository } from './modules/holds/repository';
+import { createHoldService } from './modules/holds/service';
+import type { HoldService } from './modules/holds/service';
 import type { CalendarBackend } from './modules/integrations/calendar-backend';
 import { createCalendarBackend } from './modules/integrations/calendar-backend';
 import type { CalendarsService } from './modules/integrations/calendars.service';
@@ -61,8 +64,15 @@ import { createIntegrationsRepository } from './modules/integrations/repository'
 import { createProfileRepository } from './modules/profile/profile.repository';
 import { createProfileService } from './modules/profile/profile.service';
 import type { ProfileService } from './modules/profile/profile.service';
+import { createPublicRepository } from './modules/public/repository';
+import { createPublicService } from './modules/public/service';
+import type { PublicService } from './modules/public/service';
 import type { PublicProfileService } from './modules/public-profile/public-profile.service';
 import { createPublicProfileService } from './modules/public-profile/public-profile.service';
+import { createQuestionRepository } from './modules/questions/repository';
+import type { QuestionRepository } from './modules/questions/repository';
+import { createQuestionService } from './modules/questions/service';
+import type { QuestionService } from './modules/questions/service';
 import { createOverrideRepository } from './modules/schedules/overrides.repository';
 import { createOverrideService } from './modules/schedules/overrides.service';
 import type { OverrideService } from './modules/schedules/overrides.service';
@@ -93,6 +103,11 @@ export interface AppServices {
   eventSettings: EventSettingsService;
   availability: AvailabilityService;
   slotsLimiter: RateLimiterRedis;
+  questions: QuestionService;
+  publicPages: PublicService;
+  holds: HoldService;
+  holdLimiter: RateLimiterRedis;
+  questionRepository: QuestionRepository;
   calendarOAuth: OAuthService;
   calendars: CalendarsService;
   calendarBackend: CalendarBackend;
@@ -209,9 +224,34 @@ export function buildServices(deps: AppDeps): AppServices {
     logger,
   });
 
+  const questionRepository = createQuestionRepository(prisma);
+
   const profiles = createProfileRepository(prisma);
   const media = deps.media ?? selectMedia(env, logger);
   const views = createUserViews((publicId, version) => media.deliveryUrl(publicId, version));
+
+  const holdRepository = createHoldRepository(redis);
+  const availability = createAvailabilityService({
+    repository: createSlotsRepository(prisma),
+    busy: createCalendarBusySource({
+      repository: createBusyRepository(prisma),
+      provider: calendarBackend.provider,
+      tokens: calendarBackend.tokens,
+      redis,
+      syncQueue,
+      clock,
+      logger,
+      staleAfterMin: env.BUSY_STALE_AFTER_MIN,
+    }),
+    clock,
+    assertInput: env.NODE_ENV !== 'production',
+    cache: createSlotsCache(redis, env.SLOTS_CACHE_TTL_SEC, logger),
+    // Other sessions' live holds, hidden from a viewer's slots (never cached).
+    heldBy: async (ownerId, viewer) =>
+      (await holdRepository.active(ownerId, clock.now()))
+        .filter((hold) => hold.sessionId !== viewer)
+        .map(({ start, end }) => ({ start, end })),
+  });
 
   return {
     sessions,
@@ -230,22 +270,23 @@ export function buildServices(deps: AppDeps): AppServices {
       settings: createEventSettingsRepository(prisma, logger),
       onAvailabilityChange,
     }),
-    availability: createAvailabilityService({
-      repository: createSlotsRepository(prisma),
-      busy: createCalendarBusySource({
-        repository: createBusyRepository(prisma),
-        provider: calendarBackend.provider,
-        tokens: calendarBackend.tokens,
-        redis,
-        syncQueue,
-        clock,
-        logger,
-        staleAfterMin: env.BUSY_STALE_AFTER_MIN,
-      }),
+    availability,
+    holds: createHoldService({
+      holds: holdRepository,
+      availability,
       clock,
-      assertInput: env.NODE_ENV !== 'production',
-      cache: createSlotsCache(redis, env.SLOTS_CACHE_TTL_SEC, logger),
+      ttlSec: env.SLOT_HOLD_TTL_SEC,
+      maxPerHost: env.SLOT_HOLD_MAX_PER_HOST,
     }),
+    holdLimiter: createRateLimiter(redis, RATE_LIMITS.holdIp),
+    questions: createQuestionService(questionRepository),
+    publicPages: createPublicService({
+      profiles,
+      events: createPublicRepository(prisma),
+      questions: questionRepository,
+      views,
+    }),
+    questionRepository,
     calendarOAuth,
     calendarBackend,
     calendars: createCalendarsService({

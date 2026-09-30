@@ -28,3 +28,5 @@ export {
   MEET_POLL_DELAY_MS,
 } from './producers/calendar-write';
 export { enqueueCalendarListSync, enqueueFullImport } from './producers/calendar-sync';
+export { BOOKING_EVENT_TYPES, bookingEventPayloadSchemas, isBookingEventType } from './booking-events';
+export type { BookingEventPayload, BookingEventType } from './booking-events';

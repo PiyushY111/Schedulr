@@ -1,0 +1,42 @@
+import type { PublicQuestion } from '../booking/question-types';
+
+import type { EventSettings } from './event-settings';
+
+/** Only what visitors may see; mappers build these field by field (never spread rows). */
+export interface PublicHost {
+  username: string;
+  name: string;
+  bio: string | null;
+  avatarUrl: string | null;
+  timeZone: string;
+}
+
+export interface PublicEventSummary {
+  slug: string;
+  title: string;
+  description: string | null;
+  durations: number[];
+  defaultDuration: number;
+  color: string;
+  /** Kinds only: addresses and phone numbers are shared after booking. */
+  locationKinds: string[];
+}
+
+/** `GET /public/:username` */
+export interface PublicProfilePage extends PublicHost {
+  events: PublicEventSummary[];
+}
+
+/** `GET /public/:username/:eventSlug`: everything the booking page needs. */
+export interface PublicEventPage {
+  host: PublicHost;
+  event: PublicEventSummary & {
+    questions: PublicQuestion[];
+    allowGuests: boolean;
+    maxGuests: number;
+    timeZone: EventSettings['timeZone'];
+    minNoticeMin: number;
+    window: EventSettings['window'];
+    redirectUrl: string | null;
+  };
+}

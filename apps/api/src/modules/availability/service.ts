@@ -1,6 +1,10 @@
 import {
   addDays,
   computeSlots,
+  DAY_MS,
+  fromIsoUtc,
+  MINUTE_MS,
+  pad,
   engineInputSchema,
   groupByLocalDate,
   localDateOf,
@@ -8,7 +12,7 @@ import {
   startOfLocalDay,
   toIsoUtc,
 } from '@scheduler/scheduling';
-import type { Interval } from '@scheduler/scheduling';
+import type { EpochMs, Interval, Slot } from '@scheduler/scheduling';
 import { normaliseUsername, usernameIssue } from '@scheduler/shared';
 import type { SlotsResponse } from '@scheduler/shared';
 
@@ -29,9 +33,40 @@ export interface AvailabilityServiceDeps {
   assertInput: boolean;
   /** Public slots only; the owner preview always computes. */
   cache?: SlotsCache;
+  /**
+   * Time held by other visitors' booking sessions (Phase 6 soft holds), subtracted after the
+   * cache read: holds change every few minutes and are per viewer, so they are never cached.
+   */
+  heldBy?: (ownerId: string, viewerSession: string | null) => Promise<Interval[]>;
 }
 
+/** The viewer of public slots: `null` = no booking session (every hold hides its slot). */
+export type HoldViewer = string | null;
+
 export type CacheStatus = 'HIT' | 'MISS';
+
+/** Slots overlapping held time are removed; a day left with none is dropped (like any empty day). */
+export function withoutHeld(result: SlotsResponse, held: readonly Interval[]): SlotsResponse {
+  if (held.length === 0) return result;
+  const free = (slot: SlotsResponse['days'][number]['slots'][number]) => {
+    const [start, end] = [fromIsoUtc(slot.start), fromIsoUtc(slot.end)];
+    return !held.some((hold) => hold.start < end && start < hold.end);
+  };
+  const days = result.days
+    .map((day) => ({ ...day, slots: day.slots.filter(free) }))
+    .filter((day) => day.slots.length > 0);
+  return { ...result, days };
+}
+
+export type SlotCheck = 'ok' | 'taken' | 'limit' | 'unavailable';
+
+const WEEK_MS = 7 * DAY_MS;
+const ALTERNATIVES_WINDOW_MS = 14 * DAY_MS;
+
+const withoutLimits = (eventType: SlotEventType): SlotEventType => ({
+  ...eventType,
+  settings: { ...eventType.settings, dailyLimit: null, weeklyLimit: null },
+});
 
 /** One message for every case, so a 404 never tells which part was wrong. */
 const notFound = () => new NotFoundError('Not found');
@@ -47,47 +82,86 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
     return duration;
   }
 
-  async function compute(
+  /**
+   * One engine run. Busy time = Google blocks + the host's active bookings, each padded by its
+   * own event's buffers (Phase 4 D7); this event's bookings also count toward its limits.
+   * `ignore` drops inputs to explain a refusal (see `check`).
+   */
+  async function run(
     eventType: SlotEventType,
-    { from, to, tz }: SlotsQuery,
+    range: Interval,
     duration: number,
-  ): Promise<SlotsResponse> {
-    const empty: SlotsResponse = { timeZone: tz, duration, days: [] };
+    ignore: { limits?: boolean; busy?: boolean } = {},
+  ): Promise<Slot[]> {
     const schedule = await repository.findSchedule(
       eventType.ownerId,
       eventType.settings.scheduleId,
     );
-    if (schedule === null) return empty;
-    const range: Interval = {
-      start: startOfLocalDay(from, tz),
-      end: startOfLocalDay(addDays(to, 1), tz),
-    };
-    // An invitee's day can span two host dates: load the host dates a day either side.
+    if (schedule === null) return [];
+    // An invitee's day can span two host dates: load the host dates a day either side. Limits
+    // count whole weeks, so bookings are read a week either side.
     const hostZone = parseZone(schedule.timeZone);
-    const [overrides, busy] = await Promise.all([
+    const around = { start: range.start - WEEK_MS, end: range.end + WEEK_MS };
+    const [overrides, google, bookings] = await Promise.all([
       repository.findOverrides(
         schedule.id,
         addDays(localDateOf(range.start, hostZone), -1),
         addDays(localDateOf(range.end - 1, hostZone), 1),
       ),
-      deps.busy.listBusy(eventType.ownerId, range),
+      ignore.busy === true ? [] : deps.busy.listBusy(eventType.ownerId, range),
+      repository.findActiveBookings(eventType.ownerId, around),
     ]);
+    const booked =
+      ignore.busy === true
+        ? []
+        : bookings.map((b) => pad(b, b.bufferBeforeMin * MINUTE_MS, b.bufferAfterMin * MINUTE_MS));
     const input = toEngineInput({
       now: deps.clock.now(),
       range,
-      eventType,
+      eventType: ignore.limits === true ? withoutLimits(eventType) : eventType,
       schedule,
       overrides,
-      busy,
+      busy: [...google, ...booked],
+      existingBookingStarts: bookings
+        .filter((b) => b.eventTypeId === eventType.id)
+        .map((b) => b.start),
       duration,
     });
     if (deps.assertInput) engineInputSchema.parse(input);
-    const days = groupByLocalDate(computeSlots(input), tz).map((day) => ({
+    return computeSlots(input);
+  }
+
+  async function compute(
+    eventType: SlotEventType,
+    { from, to, tz }: SlotsQuery,
+    duration: number,
+  ): Promise<SlotsResponse> {
+    const range: Interval = {
+      start: startOfLocalDay(from, tz),
+      end: startOfLocalDay(addDays(to, 1), tz),
+    };
+    const days = groupByLocalDate(await run(eventType, range, duration), tz).map((day) => ({
       date: day.date,
       slots: day.slots.map((slot) => ({ start: toIsoUtc(slot.start), end: toIsoUtc(slot.end) })),
     }));
-    return { ...empty, days };
+    return { timeZone: tz, duration, days };
   }
+
+  /** The slots of a day either side of `start` (enough to see whether `start` is offered). */
+  const around = (
+    eventType: SlotEventType,
+    start: EpochMs,
+    duration: number,
+    ignore?: { limits?: boolean; busy?: boolean },
+  ) =>
+    run(
+      eventType,
+      { start: start - DAY_MS, end: start + duration * MINUTE_MS + DAY_MS },
+      duration,
+      ignore,
+    );
+  const offers = (slots: readonly Slot[], start: EpochMs) =>
+    slots.some((slot) => slot.start === start);
 
   /** Malformed or reserved usernames are 404 without a query; inactive and deleted events too. */
   async function publicEventType(username: string, slug: string): Promise<SlotEventType> {
@@ -97,28 +171,66 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
     return eventType;
   }
 
+  /** The public slots as computed (read through the cache), before anyone's holds. */
+  async function offered(username: string, slug: string, query: SlotsQuery) {
+    const eventType = await publicEventType(username, slug);
+    const duration = durationFor(eventType, query.duration);
+    const ownerId = eventType.ownerId;
+    const lookup = await deps.cache?.lookup({
+      ownerId,
+      eventTypeId: eventType.id,
+      duration,
+      timeZone: query.tz,
+      from: query.from,
+      to: query.to,
+    });
+    if (lookup?.value) return { result: lookup.value, cache: 'HIT' as const, ownerId };
+    const result = await compute(eventType, query, duration);
+    if (lookup?.key) await deps.cache?.store(lookup.key, result);
+    return { result, cache: 'MISS' as const, ownerId };
+  }
+
   return {
     publicEventType,
 
+    /** `viewer` undefined: the offered slots as computed (holds ignored, e.g. to create one). */
     async publicSlots(
       username: string,
       slug: string,
       query: SlotsQuery,
+      viewer?: HoldViewer,
     ): Promise<{ result: SlotsResponse; cache: CacheStatus }> {
-      const eventType = await publicEventType(username, slug);
-      const duration = durationFor(eventType, query.duration);
-      const lookup = await deps.cache?.lookup({
-        ownerId: eventType.ownerId,
-        eventTypeId: eventType.id,
+      const { result, cache, ownerId } = await offered(username, slug, query);
+      if (viewer === undefined || deps.heldBy === undefined) return { result, cache };
+      return { result: withoutHeld(result, await deps.heldBy(ownerId, viewer)), cache };
+    },
+
+    /**
+     * Whether `start` is bookable right now, and if not, why: taken by a booking or busy time,
+     * a full day/week, or outside the event's rules (hours, notice, window, step). Never cached:
+     * the booking transaction calls this after taking the host lock.
+     */
+    async check(eventType: SlotEventType, start: EpochMs, duration: number): Promise<SlotCheck> {
+      if (offers(await around(eventType, start, duration), start)) return 'ok';
+      if (offers(await around(eventType, start, duration, { limits: true }), start)) return 'limit';
+      if (offers(await around(eventType, start, duration, { limits: true, busy: true }), start))
+        return 'taken';
+      return 'unavailable';
+    },
+
+    /** Up to `count` free starts after `from`, within two weeks (the SLOT_TAKEN alternatives). */
+    async nextSlots(
+      eventType: SlotEventType,
+      from: EpochMs,
+      duration: number,
+      count = 3,
+    ): Promise<Slot[]> {
+      const slots = await run(
+        eventType,
+        { start: from, end: from + ALTERNATIVES_WINDOW_MS },
         duration,
-        timeZone: query.tz,
-        from: query.from,
-        to: query.to,
-      });
-      if (lookup?.value) return { result: lookup.value, cache: 'HIT' };
-      const result = await compute(eventType, query, duration);
-      if (lookup?.key) await deps.cache?.store(lookup.key, result);
-      return { result, cache: 'MISS' };
+      );
+      return slots.filter((slot) => slot.start > from).slice(0, count);
     },
 
     async preview(
