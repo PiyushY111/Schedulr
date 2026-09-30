@@ -132,7 +132,6 @@ export function createScheduleRepository(prisma: Database, logger?: Logger): Sch
         where: { id, ownerId },
         data: defined(patch),
       });
-      // Phase 4: invalidate slot cache
       return count === 0 ? null : owned(prisma, ownerId, id);
     },
 
@@ -147,7 +146,6 @@ export function createScheduleRepository(prisma: Database, logger?: Logger): Sch
             data: rules.map((rule) => ({ ...rule, scheduleId: id })),
           });
           await tx.schedule.update({ where: { id }, data: { updatedAt: new Date() } });
-          // Phase 4: invalidate slot cache
           return tx.availabilityRule.findMany({
             where: { scheduleId: id },
             select: RULE_FIELDS,
@@ -170,7 +168,6 @@ export function createScheduleRepository(prisma: Database, logger?: Logger): Sch
           where: { ownerId, isDefault: true },
           data: { isDefault: false },
         });
-        // Phase 4: invalidate slot cache
         return tx.schedule.update({
           where: { id },
           data: { isDefault: true },
@@ -186,7 +183,6 @@ export function createScheduleRepository(prisma: Database, logger?: Logger): Sch
         if (target.isDefault) return 'is-default';
         // Settings pointing here fall back to the default (FK ON DELETE SET NULL).
         await tx.schedule.delete({ where: { id } });
-        // Phase 4: invalidate slot cache
         return 'deleted';
       }),
   };

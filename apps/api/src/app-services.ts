@@ -5,6 +5,7 @@ import type { ApiEnv } from '@scheduler/shared/env';
 import type { AppDeps } from './app-deps';
 import { createBackgroundTasks } from './lib/background';
 import type { BackgroundTasks } from './lib/background';
+import { systemClock } from './lib/clock';
 import { isSecureCookieEnv } from './lib/cookies';
 import type { Logger } from './lib/logger';
 import { createCloudinaryMedia } from './lib/media/cloudinary-media';
@@ -32,6 +33,12 @@ import { createLockout } from './modules/auth/lockout';
 import { createPasswordResetService } from './modules/auth/password-reset.service';
 import type { PasswordResetService } from './modules/auth/password-reset.service';
 import { createUserRepository } from './modules/auth/user.repository';
+import { emptyBusySource } from './modules/availability/busy-source';
+import { createSlotsCache } from './modules/availability/cache';
+import { createAvailabilityInvalidator } from './modules/availability/invalidation';
+import { createSlotsRepository } from './modules/availability/repository';
+import type { AvailabilityService } from './modules/availability/service';
+import { createAvailabilityService } from './modules/availability/service';
 import type { AvatarService } from './modules/avatar/avatar.service';
 import { createAvatarService } from './modules/avatar/avatar.service';
 import { createEventSettingsRepository } from './modules/event-types/event-settings.repository';
@@ -45,6 +52,9 @@ import { createProfileService } from './modules/profile/profile.service';
 import type { ProfileService } from './modules/profile/profile.service';
 import type { PublicProfileService } from './modules/public-profile/public-profile.service';
 import { createPublicProfileService } from './modules/public-profile/public-profile.service';
+import { createOverrideRepository } from './modules/schedules/overrides.repository';
+import { createOverrideService } from './modules/schedules/overrides.service';
+import type { OverrideService } from './modules/schedules/overrides.service';
 import { createScheduleRepository } from './modules/schedules/schedules.repository';
 import type { ScheduleService } from './modules/schedules/schedules.service';
 import { createScheduleService } from './modules/schedules/schedules.service';
@@ -67,8 +77,11 @@ export interface AppServices {
   profile: ProfileService;
   publicProfile: PublicProfileService;
   schedules: ScheduleService;
+  overrides: OverrideService;
   eventTypes: EventTypeService;
   eventSettings: EventSettingsService;
+  availability: AvailabilityService;
+  slotsLimiter: RateLimiterRedis;
   usernameCheckLimiter: RateLimiterRedis;
   avatars: AvatarService;
   avatarLimiter: RateLimiterRedis;
@@ -129,9 +142,12 @@ export function buildServices(deps: AppDeps): AppServices {
     webUrl: env.WEB_PUBLIC_URL,
   });
 
+  // Every availability write bumps the owner's slots-cache version.
+  const onAvailabilityChange = createAvailabilityInvalidator(redis, logger);
   const schedules = createScheduleService({
     schedules: createScheduleRepository(prisma, logger),
     logger,
+    onAvailabilityChange,
   });
 
   const google = createGoogleAuthService({
@@ -151,9 +167,29 @@ export function buildServices(deps: AppDeps): AppServices {
     sessions,
     google,
     schedules,
-    eventTypes: createEventTypeService(createEventTypeRepository(prisma, logger)),
+    overrides: createOverrideService({
+      overrides: createOverrideRepository(prisma, logger),
+      onAvailabilityChange,
+    }),
+    eventTypes: createEventTypeService(
+      createEventTypeRepository(prisma, logger),
+      onAvailabilityChange,
+    ),
     eventSettings: createEventSettingsService({
       settings: createEventSettingsRepository(prisma, logger),
+      onAvailabilityChange,
+    }),
+    availability: createAvailabilityService({
+      repository: createSlotsRepository(prisma),
+      busy: emptyBusySource,
+      clock: deps.clock ?? systemClock,
+      assertInput: env.NODE_ENV !== 'production',
+      cache: createSlotsCache(redis, env.SLOTS_CACHE_TTL_SEC, logger),
+    }),
+    slotsLimiter: createRateLimiter(redis, {
+      keyPrefix: 'slots:ip',
+      points: env.PUBLIC_SLOTS_RATE_LIMIT_PER_MIN,
+      durationSec: 60,
     }),
     account: createAccountService({
       users,
@@ -164,7 +200,7 @@ export function buildServices(deps: AppDeps): AppServices {
       emails,
       logger,
     }),
-    profile: createProfileService({ profiles, logger }),
+    profile: createProfileService({ profiles, logger, onAvailabilityChange }),
     publicProfile: createPublicProfileService(profiles, views),
     views,
     avatars: createAvatarService({

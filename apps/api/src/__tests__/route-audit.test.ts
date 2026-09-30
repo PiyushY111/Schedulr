@@ -28,6 +28,8 @@ const PUBLIC_ROUTES = new Set([
   'GET /auth/google/callback',
   // Public profile (M8): public fields only, via toPublicProfile.
   'GET /public/users/:username',
+  // Public slots (Phase 4 M4): computed from public event settings, rate limited per IP.
+  'GET /public/:username/:eventSlug/slots',
 ]);
 
 const deps = stubDeps();

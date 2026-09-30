@@ -2,6 +2,8 @@ import { fromSettingsRow, todayIn, toSettingsRow } from '@scheduler/shared';
 import type { EventSettings } from '@scheduler/shared';
 
 import { fieldError, NotFoundError } from '../../lib/errors';
+import { noInvalidation } from '../availability/invalidation';
+import type { AvailabilityInvalidator } from '../availability/invalidation';
 
 import type { EventSettingsRepository } from './event-settings.repository';
 
@@ -30,6 +32,8 @@ function windowMinutes(window: EventSettings['window'], today: string): number |
 export interface EventSettingsServiceDeps {
   settings: EventSettingsRepository;
   now?: () => Date;
+  /** Runs after a settings save (they shape every slot). */
+  onAvailabilityChange?: AvailabilityInvalidator;
 }
 
 const notFound = () => new NotFoundError('Event type not found');
@@ -37,6 +41,7 @@ const notFound = () => new NotFoundError('Event type not found');
 export function createEventSettingsService({
   settings,
   now = () => new Date(),
+  onAvailabilityChange = noInvalidation,
 }: EventSettingsServiceDeps) {
   /** Rules that need stored data or the owner's clock (the shared schema checked the rest). */
   async function check(ownerId: string, input: EventSettings, ownerTimeZone: string) {
@@ -70,7 +75,7 @@ export function createEventSettingsService({
       await check(ownerId, input, found.ownerTimeZone);
       const saved = await settings.replace(ownerId, eventTypeId, toSettingsRow(input));
       if (saved === null) throw notFound();
-      // Phase 4: invalidate slot cache
+      await onAvailabilityChange(ownerId);
       return fromSettingsRow(saved);
     },
   };

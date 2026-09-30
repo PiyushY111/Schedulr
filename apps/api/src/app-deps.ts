@@ -5,6 +5,7 @@ import type { GoogleIdentityClient } from '@scheduler/integrations';
 import type { ApiEnv } from '@scheduler/shared/env';
 
 import type { BackgroundTasks } from './lib/background';
+import type { Clock } from './lib/clock';
 import type { Database } from './lib/db';
 import type { Logger } from './lib/logger';
 import type { MediaPort } from './lib/media/media-port';
@@ -27,4 +28,6 @@ export interface AppDeps {
   googleIdentity?: GoogleIdentityClient;
   /** Media storage; tests inject FakeMedia. Defaults from CLOUDINARY_* env. */
   media?: MediaPort;
+  /** Wall clock (Phase 4: the slot engine takes `now` as input); tests pass `fixedClock(ms)`. Defaults to `systemClock`. */
+  clock?: Clock;
 }

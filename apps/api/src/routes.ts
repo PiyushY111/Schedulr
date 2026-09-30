@@ -12,6 +12,8 @@ import { authRoutes } from './modules/auth/auth.routes';
 import { createEmailVerificationController } from './modules/auth/email-verification.controller';
 import { googleAuthRoutes } from './modules/auth/google/google-auth.routes';
 import { createPasswordResetController } from './modules/auth/password-reset.controller';
+import { createAvailabilityController } from './modules/availability/controller';
+import { availabilityRoutes, publicSlotsRoutes } from './modules/availability/routes';
 import { avatarRoutes } from './modules/avatar/avatar.routes';
 import { createEventSettingsController } from './modules/event-types/event-settings.controller';
 import { createEventTypesController } from './modules/event-types/event-types.controller';
@@ -20,6 +22,7 @@ import { eventTypesRoutes } from './modules/event-types/event-types.routes';
 import { metaRoutes } from './modules/meta/routes';
 import { profileRoutes } from './modules/profile/profile.routes';
 import { publicProfileRoutes } from './modules/public-profile/public-profile.routes';
+import { createOverridesController } from './modules/schedules/overrides.controller';
 import { createSchedulesController } from './modules/schedules/schedules.controller';
 import { schedulesRoutes } from './modules/schedules/schedules.routes';
 
@@ -58,6 +61,8 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
   mount(router, '/auth', auth, csrf.protect);
 
   mount(router, '/public', publicProfileRoutes(services.publicProfile));
+  const availability = createAvailabilityController(services.availability);
+  mount(router, '/public', publicSlotsRoutes(availability, services.slotsLimiter));
 
   // Owner only: everything below, including unknown paths. Auth runs before CSRF so anonymous
   // callers get 401, not 403.
@@ -76,7 +81,15 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
       createEventSettingsController(services.eventSettings),
     ),
   );
-  mount(owner, '/schedules', schedulesRoutes(createSchedulesController(services.schedules)));
+  mount(
+    owner,
+    '/schedules',
+    schedulesRoutes(
+      createSchedulesController(services.schedules),
+      createOverridesController(services.overrides),
+    ),
+  );
+  mount(owner, '/availability', availabilityRoutes(availability));
   mount(owner, '/', profileRoutes(services.profile, services.usernameCheckLimiter, views));
   mount(router, '/', owner);
   return router;

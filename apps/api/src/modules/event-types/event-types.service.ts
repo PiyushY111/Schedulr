@@ -2,6 +2,8 @@ import { ErrorCode, slugify } from '@scheduler/shared';
 import type { EventTypeCreate, EventTypeUpdate } from '@scheduler/shared';
 
 import { AppError, fieldError, NotFoundError } from '../../lib/errors';
+import { noInvalidation } from '../availability/invalidation';
+import type { AvailabilityInvalidator } from '../availability/invalidation';
 
 import { SlugTakenError } from './event-types.repository';
 import type { EventTypeRepository, SlugChoice } from './event-types.repository';
@@ -29,7 +31,19 @@ const found = <T>(value: T | null): T => {
   return value;
 };
 
-export function createEventTypeService(eventTypes: EventTypeRepository) {
+/**
+ * `onAvailabilityChange` runs after writes that change what can be booked (create, edit, toggle,
+ * delete). Reordering and duplicating (the copy starts inactive) never change the public slots.
+ */
+export function createEventTypeService(
+  eventTypes: EventTypeRepository,
+  onAvailabilityChange: AvailabilityInvalidator = noInvalidation,
+) {
+  const changed = async <T>(ownerId: string, value: T): Promise<T> => {
+    await onAvailabilityChange(ownerId);
+    return value;
+  };
+
   const freeSlug = async (ownerId: string, candidates: () => Iterable<string>, base: string) =>
     firstFree(candidates(), await eventTypes.slugsStartingWith(ownerId, candidatePrefix(base)));
 
@@ -79,22 +93,27 @@ export function createEventTypeService(eventTypes: EventTypeRepository) {
     async create(ownerId: string, { slug, description, ...input }: EventTypeCreate) {
       const create = (choice: SlugChoice) =>
         eventTypes.create(ownerId, { ...input, description: description ?? null, slug: choice });
-      // Phase 4: invalidate slot cache
-      if (slug !== undefined) return withExplicitSlug(ownerId, slug, () => create(slug));
+      if (slug !== undefined) {
+        return changed(ownerId, await withExplicitSlug(ownerId, slug, () => create(slug)));
+      }
       const base = slugify(input.title);
-      return retryingSlug(() => create(firstFreeOf(() => slugCandidates(base), base)));
+      return changed(
+        ownerId,
+        await retryingSlug(() => create(firstFreeOf(() => slugCandidates(base), base))),
+      );
     },
 
     async update(ownerId: string, id: string, patch: EventTypeUpdate) {
       await checkDurations(ownerId, id, patch);
       const write = async () => found(await eventTypes.update(ownerId, id, patch));
-      // Phase 4: invalidate slot cache
-      return patch.slug === undefined ? write() : withExplicitSlug(ownerId, patch.slug, write);
+      const saved = await (patch.slug === undefined
+        ? write()
+        : withExplicitSlug(ownerId, patch.slug, write));
+      return changed(ownerId, saved);
     },
 
     setActive: async (ownerId: string, id: string, active: boolean) =>
-      // Phase 4: invalidate slot cache
-      found(await eventTypes.setActive(ownerId, id, active)),
+      changed(ownerId, found(await eventTypes.setActive(ownerId, id, active))),
 
     async duplicate(ownerId: string, id: string) {
       const source = found(await eventTypes.findById(ownerId, id));
@@ -106,7 +125,7 @@ export function createEventTypeService(eventTypes: EventTypeRepository) {
 
     async delete(ownerId: string, id: string): Promise<void> {
       if (!(await eventTypes.softDelete(ownerId, id))) throw notFound();
-      // Phase 4: invalidate slot cache
+      await onAvailabilityChange(ownerId);
     },
 
     async reorder(ownerId: string, ids: readonly string[]) {

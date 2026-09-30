@@ -3,20 +3,33 @@ import type { ScheduleCreate, ScheduleUpdate, WeeklyRule } from '@scheduler/shar
 
 import { AppError, NotFoundError } from '../../lib/errors';
 import type { Logger } from '../../lib/logger';
+import { noInvalidation } from '../availability/invalidation';
+import type { AvailabilityInvalidator } from '../availability/invalidation';
 
 import type { ScheduleRepository } from './schedules.repository';
 
 export interface ScheduleServiceDeps {
   schedules: ScheduleRepository;
   logger: Logger;
+  /** Runs after every schedule write (the first schedule becomes the default). */
+  onAvailabilityChange?: AvailabilityInvalidator;
 }
 
 const notFound = () => new NotFoundError('Schedule not found');
 
-export function createScheduleService({ schedules, logger }: ScheduleServiceDeps) {
+export function createScheduleService({
+  schedules,
+  logger,
+  onAvailabilityChange = noInvalidation,
+}: ScheduleServiceDeps) {
   const found = <T>(value: T | null): T => {
     if (value === null) throw notFound();
     return value;
+  };
+  const changed = async <T>(ownerId: string, value: T | null): Promise<T> => {
+    const saved = found(value);
+    await onAvailabilityChange(ownerId);
+    return saved;
   };
 
   return {
@@ -39,17 +52,17 @@ export function createScheduleService({ schedules, logger }: ScheduleServiceDeps
     async create(ownerId: string, { copyFromId, ...input }: ScheduleCreate) {
       const rules =
         copyFromId === undefined ? [] : found(await schedules.findById(ownerId, copyFromId)).rules;
-      return schedules.create(ownerId, { ...input, rules });
+      return changed(ownerId, await schedules.create(ownerId, { ...input, rules }));
     },
 
     update: async (ownerId: string, id: string, patch: ScheduleUpdate) =>
-      found(await schedules.update(ownerId, id, patch)),
+      changed(ownerId, await schedules.update(ownerId, id, patch)),
 
     replaceRules: async (ownerId: string, id: string, rules: WeeklyRule[]) =>
-      found(await schedules.replaceRules(ownerId, id, rules)),
+      changed(ownerId, await schedules.replaceRules(ownerId, id, rules)),
 
     setDefault: async (ownerId: string, id: string) =>
-      found(await schedules.setDefault(ownerId, id)),
+      changed(ownerId, await schedules.setDefault(ownerId, id)),
 
     async delete(ownerId: string, id: string): Promise<void> {
       const outcome = await schedules.delete(ownerId, id);
@@ -61,6 +74,7 @@ export function createScheduleService({ schedules, logger }: ScheduleServiceDeps
           'Make another schedule the default before deleting this one',
         );
       }
+      await onAvailabilityChange(ownerId);
     },
   };
 }

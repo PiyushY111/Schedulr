@@ -5,6 +5,8 @@ import { AppError } from '../../lib/errors';
 import type { Logger } from '../../lib/logger';
 import { UniqueViolationError } from '../auth/user.repository';
 import type { UserRecord } from '../auth/user.repository';
+import { noInvalidation } from '../availability/invalidation';
+import type { AvailabilityInvalidator } from '../availability/invalidation';
 import type { AuthContext } from '../sessions/auth-context';
 
 import type { ProfileRepository } from './profile.repository';
@@ -20,9 +22,12 @@ const usernameTaken = () =>
 export function createProfileService({
   profiles,
   logger,
+  onAvailabilityChange = noInvalidation,
 }: {
   profiles: ProfileRepository;
   logger: Logger;
+  /** Runs after a preferences save: the week start decides weekly limits. */
+  onAvailabilityChange?: AvailabilityInvalidator;
 }) {
   return {
     async updateProfile(auth: AuthContext, patch: ProfileUpdate): Promise<UserRecord> {
@@ -41,8 +46,11 @@ export function createProfileService({
       }
     },
 
-    updatePreferences: (auth: AuthContext, patch: PreferencesUpdate): Promise<UserRecord> =>
-      profiles.updatePreferences(auth.userId, patch),
+    async updatePreferences(auth: AuthContext, patch: PreferencesUpdate): Promise<UserRecord> {
+      const user = await profiles.updatePreferences(auth.userId, patch);
+      await onAvailabilityChange(auth.userId);
+      return user;
+    },
 
     /** The owner's own username counts as available (renaming to itself is a no-op). */
     async usernameAvailability(auth: AuthContext, raw: string): Promise<UsernameAvailability> {

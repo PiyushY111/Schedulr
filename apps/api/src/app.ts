@@ -13,6 +13,7 @@ import { notFound } from './middleware/not-found';
 import { requestId } from './middleware/request-id';
 import { requireAuth } from './middleware/require-auth';
 import { requireOwner } from './middleware/require-owner';
+import { responseTime } from './middleware/response-time';
 import { requireSameOrigin } from './middleware/same-origin';
 import { sessionMiddleware } from './middleware/session';
 import { createHealthRepository } from './modules/health/repository';
@@ -37,6 +38,7 @@ export function createApp(deps: AppDeps): Express {
   app.set('trust proxy', deps.env.TRUST_PROXY);
 
   app.use(requestId());
+  if (deps.env.NODE_ENV !== 'production') app.use(responseTime());
   app.use(
     pinoHttp({
       logger: deps.logger,
