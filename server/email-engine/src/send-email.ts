@@ -1,0 +1,152 @@
+import { randomUUID } from 'node:crypto';
+
+import { z } from 'zod';
+
+import type { TemplateData, TemplateKey } from '@scheduler/email-templates';
+
+import { CATEGORY_PRIORITY } from './categories';
+import { CategoryMismatchError, DedupeConflictError, InvalidRecipientError } from './errors';
+import type {
+  Clock,
+  EmailQueue,
+  EmailStore,
+  EngineLogger,
+  MessageRef,
+  NewMessage,
+  TemplateRenderer,
+} from './ports';
+import { isSuppressed } from './suppression';
+import type { EmailCategory, EmailStatus } from './types';
+
+export interface SendEmailInput<K extends TemplateKey> {
+  template: K;
+  to: { email: string; name?: string | undefined };
+  /** Typed from the registry and validated with its schema. */
+  data: TemplateData<K>;
+  /** Must equal the registry's category for `template` (asserted). */
+  category: EmailCategory;
+  bookingId?: string | undefined;
+  /** Idempotency: the same key returns the same message and never sends twice. */
+  dedupeKey?: string | undefined;
+  /** Optional delayed send (reminders use their own job). */
+  sendAt?: Date | undefined;
+  /** Phase 15. */
+  locale?: string | undefined;
+  /** From display name (`Asha Rao via Scheduler`); default: the configured sender name. */
+  fromName?: string | undefined;
+  replyTo?: string | undefined;
+  /** Booking invites: the .ics (Phase 6 builder); its METHOD must equal `method`. */
+  calendar?: { method: 'REQUEST' | 'CANCEL'; ics: string } | undefined;
+  /** REMINDER only: adds List-Unsubscribe / List-Unsubscribe-Post (createUnsubscribeToken). */
+  unsubscribeToken?: string | undefined;
+}
+
+export interface SendEmailResult {
+  messageId: string;
+  status: EmailStatus;
+  deduped: boolean;
+}
+
+export interface SendEmailDeps {
+  store: EmailStore;
+  queue: EmailQueue;
+  renderer: TemplateRenderer;
+  clock: Clock;
+  logger: EngineLogger;
+  sender: { fromEmail: string; fromName: string; domain: string };
+}
+
+export type SendEmail = <K extends TemplateKey>(
+  input: SendEmailInput<K>,
+) => Promise<SendEmailResult>;
+
+const recipientSchema = z.email();
+
+const deduped = ({ id, status }: MessageRef): SendEmailResult => ({
+  messageId: id,
+  status,
+  deduped: true,
+});
+
+/**
+ * The one way to send an email: validates, dedupes, checks suppression, renders, stores the
+ * message with a QUEUED (or SUPPRESSED) event in one transaction, then enqueues delivery.
+ *
+ * Transactional outbox: the row is the source of truth. If enqueueing fails the caller still gets
+ * its result and the message stays QUEUED; the outbox sweeper enqueues it within a minute or two.
+ */
+export function createSendEmail(deps: SendEmailDeps): SendEmail {
+  const { store, queue, renderer, clock, logger, sender } = deps;
+
+  async function insertOnce(message: NewMessage): Promise<SendEmailResult | MessageRef> {
+    try {
+      return await store.insertMessage(message, { type: message.status });
+    } catch (error) {
+      // Lost a race with a concurrent call carrying the same key: that message is ours too.
+      if (!(error instanceof DedupeConflictError)) throw error;
+      const winner = await store.findByDedupeKey(error.dedupeKey);
+      if (winner === null) throw error;
+      return deduped(winner);
+    }
+  }
+
+  return async function sendEmail(input) {
+    renderer.parse(input.template, input.data);
+    const expected = renderer.categoryOf(input.template);
+    if (expected !== null && expected !== input.category) {
+      throw new CategoryMismatchError(input.template, expected, input.category);
+    }
+    if (!recipientSchema.safeParse(input.to.email).success) throw new InvalidRecipientError();
+    if (input.unsubscribeToken !== undefined && input.category !== 'REMINDER') {
+      throw new TypeError('Only REMINDER mail carries an unsubscribe token');
+    }
+
+    if (input.dedupeKey !== undefined) {
+      const existing = await store.findByDedupeKey(input.dedupeKey);
+      if (existing !== null) return deduped(existing);
+    }
+
+    const suppressed = await isSuppressed(store, input.to.email, input.category);
+    const rendered = await renderer.render(input.template, input.data);
+    const now = clock.now();
+    const sendAt = input.sendAt?.getTime() ?? now;
+    const id = randomUUID();
+    const stored = await insertOnce({
+      id,
+      messageIdHdr: `<${id}@${sender.domain}>`,
+      toEmail: input.to.email,
+      toName: input.to.name ?? null,
+      fromEmail: sender.fromEmail,
+      fromName: input.fromName ?? null,
+      replyTo: input.replyTo ?? null,
+      subject: rendered.subject,
+      category: input.category,
+      templateKey: input.template,
+      dedupeKey: input.dedupeKey ?? null,
+      status: suppressed ? 'SUPPRESSED' : 'QUEUED',
+      nextAttemptAt: suppressed ? null : sendAt,
+      htmlBody: rendered.html,
+      textBody: rendered.text,
+      icsMethod: input.calendar?.method ?? null,
+      icsBody: input.calendar?.ics ?? null,
+      unsubscribeToken: input.unsubscribeToken ?? null,
+      bookingId: input.bookingId ?? null,
+    });
+    if ('deduped' in stored) return stored;
+
+    if (stored.status === 'QUEUED') {
+      try {
+        await queue.enqueueDeliver(stored.id, {
+          priority: CATEGORY_PRIORITY[input.category],
+          delayMs: Math.max(0, sendAt - now),
+        });
+      } catch (error) {
+        logger.error(
+          { err: error, messageId: stored.id },
+          'Could not enqueue email delivery; the outbox sweeper will retry',
+        );
+      }
+    }
+    return { messageId: stored.id, status: stored.status, deduped: false };
+  };
+}

@@ -2,7 +2,8 @@
  * The mail-sending contract. Auth emails use it from Phase 2 through the dev adapter; the Phase 7
  * engine implements the same port, so callers never change.
  */
-export type EmailCategory = 'auth' | 'booking' | 'reminder' | 'system';
+/** Phase 2 port categories; M6 maps them onto the engine's EmailCategory. */
+export type MailerCategory = 'auth' | 'booking' | 'reminder' | 'system';
 
 export interface EmailAttachment {
   filename: string;
@@ -17,7 +18,7 @@ export interface OutboundEmail {
   subject: string;
   html: string;
   text: string;
-  category: EmailCategory;
+  category: MailerCategory;
   headers?: Record<string, string>;
   /** Stable id for the logical message; the Phase 7 engine uses it to drop duplicates. */
   dedupeKey?: string;

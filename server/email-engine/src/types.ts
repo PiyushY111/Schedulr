@@ -1,0 +1,41 @@
+import type { EmailCategory } from '@scheduler/email-templates';
+
+/**
+ * Engine vocabulary. Same values as the Prisma enums (server/db), declared here so engine logic
+ * depends on the EmailStore port only, never on the database (Phase 7 D2).
+ */
+export type { EmailCategory };
+
+export const EMAIL_STATUSES = [
+  'QUEUED',
+  'SENDING',
+  'DEFERRED',
+  'SENT',
+  'BOUNCED',
+  'COMPLAINED',
+  'FAILED',
+  'SUPPRESSED',
+  'CANCELLED',
+] as const;
+export type EmailStatus = (typeof EMAIL_STATUSES)[number];
+
+export type EmailEventType =
+  | 'QUEUED'
+  | 'SUPPRESSED'
+  | 'SENDING'
+  | 'DEFERRED'
+  | 'SENT'
+  | 'BOUNCED_SYNC'
+  | 'BOUNCED_ASYNC'
+  | 'COMPLAINED'
+  | 'FAILED'
+  | 'CANCELLED'
+  | 'UNSUBSCRIBED'
+  | 'THROTTLED'
+  | 'REQUEUED';
+
+export type SuppressionScope = 'ALL' | 'REMINDER';
+export type SuppressionReason = 'HARD_BOUNCE' | 'COMPLAINT' | 'UNSUBSCRIBE' | 'MANUAL';
+
+/** JSON-safe event detail: `{ smtpCode, enhancedStatus, response, mxHost, dsnAction, ... }`. */
+export type EventDetail = Readonly<Record<string, string | number | boolean | null>>;
