@@ -97,3 +97,19 @@ export async function registerOutboxRelay(domainEventsQueue: Queue, logger: Logg
     'Registered the outbox relay',
   );
 }
+
+export const EMAIL_SWEEP_SCHEDULER_ID = 'email:sweep-outbox';
+/** Phase 7 M1: orphaned QUEUED / DEFERRED / stuck SENDING messages are re-enqueued within ~2 min. */
+export const EMAIL_SWEEP_EVERY_MS = 60_000;
+
+export async function registerEmailSweeper(emailQueue: Queue, logger: Logger): Promise<void> {
+  await emailQueue.upsertJobScheduler(
+    EMAIL_SWEEP_SCHEDULER_ID,
+    { every: EMAIL_SWEEP_EVERY_MS },
+    { name: 'sweep-outbox', data: {}, opts: { removeOnComplete: true, removeOnFail: 100 } },
+  );
+  logger.info(
+    { scheduler: EMAIL_SWEEP_SCHEDULER_ID, everyMs: EMAIL_SWEEP_EVERY_MS },
+    'Registered the email outbox sweeper',
+  );
+}

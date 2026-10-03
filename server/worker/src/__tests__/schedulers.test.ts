@@ -6,9 +6,12 @@ import { flushTestRedis } from '@scheduler/testing';
 
 import {
   CALENDAR_REFRESH_SCHEDULER_ID,
+  EMAIL_SWEEP_EVERY_MS,
+  EMAIL_SWEEP_SCHEDULER_ID,
   OUTBOX_RELAY_EVERY_MS,
   OUTBOX_RELAY_SCHEDULER_ID,
   registerCalendarSchedulers,
+  registerEmailSweeper,
   registerOutboxRelay,
   registerSchedulers,
   SCHEDULER_IDS,
@@ -143,6 +146,39 @@ describe('registerOutboxRelay', () => {
 
     expect(schedulers.map((s) => [s.key, s.name, Number(s.every)])).toEqual([
       [OUTBOX_RELAY_SCHEDULER_ID, 'relay', OUTBOX_RELAY_EVERY_MS],
+    ]);
+  });
+});
+
+describe('registerEmailSweeper', () => {
+  let redis: Redis;
+  let queue: Queue;
+
+  beforeAll(() => {
+    redis = getTestRedis();
+  });
+
+  afterAll(async () => {
+    await redis.quit();
+  });
+
+  beforeEach(async () => {
+    await flushTestRedis(redis);
+    queue = createTestQueue('email', redis);
+  });
+
+  afterEach(async () => {
+    await queue.close();
+  });
+
+  it('sweeps the email outbox every minute, once however often the worker restarts', async () => {
+    await registerEmailSweeper(queue, silentLogger);
+    await registerEmailSweeper(queue, silentLogger);
+
+    const schedulers = await queue.getJobSchedulers();
+
+    expect(schedulers.map((s) => [s.key, s.name, Number(s.every)])).toEqual([
+      [EMAIL_SWEEP_SCHEDULER_ID, 'sweep-outbox', EMAIL_SWEEP_EVERY_MS],
     ]);
   });
 });

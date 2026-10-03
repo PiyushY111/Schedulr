@@ -1,4 +1,8 @@
 {
   "extends": "@scheduler/config/tsconfig/node.json",
+  "compilerOptions": {
+    // @scheduler/email-templates (via the email engine) ships TSX source.
+    "jsx": "react-jsx"
+  },
   "include": ["src", "vitest.config.ts", "tsup.config.ts"]
 }

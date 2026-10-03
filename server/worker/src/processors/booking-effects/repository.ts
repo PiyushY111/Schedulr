@@ -41,6 +41,13 @@ export interface EffectsView {
   location: LocationSnapshot;
   meetingUrl: string | null;
   cancelReason: string | null;
+  /** Phase 7 email templates. */
+  cancelledBy: 'owner' | 'invitee' | null;
+  hostUsername: string;
+  hostTimeFormat: 'H12' | 'H24';
+  eventSlug: string;
+  /** The replaced booking's time (reschedule emails show it struck through). */
+  previous: { start: EpochMs; end: EpochMs } | null;
   attendees: { name: string; email: string; isGuest: boolean }[];
   answers: { labelSnapshot: string; value: unknown }[];
   /** The first booking of the reschedule chain: the calendar event is keyed by it. */
@@ -75,7 +82,10 @@ const viewSelect = {
   location: true,
   meetingUrl: true,
   cancelReason: true,
-  host: { select: { name: true, email: true, timeZone: true } },
+  cancelledBy: true,
+  host: { select: { name: true, email: true, timeZone: true, username: true, timeFormat: true } },
+  eventType: { select: { slug: true } },
+  rescheduledFrom: { select: { startUtc: true, endUtc: true } },
   attendees: { select: { name: true, email: true, isGuest: true }, orderBy: { isGuest: 'asc' } },
   answers: { select: { labelSnapshot: true, value: true } },
   events: { where: { type: 'CALENDAR_FAILED' }, select: { detail: true } },
@@ -142,6 +152,18 @@ export function createBookingEffectsRepository(prisma: Database, clock: Clock = 
         location: snapshot.success ? snapshot.data : { location: null, inviteePhone: null },
         meetingUrl: row.meetingUrl,
         cancelReason: row.cancelReason,
+        cancelledBy:
+          row.cancelledBy === 'owner' || row.cancelledBy === 'invitee' ? row.cancelledBy : null,
+        hostUsername: row.host.username,
+        hostTimeFormat: row.host.timeFormat,
+        eventSlug: row.eventType.slug,
+        previous:
+          row.rescheduledFrom === null
+            ? null
+            : {
+                start: fromDbInstant(row.rescheduledFrom.startUtc),
+                end: fromDbInstant(row.rescheduledFrom.endUtc),
+              },
         attendees: row.attendees,
         answers: row.answers,
         rootBookingId: rootBookingId ?? row.id,

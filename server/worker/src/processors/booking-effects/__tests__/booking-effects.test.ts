@@ -3,8 +3,9 @@ import type { Redis } from 'ioredis';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type { PrismaClient } from '@scheduler/db';
-import { MailerError } from '@scheduler/email-engine';
-import type { MailerPort, OutboundEmail } from '@scheduler/email-engine';
+import { createEmailQueue, createSendEmail, templateRenderer } from '@scheduler/email-engine';
+import type { SendEmail } from '@scheduler/email-engine';
+import { createPrismaEmailStore } from '@scheduler/email-engine/store';
 import type {
   BookingEmailPayload,
   CalendarWriteSnapshot,
@@ -42,6 +43,7 @@ const SETTINGS = {
   webUrl: 'https://app.test',
   apiUrl: 'https://api.test',
   organizerEmail: 'no-reply@scheduler.test',
+  senderName: 'Scheduler',
 };
 
 let prisma: PrismaClient;
@@ -68,16 +70,24 @@ function recorder() {
   return { calls, sinks };
 }
 
-function fakeMailer(failure?: MailerError): MailerPort & { sent: OutboundEmail[] } {
-  const sent: OutboundEmail[] = [];
-  return {
-    sent,
-    send: (email) => {
-      if (failure) return Promise.reject(failure);
-      sent.push(email);
-      return Promise.resolve({ messageId: `m${String(sent.length)}` });
+/** The real engine over the test database; delivery (the mailer's job) is a no-op here. */
+function engine(now: number): SendEmail {
+  return createSendEmail({
+    store: createPrismaEmailStore(prisma),
+    queue: createEmailQueue({
+      name: 'email-delivery',
+      add: () => Promise.resolve(),
+      getJob: () => Promise.resolve(undefined),
+    }),
+    renderer: templateRenderer,
+    clock: { now: () => now },
+    logger: silentLogger,
+    sender: {
+      fromEmail: 'notifications@scheduler.test',
+      fromName: 'Scheduler',
+      domain: 'scheduler.test',
     },
-  };
+  });
 }
 
 const context = () => ({ prisma, logger: silentLogger });
@@ -280,59 +290,76 @@ describe('calendar write sink', () => {
   });
 });
 
-describe('booking emails', () => {
+describe('booking emails (through the Phase 7 engine)', () => {
+  type Kind = BookingEmailPayload['kind'];
+  type Audience = BookingEmailPayload['audience'];
   const email = (
     bookingId: string,
-    audience: 'invitee' | 'owner' = 'invitee',
+    audience: Audience = 'invitee',
     links?: BookingEmailPayload['links'],
+    kind: Kind = 'confirmation',
   ): Job =>
     ({
-      id: `mail_confirmation_${audience}_${bookingId}_v1_`,
+      id: `mail_${kind}_${audience}_${bookingId}_v1_`,
       name: 'booking-email',
       data: {
         bookingId,
         version: 1,
-        kind: 'confirmation',
+        kind,
         audience,
-        to: audience === 'owner' ? ownerEmail : 'alice@example.com',
+        to:
+          audience === 'owner'
+            ? ownerEmail
+            : audience === 'guest'
+              ? 'kim@example.com'
+              : 'alice@example.com',
         ...(links ? { links } : {}),
       },
     }) as unknown as Job;
-  const handler = (mailer: MailerPort, now = Date.now()) =>
+  const handler = (now = Date.now()) =>
     createBookingEmailHandler({
       repository: createBookingEffectsRepository(prisma),
-      mailer,
+      sendEmail: engine(now),
+      cancelPending: (bookingId, keys, at) =>
+        createPrismaEmailStore(prisma).cancelPending(bookingId, keys, at),
       cipher,
-      redis,
       clock: fixedClock(now),
       settings: SETTINGS,
     });
+  const messages = (bookingId: string) =>
+    prisma.emailMessage.findMany({ where: { bookingId }, orderBy: { createdAt: 'asc' } });
 
-  it('waits for the Meet link, then sends it with the .ics and the decrypted manage link, once', async () => {
+  it('waits for the Meet link, then stores it with the invite and the decrypted manage link, once', async () => {
     const row = await booking({ meet: true, destination: true });
-    const mailer = fakeMailer();
     const links = { manage: cipher.encrypt('manage-token', `booking:${row.id}:manage`) };
 
-    await expect(
-      handler(mailer)(email(row.id, 'invitee', links), context()),
-    ).rejects.toBeInstanceOf(WaitingForMeetLinkError);
+    await expect(handler()(email(row.id, 'invitee', links), context())).rejects.toBeInstanceOf(
+      WaitingForMeetLinkError,
+    );
     await prisma.booking.update({
       where: { id: row.id },
       data: { meetingUrl: 'https://meet.google.com/abc-defg-hij' },
     });
-    await handler(mailer)(email(row.id, 'invitee', links), context());
-    const again = await handler(mailer)(email(row.id, 'invitee', links), context());
+    const first = await handler()(email(row.id, 'invitee', links), context());
+    const again = await handler()(email(row.id, 'invitee', links), context());
 
-    expect(mailer.sent).toHaveLength(1);
-    const [sent] = mailer.sent;
-    expect(sent?.subject).toBe('Confirmed: Intro with Piyush');
-    expect(sent?.text).toContain('https://meet.google.com/abc-defg-hij');
-    expect(sent?.text).toContain('https://app.test/manage/manage-token');
-    expect(sent?.attachments?.[0]).toMatchObject({ filename: 'meeting.ics', method: 'REQUEST' });
-    expect(sent?.attachments?.[0]?.content).toContain(
-      'LOCATION:https://meet.google.com/abc-defg-hij',
-    );
-    expect(again).toEqual({ status: 'already_sent' });
+    const [stored, ...rest] = await messages(row.id);
+    expect(rest).toEqual([]);
+    expect(stored).toMatchObject({
+      templateKey: 'booking.confirmed.invitee',
+      category: 'TRANSACTIONAL',
+      toEmail: 'alice@example.com',
+      subject: 'Confirmed: Intro with Piyush',
+      dedupeKey: `booking:${row.id}:confirmed:invitee`,
+      fromName: 'Piyush via Scheduler',
+      replyTo: ownerEmail,
+      icsMethod: 'REQUEST',
+    });
+    expect(stored?.textBody).toContain('https://meet.google.com/abc-defg-hij');
+    expect(stored?.textBody).toContain('https://app.test/manage/manage-token');
+    expect(stored?.icsBody).toContain('LOCATION:https://meet.google.com/abc-defg-hij');
+    expect(first).toMatchObject({ deduped: false });
+    expect(again).toMatchObject({ deduped: true, messageId: stored?.id });
     expect(
       (await prisma.bookingEvent.findMany({ where: { bookingId: row.id } })).map((e) => e.type),
     ).toEqual(['EMAIL_SENT']);
@@ -345,43 +372,110 @@ describe('booking emails', () => {
       version: 1,
       error: 'no_destination',
     });
-    const mailer = fakeMailer();
 
-    await handler(mailer)(email(row.id, 'owner'), context());
+    await handler()(email(row.id, 'owner'), context());
 
-    expect(mailer.sent[0]?.text).toContain('The video link will follow');
-    expect(mailer.sent[0]?.text).toContain('Invitee: Alice');
-    expect(
-      (
-        await prisma.bookingEvent.findMany({
-          where: { bookingId: row.id },
-          orderBy: { createdAt: 'asc' },
-        })
-      ).map((e) => e.type),
-    ).toEqual(['CALENDAR_FAILED', 'EMAIL_SENT']);
+    const [stored] = await messages(row.id);
+    expect(stored).toMatchObject({
+      templateKey: 'booking.confirmed.owner',
+      replyTo: 'alice@example.com',
+    });
+    expect(stored?.textBody).toMatch(/link will follow/i);
+    expect(stored?.textBody).toContain('Alice (alice@example.com)');
+    expect(stored?.textBody).toContain(`https://app.test/app/bookings?booking=${row.uid}`);
   });
 
   it('stops waiting after a minute', async () => {
     const row = await booking({ meet: true, destination: true });
-    const mailer = fakeMailer();
 
-    await handler(mailer, Date.now() + 61_000)(email(row.id, 'owner'), context());
+    await handler(Date.now() + 61_000)(email(row.id, 'owner'), context());
 
-    expect(mailer.sent).toHaveLength(1);
+    expect(await messages(row.id)).toHaveLength(1);
   });
 
-  it('records a permanent mail failure and gives up', async () => {
+  it('a guest gets the invitee confirmation without a manage link, keyed by address', async () => {
     const row = await booking();
 
-    await expect(
-      handler(fakeMailer(new MailerError('550 no such user', { permanent: true })))(
-        email(row.id),
-        context(),
-      ),
-    ).rejects.toThrow('550');
+    await handler()(email(row.id, 'guest'), context());
+
+    const [stored] = await messages(row.id);
+    expect(stored).toMatchObject({
+      toEmail: 'kim@example.com',
+      dedupeKey: `booking:${row.id}:confirmed:guest:kim@example.com`,
+    });
+    expect(stored?.textBody).not.toContain('Reschedule or cancel');
+  });
+
+  it('two reschedules make two messages per audience (the sequence differs)', async () => {
+    const original = await booking();
+    const moved = await booking();
+    await prisma.booking.update({ where: { id: original.id }, data: { status: 'RESCHEDULED' } });
+    await prisma.booking.update({
+      where: { id: moved.id },
+      data: { rescheduledFromId: original.id, icsSequence: 1 },
+    });
+
+    for (const audience of ['invitee', 'owner'] as const)
+      await handler()(email(moved.id, audience, undefined, 'rescheduled'), context());
+    await prisma.booking.update({ where: { id: moved.id }, data: { icsSequence: 2 } });
+    for (const audience of ['invitee', 'owner'] as const)
+      await handler()(email(moved.id, audience, undefined, 'rescheduled'), context());
+
+    const stored = await messages(moved.id);
+    expect(stored.map((m) => m.dedupeKey)).toEqual([
+      `booking:${moved.id}:rescheduled:1:invitee`,
+      `booking:${moved.id}:rescheduled:1:owner`,
+      `booking:${moved.id}:rescheduled:2:invitee`,
+      `booking:${moved.id}:rescheduled:2:owner`,
+    ]);
+    expect(stored[0]?.textBody).toMatch(/Previously: .+/);
+  });
+
+  it('a cancellation carries METHOD:CANCEL and cancels the pending stale mail', async () => {
+    const row = await booking();
+    await handler()(email(row.id), context());
+    const [confirmation] = await messages(row.id);
+    await prisma.emailMessage.update({
+      where: { id: confirmation?.id ?? '' },
+      data: { status: 'DEFERRED' },
+    });
+    await prisma.booking.update({
+      where: { id: row.id },
+      data: {
+        status: 'CANCELLED',
+        cancelledAt: new Date(),
+        cancelledBy: 'invitee',
+        cancelReason: 'Clash',
+      },
+    });
+
+    await handler()(email(row.id, 'owner', undefined, 'cancelled'), context());
+
+    const stored = await messages(row.id);
+    expect(stored.find((m) => m.id === confirmation?.id)?.status).toBe('CANCELLED');
+    const cancellation = stored.find((m) => m.templateKey === 'booking.cancelled');
+    expect(cancellation).toMatchObject({
+      icsMethod: 'CANCEL',
+      dedupeKey: `booking:${row.id}:cancelled:owner`,
+    });
+    expect(cancellation?.icsBody).toContain('METHOD:CANCEL');
+    expect(cancellation?.textBody).toContain('Reason: Clash');
+  });
+
+  it('records invalid email data as a failure and gives up', async () => {
+    const row = await booking();
+    await prisma.booking.update({ where: { id: row.id }, data: { inviteeTimeZone: 'Not/AZone' } });
+
+    await expect(handler()(email(row.id), context())).rejects.toThrow(/recipientTimeZone/);
 
     expect(
       (await prisma.bookingEvent.findMany({ where: { bookingId: row.id } })).map((e) => e.type),
     ).toEqual(['EMAIL_FAILED']);
+  });
+
+  it('a missing booking is unrecoverable', async () => {
+    await expect(
+      handler()(email('00000000-0000-4000-8000-000000000000'), context()),
+    ).rejects.toThrow('booking_missing');
   });
 });

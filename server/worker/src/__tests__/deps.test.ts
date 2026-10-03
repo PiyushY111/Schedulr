@@ -1,6 +1,6 @@
 import { describe, expect, it, inject } from 'vitest';
 
-import { QUEUE_NAMES } from '@scheduler/jobs';
+import { QUEUE_NAMES, WORKER_QUEUE_NAMES } from '@scheduler/jobs';
 import { loadEnv, workerEnvSchema } from '@scheduler/shared/env';
 
 import { buildWorkerDeps } from '../deps';
@@ -28,7 +28,7 @@ describe('buildWorkerDeps & logger', () => {
     expect(createLogger(devEnv)).toBeDefined();
   });
 
-  it('builds worker runtime dependencies for all 5 queues and registers schedulers', async () => {
+  it('builds producers for every queue, workers for its own, and registers schedulers', async () => {
     const env = loadEnv(workerEnvSchema, {
       NODE_ENV: 'test',
       DATABASE_URL: inject('databaseUrl'),
@@ -39,11 +39,11 @@ describe('buildWorkerDeps & logger', () => {
 
     const deps = buildWorkerDeps(env);
 
-    expect(deps.workers.size).toBe(QUEUE_NAMES.length);
+    // email-delivery belongs to server/mailer.
+    expect([...deps.workers.keys()].sort()).toEqual([...WORKER_QUEUE_NAMES].sort());
     expect(deps.queues.size).toBe(QUEUE_NAMES.length);
 
     for (const name of QUEUE_NAMES) {
-      expect(deps.workers.has(name)).toBe(true);
       expect(deps.queues.has(name)).toBe(true);
     }
 

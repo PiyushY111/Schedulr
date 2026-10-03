@@ -1,11 +1,12 @@
+import { UnrecoverableError } from 'bullmq';
 import type { Job, Queue, QueueEvents, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
 import { pino } from 'pino';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PrismaClient } from '@scheduler/db';
-import { MailerError } from '@scheduler/email-engine';
-import type { MailerPort, OutboundEmail } from '@scheduler/email-engine';
+import { InvalidRecipientError, TemplateDataError } from '@scheduler/email-engine';
+import type { SendEmail } from '@scheduler/email-engine';
 import { flushTestRedis, truncateAll } from '@scheduler/testing';
 
 import { REDACT_PATHS } from '../logger';
@@ -29,44 +30,68 @@ const payload = {
   data: { name: 'Jane', link: LINK },
 };
 
-function fakeMailer(failures: MailerError[] = []): MailerPort & { sent: OutboundEmail[] } {
-  const sent: OutboundEmail[] = [];
+function fakeSendEmail(failures: Error[] = []) {
   const queue = [...failures];
-  return {
-    sent,
-    send: (email) => {
-      const failure = queue.shift();
-      if (failure !== undefined) return Promise.reject(failure);
-      sent.push(email);
-      return Promise.resolve({ messageId: `<${String(sent.length)}@test>` });
-    },
-  };
+  return vi.fn<SendEmail>((input) => {
+    const failure = queue.shift();
+    if (failure !== undefined) return Promise.reject(failure);
+    return Promise.resolve({
+      messageId: `m-${String(input.dedupeKey)}`,
+      status: 'QUEUED' as const,
+      deduped: false,
+    });
+  });
 }
 
 describe('email processor (unit)', () => {
-  it('renders and sends an auth email once, tagged auth, deduped by job id', async () => {
-    const mailer = fakeMailer();
+  it('runs the outbox sweeper for sweep-outbox jobs', async () => {
+    const sweep = vi.fn().mockResolvedValue({ requeued: 1, recovered: 0 });
+    const job = { id: 'repeat:email:sweep-outbox:1', name: 'sweep-outbox', data: {} } as Job;
+
+    const result = await createEmailProcessor({ sendEmail: fakeSendEmail(), sweepOutbox: sweep })(
+      job,
+      {
+        logger: silentLogger,
+        prisma: {} as PrismaClient,
+      },
+    );
+
+    expect(result).toEqual({ requeued: 1, recovered: 0 });
+    expect(sweep).toHaveBeenCalledOnce();
+  });
+
+  it('stores an auth email through the engine: ACCOUNT, registry template, deduped by job id', async () => {
+    const sendEmail = fakeSendEmail();
     const job = { id: 'send-auth-verify-email-t1', name: 'send-auth', data: payload } as Job;
 
-    const result = await createEmailProcessor(mailer)(job, {
+    const result = await createEmailProcessor({ sendEmail })(job, {
       prisma: {} as never,
       logger: silentLogger,
     });
 
-    expect(result).toEqual({ messageId: '<1@test>' });
-    expect(mailer.sent).toHaveLength(1);
-    expect(mailer.sent[0]).toMatchObject({
-      to: 'jane@example.com',
-      category: 'auth',
+    expect(result).toMatchObject({ messageId: 'm-send-auth-verify-email-t1', deduped: false });
+    expect(sendEmail).toHaveBeenCalledWith({
+      template: 'account.verify-email',
+      to: { email: 'jane@example.com', name: 'Jane' },
+      category: 'ACCOUNT',
       dedupeKey: 'send-auth-verify-email-t1',
+      data: { name: 'Jane', link: LINK, expiresInMinutes: 1440 },
     });
-    expect(mailer.sent[0]?.text).toContain(LINK);
+  });
+
+  it('turns invalid template data into an unrecoverable failure', async () => {
+    const sendEmail = fakeSendEmail([new TemplateDataError('account.verify-email', 'link')]);
+    const job = { id: 'x', name: 'send-auth', data: payload } as Job;
+
+    await expect(
+      createEmailProcessor({ sendEmail })(job, { prisma: {} as never, logger: silentLogger }),
+    ).rejects.toBeInstanceOf(UnrecoverableError);
   });
 
   it('ignores unknown job names', async () => {
     const job = { id: '1', name: 'mystery', data: {} } as Job;
 
-    const result = await createEmailProcessor(fakeMailer())(job, {
+    const result = await createEmailProcessor({ sendEmail: fakeSendEmail() })(job, {
       prisma: {} as never,
       logger: silentLogger,
     });
@@ -114,8 +139,8 @@ describe('email processor (BullMQ)', () => {
     for (const connection of [queueRedis, eventsRedis, workerRedis]) connection.disconnect();
   });
 
-  async function run(mailer: MailerPort) {
-    worker = createWorker('email', createEmailProcessor(mailer), {
+  async function run(sendEmail: SendEmail) {
+    worker = createWorker('email', createEmailProcessor({ sendEmail }), {
       connection: workerRedis,
       logger: silentLogger,
       prisma,
@@ -129,20 +154,20 @@ describe('email processor (BullMQ)', () => {
     });
   }
 
-  it('retries a transient failure and then sends', async () => {
-    const mailer = fakeMailer([new MailerError('relay down', { permanent: false })]);
+  it('retries a transient failure and then stores the email', async () => {
+    const sendEmail = fakeSendEmail([new Error('database down')]);
 
-    const job = await run(mailer);
+    const job = await run(sendEmail);
     await waitForJobEvent(events, String(job.id), 'completed');
 
-    expect(mailer.sent).toHaveLength(1);
+    expect(sendEmail).toHaveBeenCalledTimes(2);
     expect(await prisma.deadLetterJob.count()).toBe(0);
   });
 
   it('dead-letters a permanent failure after one attempt, without the token link', async () => {
-    const mailer = fakeMailer([new MailerError('550 no such user', { permanent: true })]);
+    const sendEmail = fakeSendEmail([new InvalidRecipientError()]);
 
-    const job = await run(mailer);
+    const job = await run(sendEmail);
     await waitForJobEvent(events, String(job.id), 'failed');
 
     await vi.waitFor(
@@ -154,7 +179,7 @@ describe('email processor (BullMQ)', () => {
       },
       { timeout: 3000, interval: 50 },
     );
-    expect(mailer.sent).toHaveLength(0);
+    expect(sendEmail).toHaveBeenCalledOnce();
     await vi.waitFor(async () => {
       const failedJob = await queue.getJob(String(job.id));
       expect(JSON.stringify(failedJob?.data)).not.toContain('secret-token-value');

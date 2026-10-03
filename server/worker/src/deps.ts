@@ -2,6 +2,14 @@ import type { Queue, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
 
 import {
+  createEmailQueue,
+  createOutboxSweeper,
+  createSendEmail,
+  createSendLockProbe,
+  templateRenderer,
+} from '@scheduler/email-engine';
+import { createPrismaEmailStore } from '@scheduler/email-engine/store';
+import {
   createQueue,
   createRedisConnection,
   enqueueAvailabilityInvalidate,
@@ -12,7 +20,9 @@ import {
   QUEUE_NAMES,
   QueueName,
   waitForRedis,
+  WORKER_QUEUE_NAMES,
 } from '@scheduler/jobs';
+import type { EmailQueueLike } from '@scheduler/jobs';
 import { createTokenCipher, parseKeyring } from '@scheduler/shared/crypto';
 import type { WorkerEnv } from '@scheduler/shared/env';
 
@@ -20,7 +30,6 @@ import { createWorkerCalendarBackend } from './calendar-backend';
 import { systemClock } from './lib/clock';
 import { createDatabase, type Database } from './lib/db';
 import { createLogger, type Logger } from './logger';
-import { createMailer } from './mail/mailer';
 import { createMaintenanceProcessor, createEmailProcessor, remindersProcessor } from './processors';
 import { createBookingEffectsRepository } from './processors/booking-effects/repository';
 import { createBookingWriteSink } from './processors/booking-effects/sink';
@@ -34,6 +43,7 @@ import { createDestinationRepository } from './processors/calendar-write/reposit
 import { createOutboxRelayProcessor } from './processors/outbox-relay';
 import {
   registerCalendarSchedulers,
+  registerEmailSweeper,
   registerOutboxRelay,
   registerSchedulers,
 } from './schedulers/register';
@@ -106,7 +116,30 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
     if (queue === undefined) throw new Error(`${name} queue not initialized`);
     return queue as unknown as { readonly name: N; add: Queue['add'] };
   };
-  const mailer = createMailer(env);
+  // Phase 7: mail is stored through the engine here and delivered by server/mailer.
+  const emailStore = createPrismaEmailStore(prisma);
+  const deliveryQueue = createEmailQueue(
+    queueFor(QueueName.EMAIL_DELIVERY) as unknown as EmailQueueLike,
+  );
+  const sendEmail = createSendEmail({
+    store: emailStore,
+    queue: deliveryQueue,
+    renderer: templateRenderer,
+    clock,
+    logger,
+    sender: {
+      fromEmail: `${env.EMAIL_FROM_LOCAL_PART}@${env.EMAIL_DEFAULT_DOMAIN}`,
+      fromName: env.EMAIL_FROM_NAME,
+      domain: env.EMAIL_DEFAULT_DOMAIN,
+    },
+  });
+  const sweepOutbox = createOutboxSweeper({
+    store: emailStore,
+    queue: deliveryQueue,
+    lock: createSendLockProbe(redisProducer),
+    clock,
+    logger,
+  });
   const calendarWriter = createCalendarWriter({
     provider: calendar.provider,
     tokens: calendar.tokens,
@@ -115,22 +148,27 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
     pollMeet: (payload) => enqueueEnsureMeetLink(calendarWriteQueue, payload),
   });
 
-  const processorMap: Record<QueueName, JobProcessor> = {
-    [QueueName.EMAIL]: createEmailProcessor(
-      mailer,
-      createBookingEmailHandler({
+  /** server/mailer consumes the rest (MAILER_QUEUE_NAMES). */
+  type WorkerQueueName = Exclude<QueueName, typeof QueueName.EMAIL_DELIVERY>;
+  const processorMap: Record<WorkerQueueName, JobProcessor> = {
+    [QueueName.EMAIL]: createEmailProcessor({
+      sendEmail,
+      bookingEmail: createBookingEmailHandler({
         repository: bookingEffects,
-        mailer,
+        sendEmail,
+        cancelPending: (bookingId, templateKeys, at) =>
+          emailStore.cancelPending(bookingId, templateKeys, at),
         cipher,
-        redis: redisProducer,
         clock,
         settings: {
           webUrl: env.WEB_PUBLIC_URL,
           apiUrl: env.API_PUBLIC_URL,
           organizerEmail: env.BOOKING_ORGANIZER_EMAIL,
+          senderName: env.EMAIL_FROM_NAME,
         },
       }),
-    ),
+      sweepOutbox,
+    }),
     [QueueName.REMINDERS]: remindersProcessor,
     [QueueName.CALENDAR_SYNC]: createCalendarSyncProcessor({
       repository: calendarSyncRepository,
@@ -157,8 +195,8 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
   };
 
   const workers = new Map<QueueName, Worker>();
-  for (const name of QUEUE_NAMES) {
-    const processor = processorMap[name];
+  for (const name of WORKER_QUEUE_NAMES) {
+    const processor = processorMap[name as WorkerQueueName];
     const worker = createWorker(name, processor, {
       connection: redisWorker,
       logger,
@@ -183,6 +221,7 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
     }
     await registerSchedulers(maintenanceQueue, logger);
     await registerOutboxRelay(queueFor(QueueName.DOMAIN_EVENTS) as unknown as Queue, logger);
+    await registerEmailSweeper(queueFor(QueueName.EMAIL) as unknown as Queue, logger);
     await registerCalendarSchedulers(
       calendarSyncQueue as unknown as Queue,
       env.BUSY_REFRESH_INTERVAL_MIN,
