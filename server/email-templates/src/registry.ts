@@ -1,0 +1,139 @@
+import { render } from '@react-email/render';
+import { createElement } from 'react';
+import type { FunctionComponent, ReactElement } from 'react';
+import type { z } from 'zod';
+
+import * as schemas from './schemas';
+import { AccountEmailChange } from './templates/account-email-change';
+import { AccountEmailChangedNotice } from './templates/account-email-changed-notice';
+import { AccountPasswordChanged } from './templates/account-password-changed';
+import { AccountResetPassword } from './templates/account-reset-password';
+import { AccountVerifyEmail } from './templates/account-verify-email';
+import { BookingCancelled } from './templates/booking-cancelled';
+import { BookingConfirmedInvitee } from './templates/booking-confirmed-invitee';
+import { BookingConfirmedOwner } from './templates/booking-confirmed-owner';
+import { BookingReminder } from './templates/booking-reminder';
+import { BookingRescheduled } from './templates/booking-rescheduled';
+
+/** Same values as the Prisma `EmailCategory` enum; templates do not depend on the database. */
+export type EmailCategory = 'ACCOUNT' | 'TRANSACTIONAL' | 'REMINDER';
+
+export interface RenderedBody {
+  html: string;
+  text: string;
+}
+
+export interface TemplateDefinition<S extends z.ZodType> {
+  readonly schema: S;
+  /** Null: the caller chooses (pre-rendered `raw` mail through the MailerPort adapter). */
+  readonly category: EmailCategory | null;
+  /** A plain string from validated data; renderTemplate strips CR/LF. */
+  readonly subject: (data: z.output<S>) => string;
+  readonly render: (data: z.output<S>) => Promise<RenderedBody>;
+}
+
+async function renderElement(element: ReactElement): Promise<RenderedBody> {
+  const [html, text] = await Promise.all([render(element), render(element, { plainText: true })]);
+  return { html, text };
+}
+
+/** A React Email template: HTML and plain text both come from the same element. */
+function def<S extends z.ZodType<object>>(
+  Component: FunctionComponent<z.output<S>>,
+  schema: S,
+  category: EmailCategory,
+  subject: (data: z.output<S>) => string,
+): TemplateDefinition<S> {
+  return {
+    schema,
+    category,
+    subject,
+    render: (data) => renderElement(createElement(Component, data)),
+  };
+}
+
+const withWhom = (data: {
+  audience: 'invitee' | 'owner';
+  hostName: string;
+  inviteeName: string;
+}) => (data.audience === 'invitee' ? data.hostName : data.inviteeName);
+
+export const registry = {
+  'booking.confirmed.invitee': def(
+    BookingConfirmedInvitee,
+    schemas.bookingConfirmedInviteeSchema,
+    'TRANSACTIONAL',
+    (d) => `Confirmed: ${d.eventTitle} with ${d.hostName}`,
+  ),
+  'booking.confirmed.owner': def(
+    BookingConfirmedOwner,
+    schemas.bookingConfirmedOwnerSchema,
+    'TRANSACTIONAL',
+    (d) => `New booking: ${d.inviteeName} — ${d.eventTitle}`,
+  ),
+  'booking.rescheduled': def(
+    BookingRescheduled,
+    schemas.bookingRescheduledSchema,
+    'TRANSACTIONAL',
+    (d) => `Rescheduled: ${d.eventTitle} with ${withWhom(d)}`,
+  ),
+  'booking.cancelled': def(
+    BookingCancelled,
+    schemas.bookingCancelledSchema,
+    'TRANSACTIONAL',
+    (d) => `Cancelled: ${d.eventTitle} with ${withWhom(d)}`,
+  ),
+  'booking.reminder': def(
+    BookingReminder,
+    schemas.bookingReminderSchema,
+    'REMINDER',
+    (d) => `Reminder: ${d.eventTitle} ${d.relative}`,
+  ),
+  'account.verify-email': def(
+    AccountVerifyEmail,
+    schemas.accountVerifyEmailSchema,
+    'ACCOUNT',
+    () => 'Verify your email',
+  ),
+  'account.reset-password': def(
+    AccountResetPassword,
+    schemas.accountResetPasswordSchema,
+    'ACCOUNT',
+    () => 'Reset your password',
+  ),
+  // The remaining Phase 2 `send-auth` kinds (phase-2/m04), one template each.
+  'account.email-change': def(
+    AccountEmailChange,
+    schemas.accountEmailChangeSchema,
+    'ACCOUNT',
+    () => 'Confirm your new email',
+  ),
+  'account.password-changed': def(
+    AccountPasswordChanged,
+    schemas.accountPasswordChangedSchema,
+    'ACCOUNT',
+    () => 'Your password was changed',
+  ),
+  'account.email-changed-notice': def(
+    AccountEmailChangedNotice,
+    schemas.accountEmailChangedNoticeSchema,
+    'ACCOUNT',
+    () => 'Your email was changed',
+  ),
+  // Pre-rendered mail submitted through MailerPort.send() (M6 engine adapter): passed through.
+  raw: {
+    schema: schemas.rawSchema,
+    category: null,
+    subject: (d) => d.subject,
+    render: ({ html, text }) => Promise.resolve({ html, text }),
+  } satisfies TemplateDefinition<typeof schemas.rawSchema>,
+} as const;
+
+export type TemplateKey = keyof typeof registry;
+
+/** What callers pass (defaults such as `timeFormat` may be left out). */
+export type TemplateData<K extends TemplateKey> = z.input<(typeof registry)[K]['schema']>;
+
+export const TEMPLATE_KEYS = Object.keys(registry) as readonly TemplateKey[];
+
+export const isTemplateKey = (key: string): key is TemplateKey => Object.hasOwn(registry, key);

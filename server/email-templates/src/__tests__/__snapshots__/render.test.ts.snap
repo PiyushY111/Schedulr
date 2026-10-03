@@ -1,0 +1,242 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`every registry key > account.email-change matches its reviewed snapshot 1`] = `
+{
+  "subject": "Confirm your new email",
+  "text": "CONFIRM YOUR NEW EMAIL
+
+Hi Asha Rao,
+
+Confirm asha@new.example.com to make it the email for your account.
+
+Confirm new email https://scheduler.example.com/confirm-email?token=preview-token
+
+This link expires in 24 hours. If the button doesn't work, open this address: https://scheduler.example.com/confirm-email?token=preview-token
+
+If you didn't ask for this, you can ignore this email.
+
+Sent by Scheduler.",
+}
+`;
+
+exports[`every registry key > account.email-changed-notice matches its reviewed snapshot 1`] = `
+{
+  "subject": "Your email was changed",
+  "text": "YOUR EMAIL WAS CHANGED
+
+Hi Asha Rao,
+
+The email for your account was changed to asha@new.example.com. This address will no longer receive account emails.
+
+If this wasn't you, reset your password straight away.
+
+Sent by Scheduler.",
+}
+`;
+
+exports[`every registry key > account.password-changed matches its reviewed snapshot 1`] = `
+{
+  "subject": "Your password was changed",
+  "text": "YOUR PASSWORD WAS CHANGED
+
+Hi Asha Rao,
+
+The password for your account was just changed, and other devices were signed out.
+
+If this wasn't you, reset your password straight away.
+
+Sent by Scheduler.",
+}
+`;
+
+exports[`every registry key > account.reset-password matches its reviewed snapshot 1`] = `
+{
+  "subject": "Reset your password",
+  "text": "RESET YOUR PASSWORD
+
+Hi Asha Rao,
+
+Someone asked to reset the password for your account.
+
+Choose a new password https://scheduler.example.com/reset-password?token=preview-token
+
+This link expires in 1 hour. If the button doesn't work, open this address: https://scheduler.example.com/reset-password?token=preview-token
+
+If you didn't ask for this, you can ignore this email.
+
+Sent by Scheduler.",
+}
+`;
+
+exports[`every registry key > account.verify-email matches its reviewed snapshot 1`] = `
+{
+  "subject": "Verify your email",
+  "text": "VERIFY YOUR EMAIL
+
+Hi Asha Rao,
+
+Confirm this is your email address to finish setting up your account.
+
+Verify email https://scheduler.example.com/verify-email?token=preview-token
+
+This link expires in 24 hours. If the button doesn't work, open this address: https://scheduler.example.com/verify-email?token=preview-token
+
+If you didn't ask for this, you can ignore this email.
+
+Sent by Scheduler.",
+}
+`;
+
+exports[`every registry key > booking.cancelled matches its reviewed snapshot 1`] = `
+{
+  "subject": "Cancelled: 30-minute intro with Asha Rao",
+  "text": "CANCELLED: 30-MINUTE INTRO
+
+Hi Sam Lee, your meeting with Asha Rao was cancelled by Asha Rao.
+
+Reason: Something came up — sorry! Please pick another time.
+
+30-minute intro
+
+When
+
+Tue, 6 Oct 2026, 10:00–10:30 (India Standard Time)
+
+About
+
+A first chat about the project: goals, timeline and next steps.
+
+Book another time https://scheduler.example.com/asha/intro
+
+Sent by Scheduler.",
+}
+`;
+
+exports[`every registry key > booking.confirmed.invitee matches its reviewed snapshot 1`] = `
+{
+  "subject": "Confirmed: 30-minute intro with Asha Rao",
+  "text": "YOUR MEETING IS CONFIRMED
+
+Hi Sam Lee, you're booked with Asha Rao. A calendar invite is attached.
+
+30-minute intro
+
+When
+
+Tue, 6 Oct 2026, 10:00–10:30 (India Standard Time)
+
+Where
+
+Google Meet: Join the call https://meet.google.com/abc-defg-hij
+
+About
+
+A first chat about the project: goals, timeline and next steps.
+
+Reschedule or cancel https://scheduler.example.com/manage/7Fq2kLm9Xp4Rt8Vw1Yz3Ab
+
+Need the invite again? Download the calendar file https://api.scheduler.example.com/bookings/ics/preview-token.
+
+Sent by Scheduler.",
+}
+`;
+
+exports[`every registry key > booking.confirmed.owner matches its reviewed snapshot 1`] = `
+{
+  "subject": "New booking: Sam Lee — 30-minute intro",
+  "text": "NEW BOOKING
+
+Sam Lee (sam.lee@example.com) booked 30-minute intro.
+
+30-minute intro
+
+When
+
+Tue, 6 Oct 2026, 05:30–06:00 (British Summer Time)
+
+Where
+
+Google Meet: Join the call https://meet.google.com/abc-defg-hij
+
+About
+
+A first chat about the project: goals, timeline and next steps.
+
+What should we talk about?
+Pricing and the rollout plan.
+
+Company size
+11–50
+
+View booking https://scheduler.example.com/bookings/0b8f3c3e-7a52-4f6e-9a1d-2f6c1d5e8a90
+
+You get this email because you host this event.
+
+Sent by Scheduler.",
+}
+`;
+
+exports[`every registry key > booking.reminder matches its reviewed snapshot 1`] = `
+{
+  "subject": "Reminder: 30-minute intro in 1 hour",
+  "text": "STARTING IN 1 HOUR
+
+30-minute intro with Sam Lee starts in 1 hour.
+
+30-minute intro
+
+When
+
+Tue, 6 Oct 2026, 05:30–06:00 (British Summer Time)
+
+Where
+
+Google Meet: Join the call https://meet.google.com/abc-defg-hij
+
+About
+
+A first chat about the project: goals, timeline and next steps.
+
+View booking https://scheduler.example.com/bookings/0b8f3c3e-7a52-4f6e-9a1d-2f6c1d5e8a90
+
+Sent by Scheduler.
+
+Don't want meeting reminders? Unsubscribe from reminders https://api.scheduler.example.com/email/unsubscribe/preview-token",
+}
+`;
+
+exports[`every registry key > booking.rescheduled matches its reviewed snapshot 1`] = `
+{
+  "subject": "Rescheduled: 30-minute intro with Asha Rao",
+  "text": "YOUR MEETING WAS RESCHEDULED
+
+Hi Sam Lee, your meeting with Asha Rao has a new time. The calendar invite is updated.
+
+30-minute intro
+
+When
+
+Previously: Mon, 5 Oct 2026, 10:00–10:30 (India Standard Time)
+
+Tue, 6 Oct 2026, 10:00–10:30 (India Standard Time)
+
+Where
+
+Google Meet: Join the call https://meet.google.com/abc-defg-hij
+
+About
+
+A first chat about the project: goals, timeline and next steps.
+
+Reschedule or cancel https://scheduler.example.com/manage/7Fq2kLm9Xp4Rt8Vw1Yz3Ab
+
+Sent by Scheduler.",
+}
+`;
+
+exports[`every registry key > raw matches its reviewed snapshot 1`] = `
+{
+  "subject": "A pre-rendered message",
+  "text": "Rendered elsewhere and passed through unchanged.",
+}
+`;

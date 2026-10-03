@@ -1,0 +1,92 @@
+import type { z } from 'zod';
+
+import type * as schemas from '../schemas';
+
+/**
+ * One realistic data set per template: used by the tests (every registry key must have one) and
+ * by the preview server (`pnpm --filter @scheduler/email-templates dev`).
+ */
+const meeting = {
+  eventTitle: '30-minute intro',
+  hostName: 'Asha Rao',
+  inviteeName: 'Sam Lee',
+  startUtc: '2026-10-06T04:30:00Z',
+  endUtc: '2026-10-06T05:00:00Z',
+  recipientTimeZone: 'Asia/Kolkata',
+  location: { text: 'Google Meet', url: 'https://meet.google.com/abc-defg-hij' },
+  description: 'A first chat about the project: goals, timeline and next steps.',
+} as const;
+
+const manageUrl = 'https://scheduler.example.com/manage/7Fq2kLm9Xp4Rt8Vw1Yz3Ab';
+const bookingUrl = 'https://scheduler.example.com/bookings/0b8f3c3e-7a52-4f6e-9a1d-2f6c1d5e8a90';
+const owner = { audience: 'owner', bookingUrl, inviteeEmail: 'sam.lee@example.com' } as const;
+const link = 'https://scheduler.example.com/verify-email?token=preview-token';
+
+type Input<S extends z.ZodType> = z.input<S>;
+
+export const fixtures = {
+  'booking.confirmed.invitee': {
+    ...meeting,
+    manageUrl,
+    icsUrl: 'https://api.scheduler.example.com/bookings/ics/preview-token',
+  } satisfies Input<typeof schemas.bookingConfirmedInviteeSchema>,
+  'booking.confirmed.owner': {
+    ...meeting,
+    recipientTimeZone: 'Europe/London',
+    bookingUrl,
+    inviteeEmail: 'sam.lee@example.com',
+    answers: [
+      { label: 'What should we talk about?', value: 'Pricing and the rollout plan.' },
+      { label: 'Company size', value: '11–50' },
+    ],
+  } satisfies Input<typeof schemas.bookingConfirmedOwnerSchema>,
+  'booking.rescheduled': {
+    ...meeting,
+    audience: 'invitee',
+    manageUrl,
+    previousStartUtc: '2026-10-05T04:30:00Z',
+    previousEndUtc: '2026-10-05T05:00:00Z',
+  } satisfies Input<typeof schemas.bookingRescheduledSchema>,
+  'booking.cancelled': {
+    ...meeting,
+    audience: 'invitee',
+    cancelledBy: 'owner',
+    cancelReason: 'Something came up — sorry! Please pick another time.',
+    rebookUrl: 'https://scheduler.example.com/asha/intro',
+  } satisfies Input<typeof schemas.bookingCancelledSchema>,
+  'booking.reminder': {
+    ...meeting,
+    ...owner,
+    recipientTimeZone: 'Europe/London',
+    relative: 'in 1 hour',
+    unsubscribeUrl: 'https://api.scheduler.example.com/email/unsubscribe/preview-token',
+  } satisfies Input<typeof schemas.bookingReminderSchema>,
+  'account.verify-email': {
+    name: 'Asha Rao',
+    link,
+    expiresInMinutes: 1440,
+  } satisfies Input<typeof schemas.accountVerifyEmailSchema>,
+  'account.reset-password': {
+    name: 'Asha Rao',
+    link: 'https://scheduler.example.com/reset-password?token=preview-token',
+    expiresInMinutes: 60,
+  } satisfies Input<typeof schemas.accountResetPasswordSchema>,
+  'account.email-change': {
+    name: 'Asha Rao',
+    link: 'https://scheduler.example.com/confirm-email?token=preview-token',
+    expiresInMinutes: 1440,
+    newEmail: 'asha@new.example.com',
+  } satisfies Input<typeof schemas.accountEmailChangeSchema>,
+  'account.password-changed': { name: 'Asha Rao' } satisfies Input<
+    typeof schemas.accountPasswordChangedSchema
+  >,
+  'account.email-changed-notice': {
+    name: 'Asha Rao',
+    newEmail: 'asha@new.example.com',
+  } satisfies Input<typeof schemas.accountEmailChangedNoticeSchema>,
+  raw: {
+    subject: 'A pre-rendered message',
+    html: '<p>Rendered elsewhere and passed through unchanged.</p>',
+    text: 'Rendered elsewhere and passed through unchanged.',
+  } satisfies Input<typeof schemas.rawSchema>,
+};

@@ -1,0 +1,150 @@
+import { z } from 'zod';
+
+import { fromIsoUtc, isValidZone } from '@scheduler/scheduling/time';
+
+/** Plain http is for local development only; anything a real inbox sees is https. */
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+const isSafeLink = (value: string) => {
+  // Zod runs refinements even after z.url() failed: unparsable input is simply not safe.
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  return url.protocol === 'https:' || (url.protocol === 'http:' && LOCAL_HOSTS.has(url.hostname));
+};
+
+/** A link the recipient clicks (manage, booking, verify, unsubscribe). */
+export const linkSchema = z.url().refine(isSafeLink, 'Must be an https URL');
+
+/** Remote images (the host avatar) are always absolute https. */
+export const imageUrlSchema = z.url({ protocol: /^https$/ });
+
+export const instantSchema = z.iso.datetime();
+
+export const zoneSchema = z.string().refine(isValidZone, 'Must be an IANA time zone');
+
+export const nameSchema = z.string().trim().min(1).max(100);
+
+/** Already resolved for the reader (Phase 5 `resolveLocation`); `url` makes it a Join link. */
+export const locationSchema = z
+  .strictObject({ text: z.string().min(1).max(500), url: linkSchema.nullable() })
+  .nullable();
+
+const meetingFields = {
+  eventTitle: z.string().trim().min(1).max(200),
+  hostName: nameSchema,
+  inviteeName: nameSchema,
+  startUtc: instantSchema,
+  endUtc: instantSchema,
+  recipientTimeZone: zoneSchema,
+  timeFormat: z.enum(['H12', 'H24']).default('H24'),
+  locale: z.string().min(2).max(35).default('en-GB'),
+  location: locationSchema.default(null),
+  /** A Meet link was expected but is not ready: "the link will follow". */
+  linkPending: z.boolean().default(false),
+  description: z.string().max(5000).optional(),
+  hostAvatarUrl: imageUrlSchema.optional(),
+  icsUrl: linkSchema.optional(),
+};
+
+/** RFC 3339 instant → epoch ms, or NaN (the field's own schema reports the format error). */
+const instantOrNaN = (value: unknown) => {
+  if (typeof value !== 'string') return Number.NaN;
+  try {
+    return fromIsoUtc(value);
+  } catch {
+    return Number.NaN;
+  }
+};
+
+const endsAfterStart = ({ startUtc, endUtc }: Readonly<Record<string, unknown>>) =>
+  instantOrNaN(endUtc) > instantOrNaN(startUtc);
+
+const meeting = <T extends z.ZodRawShape>(extra: T) =>
+  z
+    .strictObject({ ...meetingFields, ...extra })
+    .refine(endsAfterStart, { message: 'endUtc must be after startUtc', path: ['endUtc'] });
+
+/** The fields every booking email shares (MeetingCard renders them). */
+export type MeetingData = z.output<z.ZodObject<typeof meetingFields>>;
+
+const answerSchema = z.strictObject({
+  label: z.string().min(1).max(200),
+  value: z.string().max(5000),
+});
+
+/** Guests get the invitee's emails without a manage link (Phase 6 D7). */
+const inviteeFields = { audience: z.literal('invitee'), manageUrl: linkSchema.optional() };
+const ownerFields = {
+  audience: z.literal('owner'),
+  bookingUrl: linkSchema,
+  inviteeEmail: z.email(),
+};
+
+export const bookingConfirmedInviteeSchema = meeting({ manageUrl: linkSchema.optional() });
+
+export const bookingConfirmedOwnerSchema = meeting({
+  bookingUrl: linkSchema,
+  inviteeEmail: z.email(),
+  answers: z.array(answerSchema).max(50).default([]),
+});
+
+const previousTime = { previousStartUtc: instantSchema, previousEndUtc: instantSchema };
+
+export const bookingRescheduledSchema = z.discriminatedUnion('audience', [
+  meeting({ ...inviteeFields, ...previousTime }),
+  meeting({ ...ownerFields, ...previousTime }),
+]);
+
+const cancelFields = {
+  cancelReason: z.string().max(1000).optional(),
+  cancelledBy: z.enum(['owner', 'invitee']),
+};
+
+export const bookingCancelledSchema = z.discriminatedUnion('audience', [
+  meeting({ audience: z.literal('invitee'), rebookUrl: linkSchema.optional(), ...cancelFields }),
+  meeting({ ...ownerFields, ...cancelFields }),
+]);
+
+const reminderFields = {
+  /** `in 1 hour` (see describeLeadTime). */
+  relative: z.string().min(1).max(40),
+  /** Filled by the engine (M3/M6): one-click List-Unsubscribe for reminders. */
+  unsubscribeUrl: linkSchema,
+};
+
+export const bookingReminderSchema = z.discriminatedUnion('audience', [
+  meeting({ ...inviteeFields, ...reminderFields }),
+  meeting({ ...ownerFields, ...reminderFields }),
+]);
+
+const actionFields = {
+  name: nameSchema,
+  link: linkSchema,
+  expiresInMinutes: z.int().positive(),
+};
+
+export const accountVerifyEmailSchema = z.strictObject(actionFields);
+export const accountResetPasswordSchema = z.strictObject(actionFields);
+export const accountEmailChangeSchema = z.strictObject({ ...actionFields, newEmail: z.email() });
+export const accountPasswordChangedSchema = z.strictObject({ name: nameSchema });
+export const accountEmailChangedNoticeSchema = z.strictObject({
+  name: nameSchema,
+  newEmail: z.email(),
+});
+
+/** Pre-rendered mail submitted through MailerPort.send() (M6 engine adapter). */
+export const rawSchema = z.strictObject({
+  subject: z.string().min(1).max(998),
+  html: z.string().min(1),
+  text: z.string().min(1),
+});
+
+export type BookingConfirmedInviteeData = z.output<typeof bookingConfirmedInviteeSchema>;
+export type BookingConfirmedOwnerData = z.output<typeof bookingConfirmedOwnerSchema>;
+export type BookingRescheduledData = z.output<typeof bookingRescheduledSchema>;
+export type BookingCancelledData = z.output<typeof bookingCancelledSchema>;
+export type BookingReminderData = z.output<typeof bookingReminderSchema>;
+export type AccountActionData = z.output<typeof accountVerifyEmailSchema>;
+export type AccountEmailChangeData = z.output<typeof accountEmailChangeSchema>;
+export type AccountNoticeData = z.output<typeof accountPasswordChangedSchema>;
+export type AccountEmailChangedNoticeData = z.output<typeof accountEmailChangedNoticeSchema>;
