@@ -1,0 +1,39 @@
+From: Mail Delivery System <Mailer-Daemon@mx.example.net>
+To: {VERP}
+Subject: Mail delivery failed: returning message to sender
+Auto-Submitted: auto-replied
+MIME-Version: 1.0
+Content-Type: multipart/report; report-type=delivery-status; boundary=1791100872-eximdsn-12345
+
+--1791100872-eximdsn-12345
+Content-type: text/plain; charset=us-ascii
+
+This message was created automatically by mail delivery software.
+
+  full@example.net
+    host mx.example.net [203.0.113.5]
+    SMTP error from remote mail server after RCPT TO:<full@example.net>:
+    552 5.2.2 Mailbox full
+
+--1791100872-eximdsn-12345
+Content-type: message/delivery-status
+
+Reporting-MTA: dns; mx.example.net
+
+Action: failed
+Final-Recipient: rfc822;full@example.net
+Status: 5.2.2
+Remote-MTA: dns; mx.example.net
+Diagnostic-Code: smtp; 552 5.2.2 Mailbox full
+
+--1791100872-eximdsn-12345
+Content-type: message/rfc822
+
+From: "Asha Rao via Scheduler" <notifications@example.com>
+To: sam@example.org
+Subject: Confirmed: Intro with Asha Rao
+Message-ID: {MSGID}
+X-Scheduler-Message-ID: {XID}
+
+body
+--1791100872-eximdsn-12345--

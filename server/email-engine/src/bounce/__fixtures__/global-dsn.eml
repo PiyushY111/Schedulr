@@ -1,0 +1,21 @@
+From: postmaster@mx.example.jp
+To: {VERP}
+Subject: Delivery failure
+MIME-Version: 1.0
+Content-Type: multipart/report; report-type=global-delivery-status; boundary="g1"
+
+--g1
+Content-Type: text/plain; charset=utf-8
+
+配信できませんでした。
+
+--g1
+Content-Type: message/global-delivery-status
+
+Reporting-MTA: dns; mx.example.jp
+
+Final-Recipient: rfc822; ユーザー@example.jp
+Action: failed
+Status: 5.1.1
+
+--g1--

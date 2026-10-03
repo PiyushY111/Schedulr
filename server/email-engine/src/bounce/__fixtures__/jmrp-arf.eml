@@ -1,0 +1,34 @@
+From: staff@hotmail.com
+To: fbl@bounce.example.com
+Subject: complaint about message from 192.0.2.25
+MIME-Version: 1.0
+Content-Type: multipart/report; report-type=feedback-report;
+	boundary="JMRP_1"
+
+--JMRP_1
+Content-Type: text/plain; charset="us-ascii"
+
+This is an email abuse report for an email message received from IP 192.0.2.25.
+
+--JMRP_1
+Content-Type: message/feedback-report
+
+Feedback-Type: abuse
+User-Agent: Hotmail FBL
+Version: 1
+Original-Mail-From: <redacted>
+Original-Rcpt-To: <redacted>
+Arrival-Date: Sun, 4 Oct 2026 10:01:12 -0700
+Source-IP: 192.0.2.25
+
+--JMRP_1
+Content-Type: message/rfc822
+
+From: "Asha Rao via Scheduler" <notifications@example.com>
+To: redacted@hotmail.com
+Subject: Confirmed: Intro with Asha Rao
+Message-ID: {MSGID}
+X-Scheduler-Message-ID: {XID}
+
+Hello
+--JMRP_1--

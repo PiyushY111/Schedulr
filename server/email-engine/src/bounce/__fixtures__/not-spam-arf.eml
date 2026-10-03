@@ -1,0 +1,24 @@
+From: staff@feedback.example.net
+To: fbl@bounce.example.com
+Subject: report
+MIME-Version: 1.0
+Content-Type: multipart/report; report-type=feedback-report; boundary="n1"
+
+--n1
+Content-Type: text/plain
+
+Not spam.
+
+--n1
+Content-Type: message/feedback-report
+
+Feedback-Type: not-spam
+User-Agent: Example-FBL/1.0
+Version: 1
+
+--n1
+Content-Type: text/rfc822-headers
+
+Message-ID: {MSGID}
+
+--n1--
