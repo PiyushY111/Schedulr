@@ -167,6 +167,13 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
                 Component: (await import('../routes/public/manage.tsx')).ManageRoute,
               }),
             },
+            {
+              // Phase 7: confirm page behind the reminder unsubscribe link.
+              path: 'unsubscribe/:token',
+              lazy: async () => ({
+                Component: (await import('../routes/public/unsubscribe.tsx')).UnsubscribeRoute,
+              }),
+            },
           ],
         },
         {

@@ -51,13 +51,20 @@ export function DestinationPicker({
           </label>
         ))}
       </div>
-      <div className="flex items-center gap-3">
+      <div className="flex items-start gap-3">
         <Switch
           id="google-sends-invites"
           checked={view.settings.googleSendsInvites}
           onCheckedChange={onInvitesChange}
+          aria-describedby="google-sends-invites-help"
         />
-        <Label htmlFor="google-sends-invites">Let Google send invitations to attendees</Label>
+        <div className="space-y-1">
+          <Label htmlFor="google-sends-invites">Let Google send invitations to attendees</Label>
+          <p id="google-sends-invites-help" className="text-sm text-muted-foreground">
+            Our own confirmation emails are always sent (they carry the reschedule and cancel
+            links), so with this on attendees get two emails per booking.
+          </p>
+        </div>
       </div>
     </div>
   );

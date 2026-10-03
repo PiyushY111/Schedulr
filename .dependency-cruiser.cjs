@@ -47,6 +47,22 @@ module.exports = {
       to: { path: '^server/email-engine/src/adapters/' },
     },
     {
+      name: 'mail-protocol-libs-confined',
+      comment:
+        'Phase 7: no code path sends mail except server/mailer. SMTP/DKIM libraries are allowed only there and in the engine MIME builder (and in tests, for fake servers).',
+      severity: 'error',
+      from: {
+        pathNot: [
+          '^server/mailer/',
+          '^server/email-engine/src/mime/',
+          '^shared/testing/',
+          '(^|/)__tests__/',
+          '\\.test\\.tsx?$',
+        ],
+      },
+      to: { path: '(^|node_modules/)(nodemailer|smtp-server|mailauth)(/|$)' },
+    },
+    {
       name: 'web-no-node-crypto',
       comment:
         'The token cipher (@scheduler/shared/crypto) is Node-only and holds the key handling; the browser never needs it.',
@@ -65,6 +81,9 @@ module.exports = {
           // Maps Prisma/Postgres errors for repositories (reads error types only).
           '^server/api/src/lib/db-errors\\.ts$',
           '^server/worker/src/.*dead-letter[^/]*\\.ts$',
+          // Phase 7 D2 (.claude/implementation-plan/phase-7/README.md): the engine's EmailStore
+          // implementation; engine logic depends only on the port (rule email-engine-store-isolated).
+          '^server/email-engine/src/store/',
           '^server/db/',
           '^shared/testing/',
           // tests set up and inspect data directly
@@ -73,6 +92,21 @@ module.exports = {
         ],
       },
       to: { path: DB },
+    },
+    {
+      name: 'email-engine-store-isolated',
+      comment:
+        'Phase 7 D2: only composition roots (deps.ts / main.ts of an app) wire the Prisma EmailStore; engine logic uses the EmailStore port.',
+      severity: 'error',
+      from: {
+        pathNot: [
+          '^server/email-engine/src/store/',
+          '^server/(api|worker|mailer)/src/(deps|main)\\.ts$',
+          '(^|/)__tests__/',
+          '\\.test\\.tsx?$',
+        ],
+      },
+      to: { path: '^server/email-engine/src/store/' },
     },
     {
       name: 'no-circular',

@@ -29,6 +29,7 @@ const item = (n: number, overrides: Partial<BookingListItem> = {}): BookingListI
   location: { kind: 'google_meet', label: 'Google Meet', text: 'Google Meet', href: null },
   cancelledAt: null,
   cancelledBy: null,
+  emailIssue: null,
   ...overrides,
 });
 
@@ -44,6 +45,7 @@ const detail = (overrides: Partial<BookingDetail> = {}): BookingDetail => ({
   cancelReason: null,
   chain: [],
   history: [{ type: 'CREATED', actor: 'invitee', at: '2026-10-01T10:00:00Z', detail: null }],
+  emails: [],
   ...overrides,
 });
 
@@ -201,6 +203,58 @@ describe('owner bookings /app/bookings', () => {
     await open('/app/bookings?booking=bk_1');
 
     expect(await screen.findByRole('dialog', { name: 'Invitee 1' })).toBeInTheDocument();
+  });
+
+  it('flags a booking whose email bounced, in the row and in the drawer with its emails', async () => {
+    const issue = { kind: 'BOUNCED' as const, at: '2026-10-01T10:05:00Z' };
+    server.use(
+      http.get(`${API}/bookings`, () =>
+        HttpResponse.json({
+          success: true,
+          data: [item(1, { emailIssue: issue }), item(2)],
+          meta: { nextCursor: null, counts: COUNTS },
+        }),
+      ),
+      http.get(`${API}/bookings/:uid`, () =>
+        HttpResponse.json(
+          ok(
+            detail({
+              emailIssue: issue,
+              emails: [
+                {
+                  id: 'm1',
+                  template: 'booking.confirmed.invitee',
+                  to: 'invitee1@example.com',
+                  status: 'BOUNCED',
+                  createdAt: '2026-10-01T10:00:00Z',
+                  sentAt: null,
+                  lastEvent: {
+                    type: 'BOUNCED_SYNC',
+                    at: '2026-10-01T10:05:00Z',
+                    summary: '550 5.1.1 User unknown',
+                  },
+                },
+              ],
+            }),
+          ),
+        ),
+      ),
+    );
+    await open();
+
+    const flagged = await screen.findByRole('button', { name: /Invitee 1/ });
+    const clean = screen.getByRole('button', { name: /Invitee 2/ });
+    expect(within(flagged).getByText('Email bounced')).toBeInTheDocument();
+    expect(within(clean).queryByText('Email bounced')).not.toBeInTheDocument();
+
+    fireEvent.click(flagged);
+    const drawer = await screen.findByRole('dialog', { name: 'Invitee 1' });
+    const emails = within(drawer).getByRole('region', { name: 'Emails' });
+    expect(within(drawer).getByText(/address may be wrong/)).toBeInTheDocument();
+    expect(within(emails).getByText('Confirmation')).toBeInTheDocument();
+    expect(within(emails).getByText('Bounced')).toBeInTheDocument();
+    expect(within(emails).getByText('550 5.1.1 User unknown')).toBeInTheDocument();
+    expect((await axe(drawer)).violations).toEqual([]);
   });
 
   it('cancels a booking, refreshes the list and shows it cancelled', async () => {

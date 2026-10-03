@@ -23,9 +23,12 @@ import { safeHttpUrl } from '../../booking/lib/calendar-links.ts';
 import { describeWhen } from '../../booking/lib/when.ts';
 import { CancelDialog } from '../../manage/components/cancel-dialog.tsx';
 import { bookingQuery, useCancelOwnerBooking } from '../api/queries.ts';
+import { EMAIL_ISSUE_EXPLANATIONS } from '../email-issue.ts';
 import { isActive, STATUS_LABELS } from '../lib.ts';
 
+import { BookingEmails } from './booking-emails.tsx';
 import { BookingHistory } from './booking-history.tsx';
+import { EmailIssueBadge } from './email-issue-badge.tsx';
 import { PrivateNotes } from './private-notes.tsx';
 
 interface DrawerProps {
@@ -65,9 +68,17 @@ function Details({
           {booking.title} · {when.day}, {when.time}
         </SheetDescription>
       </SheetHeader>
-      <Badge variant={isActive(booking.status) ? 'secondary' : 'outline'}>
-        {STATUS_LABELS[booking.status]}
-      </Badge>
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant={isActive(booking.status) ? 'secondary' : 'outline'}>
+          {STATUS_LABELS[booking.status]}
+        </Badge>
+        <EmailIssueBadge issue={booking.emailIssue} />
+      </div>
+      {booking.emailIssue !== null && (
+        <p className="text-sm text-muted-foreground">
+          {EMAIL_ISSUE_EXPLANATIONS[booking.emailIssue.kind]}
+        </p>
+      )}
       {booking.cancelReason && (
         <p className="whitespace-pre-line text-sm">Cancellation reason: {booking.cancelReason}</p>
       )}
@@ -134,6 +145,7 @@ function Details({
         </section>
       )}
       <PrivateNotes uid={booking.uid} initial={booking.ownerNotes} />
+      <BookingEmails emails={booking.emails} zone={zone} hour12={hour12} locale={locale} />
       <BookingHistory history={booking.history} zone={zone} hour12={hour12} locale={locale} />
       {isActive(booking.status) && (
         <Button
