@@ -55,6 +55,9 @@ import type { ManageService, ManageServiceDeps } from './modules/bookings/manage
 import { createOwnerBookingRepository } from './modules/bookings/owner.repository';
 import { createOwnerBookingService } from './modules/bookings/owner.service';
 import type { OwnerBookingService } from './modules/bookings/owner.service';
+import { createUnsubscribeRepository } from './modules/email/unsubscribe.repository';
+import { createUnsubscribeService } from './modules/email/unsubscribe.service';
+import type { UnsubscribeService } from './modules/email/unsubscribe.service';
 import { createEventSettingsRepository } from './modules/event-types/event-settings.repository';
 import { createEventSettingsService } from './modules/event-types/event-settings.service';
 import type { EventSettingsService } from './modules/event-types/event-settings.service';
@@ -121,6 +124,9 @@ export interface AppServices {
   ics: IcsService;
   manage: ManageService;
   ownerBookings: OwnerBookingService;
+  /** Phase 7: reminder unsubscribe links (RFC 8058). */
+  unsubscribe: UnsubscribeService;
+  unsubscribeLimiter: RateLimiterRedis;
   bookingLimiter: RateLimiterRedis;
   holdLimiter: RateLimiterRedis;
   questionRepository: QuestionRepository;
@@ -344,6 +350,11 @@ export function buildServices(deps: AppDeps): AppServices {
       clock,
     }),
     bookingLimiter: createRateLimiter(redis, RATE_LIMITS.bookingIp),
+    unsubscribe: createUnsubscribeService({
+      repository: createUnsubscribeRepository(prisma),
+      secret: env.EMAIL_UNSUBSCRIBE_SECRET,
+    }),
+    unsubscribeLimiter: createRateLimiter(redis, RATE_LIMITS.unsubscribeIp),
     questions: createQuestionService(questionRepository),
     publicPages: createPublicService({
       profiles,

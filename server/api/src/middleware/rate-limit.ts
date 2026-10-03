@@ -46,6 +46,8 @@ export const RATE_LIMITS = {
   holdIp: { keyPrefix: 'hold:ip', points: 20, durationSec: MINUTE },
   /** Booking attempts per IP (Phase 6 M4); Phase 8 adds bot protection. */
   bookingIp: { keyPrefix: 'booking:ip', points: 10, durationSec: 10 * MINUTE },
+  /** Reminder unsubscribe links (Phase 7): views and one-click POSTs per IP. */
+  unsubscribeIp: { keyPrefix: 'unsubscribe:ip', points: 30, durationSec: 10 * MINUTE },
 } as const satisfies Record<string, RateLimitRule>;
 
 const REDIS_KEY_PREFIX = 'rl';

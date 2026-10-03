@@ -21,9 +21,28 @@ export interface OwnerListFilter {
 export interface OwnerBookingRow extends BookingRecord {
   ownerNotes: string | null;
   cancelledAt: EpochMs | null;
+  emailIssue: { kind: 'BOUNCED' | 'COMPLAINED' | 'SUPPRESSED' | 'FAILED'; at: EpochMs } | null;
 }
 
-const ownerSelect = { ...recordSelect, ownerNotes: true } as const satisfies Prisma.BookingSelect;
+export interface BookingEmailRow {
+  id: string;
+  templateKey: string;
+  toEmail: string;
+  status: string;
+  createdAt: EpochMs;
+  sentAt: EpochMs | null;
+  lastEvent: { type: string; at: EpochMs; detail: Prisma.JsonValue } | null;
+}
+
+const ownerSelect = {
+  ...recordSelect,
+  ownerNotes: true,
+  emailIssue: true,
+  emailIssueAt: true,
+} as const satisfies Prisma.BookingSelect;
+
+/** Enough of a booking's mail for the owner's "Emails" section. */
+const MAX_EMAILS = 50;
 
 /** `%`, `_` and `\` match themselves in the search (LIKE's escape character is `\`). */
 const likeEscape = (value: string) => value.replace(/[\\%_]/g, (char) => `\\${char}`);
@@ -88,6 +107,13 @@ const toOwnerRow = (
   ...toRecord(row),
   ownerNotes: row.ownerNotes,
   cancelledAt: row.cancelledAt === null ? null : fromDbInstant(row.cancelledAt),
+  emailIssue:
+    row.emailIssue === null
+      ? null
+      : {
+          kind: row.emailIssue,
+          at: fromDbInstant(row.emailIssueAt ?? row.cancelledAt ?? row.startUtc),
+        },
 });
 
 /** The owner's view of bookings (Prisma lives only here and in booking.repository). */
@@ -158,6 +184,40 @@ export function createOwnerBookingRepository(prisma: Database) {
           detail: event.detail,
         })),
       };
+    },
+
+    /** Emails about any booking of a reschedule chain, newest first, with their latest event. */
+    async emailsOf(icsUid: string): Promise<BookingEmailRow[]> {
+      const rows = await prisma.emailMessage.findMany({
+        where: { booking: { icsUid } },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: MAX_EMAILS,
+        select: {
+          id: true,
+          templateKey: true,
+          toEmail: true,
+          status: true,
+          createdAt: true,
+          sentAt: true,
+          events: {
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            take: 1,
+            select: { type: true, createdAt: true, detail: true },
+          },
+        },
+      });
+      return rows.map(({ events, createdAt, sentAt, ...row }) => {
+        const [last] = events;
+        return {
+          ...row,
+          createdAt: fromDbInstant(createdAt),
+          sentAt: sentAt === null ? null : fromDbInstant(sentAt),
+          lastEvent:
+            last === undefined
+              ? null
+              : { type: last.type, at: fromDbInstant(last.createdAt), detail: last.detail },
+        };
+      });
     },
 
     async setNotes(bookingId: string, ownerNotes: string | null): Promise<void> {

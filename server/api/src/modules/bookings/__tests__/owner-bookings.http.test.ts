@@ -8,6 +8,7 @@ import { createPrismaClient } from '@scheduler/db';
 import type { EventType, PrismaClient } from '@scheduler/db';
 import { fromIsoUtc } from '@scheduler/scheduling';
 import {
+  buildEmailMessage,
   createAttendee,
   createBooking,
   createEventType,
@@ -226,6 +227,58 @@ describe('GET /bookings/:uid', () => {
 
   it('is 404 for an unknown uid', async () => {
     expect((await owner.get(`/api/v1/bookings/${'Z'.repeat(22)}`)).status).toBe(404);
+  });
+
+  it('shows the email-issue badge data and the emails of the booking with their last event (Phase 7)', async () => {
+    const row = await booking(24, { emailIssue: 'BOUNCED', emailIssueAt: new Date(NOW - HOUR) });
+    const clean = await booking(48);
+    const bounced = await prisma.emailMessage.create({
+      data: buildEmailMessage({
+        bookingId: row.id,
+        toEmail: 'alice@example.com',
+        status: 'BOUNCED',
+        createdAt: new Date(NOW - 2 * HOUR),
+        events: {
+          create: [
+            { type: 'SENDING', createdAt: new Date(NOW - 2 * HOUR) },
+            {
+              type: 'BOUNCED_SYNC',
+              createdAt: new Date(NOW - HOUR),
+              detail: { smtpCode: 550, response: '550 5.1.1 User unknown', bounce: 'hard' },
+            },
+          ],
+        },
+      }),
+    });
+
+    const listed = await list('?tab=upcoming');
+    const detail = await owner.get(`/api/v1/bookings/${row.uid}`);
+
+    const badges = Object.fromEntries(
+      (listed.body.data as { uid: string; emailIssue: unknown }[]).map((item) => [
+        item.uid,
+        item.emailIssue,
+      ]),
+    );
+    expect(badges).toEqual({
+      [row.uid]: { kind: 'BOUNCED', at: new Date(NOW - HOUR).toISOString().replace('.000', '') },
+      [clean.uid]: null,
+    });
+    expect(detail.body.data.emails).toEqual([
+      {
+        id: bounced.id,
+        template: 'booking.confirmed.invitee',
+        to: 'alice@example.com',
+        status: 'BOUNCED',
+        createdAt: expect.any(String) as string,
+        sentAt: null,
+        lastEvent: {
+          type: 'BOUNCED_SYNC',
+          at: expect.any(String) as string,
+          summary: '550 5.1.1 User unknown',
+        },
+      },
+    ]);
   });
 });
 

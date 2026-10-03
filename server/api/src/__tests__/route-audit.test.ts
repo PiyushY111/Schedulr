@@ -44,6 +44,10 @@ const PUBLIC_ROUTES = new Set([
   'POST /public/manage/:token/cancel',
   'DELETE /public/holds/:holdId',
   'GET /public/:username/:eventSlug',
+  // Reminder unsubscribe (Phase 7 M6): the HMAC token is the credential; RFC 8058 one-click
+  // POSTs come from mail providers without cookies, so no CSRF; rate limited per IP.
+  'GET /email/unsubscribe/:token',
+  'POST /email/unsubscribe/:token',
   // Google Calendar connect (Phase 5 M3): single-use state bound to the signed-in owner.
   'GET /integrations/google/callback',
 ]);

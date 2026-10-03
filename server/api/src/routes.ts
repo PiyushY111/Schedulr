@@ -21,6 +21,8 @@ import { createOwnerBookingsController } from './modules/bookings/owner.controll
 import { ownerBookingRoutes } from './modules/bookings/owner.routes';
 import { createPublicBookingsController } from './modules/bookings/public.controller';
 import { publicBookingRoutes } from './modules/bookings/public.routes';
+import { createUnsubscribeController } from './modules/email/unsubscribe.controller';
+import { unsubscribeRoutes } from './modules/email/unsubscribe.routes';
 import { createEventSettingsController } from './modules/event-types/event-settings.controller';
 import { createEventTypesController } from './modules/event-types/event-types.controller';
 import { createEventTypeViews } from './modules/event-types/event-types.mapper';
@@ -41,7 +43,7 @@ import { schedulesRoutes } from './modules/schedules/schedules.routes';
 
 /**
  * Everything under /api/v1. Secure by default: only the routers mounted before the owner guard
- * (`/meta`, `/auth/*`, `/public/*`) are reachable anonymously; every other
+ * (`/meta`, `/auth/*`, `/public/*`, `/email/unsubscribe/*`) are reachable anonymously; every other
  * path, including unknown ones, needs the owner session and a CSRF token for unsafe methods.
  * Attach nested routers with `mount()` so the route audit (route-audit.test.ts) can see them.
  */
@@ -96,6 +98,15 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
     manageRoutes(createManageController(services.manage), services.bookingLimiter),
   );
   mount(router, '/public', publicRoutes(services.publicPages, services.slotsLimiter));
+  // Reminder unsubscribe (RFC 8058 one-click): anonymous and CSRF-free by design.
+  mount(
+    router,
+    '/email',
+    unsubscribeRoutes(
+      createUnsubscribeController(services.unsubscribe),
+      services.unsubscribeLimiter,
+    ),
+  );
   // Google redirects here; outcomes are redirects to the web app (see integrationsCallbackRoutes).
   mount(
     router,

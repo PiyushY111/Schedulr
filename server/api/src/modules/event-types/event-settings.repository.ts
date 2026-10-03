@@ -30,7 +30,9 @@ export const SETTINGS_FIELDS = {
   maxReschedules: true,
 } as const satisfies Prisma.EventTypeSettingsSelect;
 
-type SettingsColumns = Omit<EventTypeSettings, 'eventTypeId' | 'updatedAt'>;
+/** Reminder columns (Phase 7 D9) get their own API in Phase 7 M7. */
+type ReminderColumns = 'reminderOffsetsMin' | 'remindInvitee' | 'remindOwner';
+type SettingsColumns = Omit<EventTypeSettings, 'eventTypeId' | 'updatedAt' | ReminderColumns>;
 
 /** `@db.Date` columns come back as UTC midnight; `toIsoDate` reads them without zone drift. */
 export function settingsRowOf({

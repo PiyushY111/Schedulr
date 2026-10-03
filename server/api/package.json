@@ -33,6 +33,7 @@
     "@bull-board/express": "9.10.1",
     "@scheduler/cache": "workspace:*",
     "@scheduler/db": "workspace:*",
+    "@scheduler/email-engine": "workspace:*",
     "@scheduler/integrations": "workspace:*",
     "@scheduler/jobs": "workspace:*",
     "@scheduler/scheduling": "workspace:*",

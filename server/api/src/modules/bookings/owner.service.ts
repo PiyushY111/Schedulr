@@ -3,6 +3,7 @@ import type { LocalDate } from '@scheduler/scheduling';
 import { resolveLocation } from '@scheduler/shared';
 import type {
   BookingDetail,
+  BookingEmailView,
   BookingListItem,
   BookingTab,
   OwnerBookingsQuery,
@@ -13,7 +14,12 @@ import { NotFoundError } from '../../lib/errors';
 
 import { decodeCursor, encodeCursor } from './cursor';
 import type { ManageService } from './manage.service';
-import type { OwnerBookingRepository, OwnerBookingRow, OwnerListFilter } from './owner.repository';
+import type {
+  BookingEmailRow,
+  OwnerBookingRepository,
+  OwnerBookingRow,
+  OwnerListFilter,
+} from './owner.repository';
 
 export interface OwnerBookingServiceDeps {
   repository: OwnerBookingRepository;
@@ -48,6 +54,39 @@ function itemOf(row: OwnerBookingRow): BookingListItem {
     cancelledAt: row.cancelledAt === null ? null : toIsoUtc(row.cancelledAt),
     cancelledBy:
       row.cancelledBy === 'owner' || row.cancelledBy === 'invitee' ? row.cancelledBy : null,
+    emailIssue:
+      row.emailIssue === null
+        ? null
+        : { kind: row.emailIssue.kind, at: toIsoUtc(row.emailIssue.at) },
+  };
+}
+
+/** A short, owner-readable reason from an email event's detail (SMTP reply or DSN diagnostic). */
+function summaryOf(detail: unknown): string | null {
+  if (typeof detail !== 'object' || detail === null) return null;
+  const fields = detail as Record<string, unknown>;
+  const text = [fields.diagnostic, fields.response, fields.reason].find(
+    (value) => typeof value === 'string',
+  );
+  return typeof text === 'string' ? text.slice(0, 200) : null;
+}
+
+function emailOf(row: BookingEmailRow): BookingEmailView {
+  return {
+    id: row.id,
+    template: row.templateKey,
+    to: row.toEmail,
+    status: row.status as BookingEmailView['status'],
+    createdAt: toIsoUtc(row.createdAt),
+    sentAt: row.sentAt === null ? null : toIsoUtc(row.sentAt),
+    lastEvent:
+      row.lastEvent === null
+        ? null
+        : {
+            type: row.lastEvent.type,
+            at: toIsoUtc(row.lastEvent.at),
+            summary: summaryOf(row.lastEvent.detail),
+          },
   };
 }
 
@@ -56,7 +95,10 @@ const sortKeyOf = (tab: BookingTab, row: OwnerBookingRow) =>
 
 export function createOwnerBookingService({ repository, manage, clock }: OwnerBookingServiceDeps) {
   async function detailOf(row: OwnerBookingRow): Promise<BookingDetail> {
-    const chain = await repository.chainOf(row.icsUid);
+    const [chain, emails] = await Promise.all([
+      repository.chainOf(row.icsUid),
+      repository.emailsOf(row.icsUid),
+    ]);
     return {
       ...itemOf(row),
       attendees: row.attendees.map(({ name, email, isGuest }) => ({ name, email, isGuest })),
@@ -71,6 +113,7 @@ export function createOwnerBookingService({ repository, manage, clock }: OwnerBo
         endUtc: toIsoUtc(link.end),
       })),
       history: chain.history.map((event) => ({ ...event, at: toIsoUtc(event.at) })),
+      emails: emails.map(emailOf),
     };
   }
 
