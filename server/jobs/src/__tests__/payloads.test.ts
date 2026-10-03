@@ -10,6 +10,7 @@ describe('queue names', () => {
       'calendar-write',
       'domain-events',
       'email',
+      'email-delivery',
       'maintenance',
       'reminders',
     ]);

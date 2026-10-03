@@ -2,7 +2,7 @@ export { createRedisConnection, waitForRedis } from './connection';
 export type { ConnectionRole } from './connection';
 export { createQueue, enqueue } from './create-queue';
 export { defaultJobOptions, QUEUE_PREFIX } from './defaults';
-export { QUEUE_NAMES, QueueName } from './names';
+export { MAILER_QUEUE_NAMES, QUEUE_NAMES, QueueName, WORKER_QUEUE_NAMES } from './names';
 export { AUTH_EMAIL_KINDS, JobPayloadError, jobPayloadSchemas, parseJobPayload } from './payloads';
 export type { AuthEmailKind, JobName, JobPayload, SendAuthEmailPayload } from './payloads';
 export {
@@ -52,3 +52,10 @@ export {
   enqueueBookingEmail,
   nudgeRelay,
 } from './producers/booking';
+export {
+  emailJobIds,
+  enqueueDelivery,
+  enqueueInbound,
+  hasPendingDelivery,
+} from './producers/email';
+export type { DeliveryOptions, EmailQueueLike, InboundPayload } from './producers/email';

@@ -13,6 +13,8 @@ import type { QueueName } from './names';
 
 const MAX_DEAD_LETTER_AGE_DAYS = 365;
 const MAX_SESSION_RETENTION_DAYS = 365;
+/** Decision D8: 1 MB of raw message is kept (larger DSNs are truncated by the listener). */
+const MAX_INBOUND_RAW_CHARS = 1_048_576;
 
 /** Auth emails the worker can render (server/worker/src/mail/auth-templates.ts). */
 export const AUTH_EMAIL_KINDS = [
@@ -44,6 +46,8 @@ export const jobPayloadSchemas = {
     'send-auth': sendAuthEmailSchema,
     /** A booking email (Phase 6 M5); links inside stay encrypted until the worker renders it. */
     'booking-email': bookingEmailSchema,
+    /** Phase 7: re-enqueue orphaned QUEUED / DEFERRED / stuck SENDING messages (every minute). */
+    'sweep-outbox': z.strictObject({}),
   },
   reminders: {},
   'calendar-sync': {
@@ -76,6 +80,19 @@ export const jobPayloadSchemas = {
   },
   'domain-events': {
     relay: z.strictObject({}),
+  },
+  'email-delivery': {
+    /** Deliver one stored EmailMessage (job id `deliver_<messageId>`). */
+    deliver: z.strictObject({ messageId: z.uuid() }),
+    /** Phase 7 M5: a DSN/ARF received by the bounce listener, parsed by the mailer. */
+    inbound: z.strictObject({
+      raw: z.string().min(1).max(MAX_INBOUND_RAW_CHARS),
+      /** The RCPT TO the listener accepted (VERP or the feedback-loop address). */
+      rcpt: z.email(),
+      remoteIp: z.union([z.ipv4(), z.ipv6()]),
+      heloName: z.string().max(255).optional(),
+      receivedAt: z.iso.datetime(),
+    }),
   },
 } as const satisfies Record<QueueName, Record<string, z.ZodType>>;
 
