@@ -20,6 +20,7 @@ const productionApiSource = {
   CORS_ORIGINS: 'https://app.example.com',
   SESSION_COOKIE_NAME: '__Host-sid',
   CSRF_SECRET: 'x'.repeat(32),
+  EMAIL_UNSUBSCRIBE_SECRET: 'u'.repeat(32),
   TRUST_PROXY: '1',
   CLOUDINARY_CLOUD_NAME: 'demo',
   CLOUDINARY_API_KEY: '123456789012345',
@@ -207,53 +208,46 @@ describe('apiEnvSchema — auth, Google and media vars', () => {
   });
 });
 
-describe('workerEnvSchema — mail vars', () => {
-  it('defaults to the local Mailpit relay', () => {
+describe('workerEnvSchema — email vars (Phase 7)', () => {
+  const production = {
+    ...workerSource,
+    NODE_ENV: 'production',
+    TOKEN_ENCRYPTION_KEYS: productionApiSource.TOKEN_ENCRYPTION_KEYS,
+    WEB_PUBLIC_URL: 'https://app.example.com',
+    API_PUBLIC_URL: 'https://api.example.com',
+  };
+
+  it('defaults to the dev sender and the dev unsubscribe secret', () => {
     const env = loadEnv(workerEnvSchema, workerSource);
 
-    expect(env.MAIL_FROM).toBe('Scheduler <no-reply@localhost>');
-    expect(env.SMTP_HOST).toBe('localhost');
-    expect(env.SMTP_PORT).toBe(1025);
+    expect(env).toMatchObject({
+      EMAIL_DEFAULT_DOMAIN: 'localhost',
+      EMAIL_FROM_LOCAL_PART: 'notifications',
+      EMAIL_FROM_NAME: 'Scheduler',
+    });
+    expect(env.EMAIL_UNSUBSCRIBE_SECRET.length).toBeGreaterThanOrEqual(32);
   });
 
-  it.each(['Scheduler <hello@example.com>', '"Acme, Inc." <hi@acme.io>'])(
-    'accepts MAIL_FROM=%j',
-    (from) => {
-      expect(loadEnv(workerEnvSchema, { ...workerSource, MAIL_FROM: from }).MAIL_FROM).toBe(from);
-    },
-  );
-
-  it.each(['hello@example.com', 'Scheduler <not-an-email>', '<a@b.co>', 'Name <a@b.co'])(
-    'rejects MAIL_FROM=%j (must be "Name <address>")',
-    (from) => {
-      expect(
-        issueKeys(() => loadEnv(workerEnvSchema, { ...workerSource, MAIL_FROM: from })),
-      ).toEqual(['MAIL_FROM']);
-    },
-  );
-
-  it('rejects a localhost sender in production', () => {
-    const source = {
-      ...workerSource,
-      NODE_ENV: 'production',
-      TOKEN_ENCRYPTION_KEYS: productionApiSource.TOKEN_ENCRYPTION_KEYS,
-      WEB_PUBLIC_URL: 'https://app.example.com',
-      API_PUBLIC_URL: 'https://api.example.com',
-    };
-
-    expect(issueKeys(() => loadEnv(workerEnvSchema, source))).toEqual(['MAIL_FROM']);
+  it('rejects a localhost sender and a missing unsubscribe secret in production', () => {
+    expect(issueKeys(() => loadEnv(workerEnvSchema, production)).sort()).toEqual([
+      'EMAIL_DEFAULT_DOMAIN',
+      'EMAIL_UNSUBSCRIBE_SECRET',
+    ]);
   });
 
   it('accepts a real sender in production', () => {
     const source = {
-      ...workerSource,
-      NODE_ENV: 'production',
-      TOKEN_ENCRYPTION_KEYS: productionApiSource.TOKEN_ENCRYPTION_KEYS,
-      WEB_PUBLIC_URL: 'https://app.example.com',
-      API_PUBLIC_URL: 'https://api.example.com',
-      MAIL_FROM: 'Scheduler <hi@acme.io>',
+      ...production,
+      EMAIL_DEFAULT_DOMAIN: 'acme.io',
+      EMAIL_UNSUBSCRIBE_SECRET: 'u'.repeat(32),
     };
 
-    expect(loadEnv(workerEnvSchema, source).NODE_ENV).toBe('production');
+    expect(loadEnv(workerEnvSchema, source).EMAIL_DEFAULT_DOMAIN).toBe('acme.io');
+  });
+
+  it.each(['bad local', 'a@b'])('rejects EMAIL_FROM_LOCAL_PART=%j', (local) => {
+    expect(
+      issueKeys(() => loadEnv(workerEnvSchema, { ...workerSource, EMAIL_FROM_LOCAL_PART: local })),
+    ).toEqual(['EMAIL_FROM_LOCAL_PART']);
   });
 });

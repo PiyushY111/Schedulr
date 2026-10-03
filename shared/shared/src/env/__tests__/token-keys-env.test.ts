@@ -23,11 +23,12 @@ const production = {
   CORS_ORIGINS: 'https://app.example.com',
   SESSION_COOKIE_NAME: '__Host-sid',
   CSRF_SECRET: 'x'.repeat(32),
+  EMAIL_UNSUBSCRIBE_SECRET: 'u'.repeat(32),
   TRUST_PROXY: '1',
   CLOUDINARY_CLOUD_NAME: 'demo',
   CLOUDINARY_API_KEY: '123456789012345',
   CLOUDINARY_API_SECRET: 'cloudinary-secret',
-  MAIL_FROM: 'Scheduler <no-reply@example.com>',
+  EMAIL_DEFAULT_DOMAIN: 'example.com',
 };
 
 const realKeys = `1:${randomBytes(32).toString('base64')},2:${randomBytes(32).toString('base64')}`;

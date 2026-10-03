@@ -11,3 +11,6 @@ export { createBusyBlock, createCalendar, createCalendarConnection } from './fac
 export type { BusyBlockFixture, CalendarFixture, ConnectionFixture } from './factories/calendar';
 export { createAttendee, createBooking, createQuestion, testBookingUid } from './factories/booking';
 export type { BookingFixture } from './factories/booking';
+export { buildEmailDomain, buildEmailMessage, buildSuppression } from './factories/email';
+export { startFakeSmtp } from './fake-smtp';
+export type { FakeSmtp, FakeSmtpOptions, ReceivedMessage, SmtpScript } from './fake-smtp';

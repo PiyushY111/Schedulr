@@ -33,6 +33,10 @@ services:
       timeout: 3s
       retries: 30
 
+  # Phase 7: server/mailer is not a compose service in dev; `pnpm dev` runs it on the host in
+  # relay mode (MAIL_DELIVERY_MODE=relay → Mailpit :1025) with its bounce listener on
+  # 127.0.0.1:2525 (MAILER_INBOUND_PORT). Try a bounce with:
+  #   swaks --to b+<id>-<hmac>@bounce.localhost --server 127.0.0.1:2525 --data dsn.eml
   mailpit:
     image: axllent/mailpit:v1.31
     environment:

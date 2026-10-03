@@ -26,9 +26,12 @@ beforeEach(async () => {
 });
 
 /** Every migration folder in server/db: all of them must be applied. */
-const MIGRATIONS = readdirSync(new URL('../../../../server/db/prisma/migrations/', import.meta.url), {
-  withFileTypes: true,
-}).filter((entry) => entry.isDirectory()).length;
+const MIGRATIONS = readdirSync(
+  new URL('../../../../server/db/prisma/migrations/', import.meta.url),
+  {
+    withFileTypes: true,
+  },
+).filter((entry) => entry.isDirectory()).length;
 
 const migrationCount = async () => {
   const [row] = await prisma.$queryRaw<

@@ -2,14 +2,22 @@ import { z } from 'zod';
 
 import { apiCalendarShape, calendarShape, refineCalendar } from './calendar';
 import {
+  DEV_EMAIL_VERP_SECRET,
+  emailShape,
+  mailerShape,
+  refineEmail,
+  refineUnsubscribeSecret,
+  unsubscribeShape,
+  withEmailDefaults,
+  withUnsubscribeDefault,
+} from './email';
+import {
   booleanString,
   cookieName,
   csvUrls,
   httpUrl,
   isHttps,
   logLevel,
-  mailbox,
-  mailboxDomain,
   nodeEnv,
   optional,
   port,
@@ -52,6 +60,7 @@ const CLOUDINARY_CREDENTIALS = [
 ] as const;
 
 const apiEnvObject = baseEnvSchema.extend({
+  ...unsubscribeShape,
   API_PORT: port.default(3100),
   API_PUBLIC_URL: httpUrl,
   WEB_PUBLIC_URL: httpUrl,
@@ -169,6 +178,7 @@ function refineApiProduction(env: ApiEnvShape, ctx: z.RefinementCtx): void {
 }
 
 export const apiEnvSchema = apiEnvObject
+  .superRefine(refineUnsubscribeSecret)
   .superRefine(refineSessions)
   .superRefine(refineGoogle)
   .superRefine(refineCloudinary)
@@ -194,22 +204,17 @@ export const apiEnvSchema = apiEnvObject
   // A wrong hop count lets clients spoof their IP (too high) or share one bucket (too low),
   // so production must state it; development defaults to the Vite proxy.
   .transform((env) => ({
-    ...withTokenKeyDefaults(env),
+    ...withUnsubscribeDefault(withTokenKeyDefaults(env)),
     TRUST_PROXY: env.TRUST_PROXY ?? DEFAULT_TRUST_PROXY_HOPS,
   }));
-
-const DEV_MAIL_FROM = 'Scheduler <no-reply@localhost>';
-const isLocalDomain = (domain: string) => domain === 'localhost' || domain.endsWith('.localhost');
 
 export const workerEnvSchema = baseEnvSchema
   .extend({
     WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(100).default(DEFAULT_WORKER_CONCURRENCY),
     SHUTDOWN_TIMEOUT_MS: shutdownTimeoutMs,
 
-    // Mail: dev relays through Mailpit (infra/compose/docker-compose.dev.yml)
-    MAIL_FROM: mailbox.default(DEV_MAIL_FROM),
-    SMTP_HOST: z.string().min(1).default('localhost'),
-    SMTP_PORT: port.default(1025),
+    // Mail (Phase 7): the worker stores mail through the engine; server/mailer delivers it.
+    ...emailShape,
 
     ...tokenKeysShape,
     // Google Calendar (Phase 5): the worker refreshes tokens, so it needs the OAuth client too
@@ -231,17 +236,45 @@ export const workerEnvSchema = baseEnvSchema
         }
       }
     }
-    if (env.NODE_ENV === 'production' && isLocalDomain(mailboxDomain(env.MAIL_FROM))) {
+  })
+  .superRefine(refineEmail)
+  .transform((env) => withEmailDefaults(withTokenKeyDefaults(env)));
+
+/** server/mailer (Phase 7): outbound delivery and the bounce listener. */
+export const mailerEnvSchema = baseEnvSchema
+  .extend({
+    SHUTDOWN_TIMEOUT_MS: shutdownTimeoutMs,
+    ...tokenKeysShape,
+    ...emailShape,
+    ...mailerShape,
+    API_PUBLIC_URL: httpUrl.default('http://localhost:3100'),
+  })
+  .superRefine(refineTokenKeys)
+  .superRefine(refineEmail)
+  .superRefine((env, ctx) => {
+    if (env.NODE_ENV !== 'production') return;
+    if (env.EMAIL_VERP_SECRET === undefined) {
       ctx.addIssue({
         code: 'custom',
-        path: ['MAIL_FROM'],
-        message: 'Must use a real sender domain in production',
+        path: ['EMAIL_VERP_SECRET'],
+        message: 'Required in production',
+      });
+    }
+    if (!isHttps(env.API_PUBLIC_URL)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['API_PUBLIC_URL'],
+        message: 'Must use https in production',
       });
     }
   })
-  .transform(withTokenKeyDefaults);
+  .transform((env) => ({
+    ...withEmailDefaults(withTokenKeyDefaults(env)),
+    EMAIL_VERP_SECRET: env.EMAIL_VERP_SECRET ?? DEV_EMAIL_VERP_SECRET,
+  }));
 
 export type BaseEnv = z.infer<typeof baseEnvSchema>;
+export type MailerEnv = z.infer<typeof mailerEnvSchema>;
 export type ApiEnv = z.infer<typeof apiEnvSchema>;
 export type WorkerEnv = z.infer<typeof workerEnvSchema>;
 

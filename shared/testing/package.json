@@ -17,6 +17,7 @@
   },
   "devDependencies": {
     "@scheduler/config": "workspace:*",
+    "@types/smtp-server": "3.5.13",
     "vitest": "5.0.2"
   },
   "dependencies": {
@@ -27,6 +28,7 @@
     "argon2": "0.45.1",
     "ioredis": "6.0.0",
     "jose": "6.2.12",
+    "smtp-server": "3.19.15",
     "testcontainers": "12.2.0"
   }
 }
