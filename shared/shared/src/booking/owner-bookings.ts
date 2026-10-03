@@ -49,6 +49,31 @@ export interface BookingListItem {
   location: BookingLocationView;
   cancelledAt: string | null;
   cancelledBy: 'owner' | 'invitee' | null;
+  /** Phase 7: the latest problem delivering mail to an attendee (owner badge), or null. */
+  emailIssue: { kind: BookingEmailIssue; at: string } | null;
+}
+
+export type BookingEmailIssue = 'BOUNCED' | 'COMPLAINED' | 'SUPPRESSED' | 'FAILED';
+
+/** One email about the booking (read-only; the full log is Phase 10). */
+export interface BookingEmailView {
+  id: string;
+  template: string;
+  to: string;
+  status:
+    | 'QUEUED'
+    | 'SENDING'
+    | 'DEFERRED'
+    | 'SENT'
+    | 'BOUNCED'
+    | 'COMPLAINED'
+    | 'FAILED'
+    | 'SUPPRESSED'
+    | 'CANCELLED';
+  createdAt: string;
+  sentAt: string | null;
+  /** The newest timeline entry, e.g. the bounce reason. */
+  lastEvent: { type: string; at: string; summary: string | null } | null;
 }
 
 export interface BookingDetail extends BookingListItem {
@@ -61,4 +86,6 @@ export interface BookingDetail extends BookingListItem {
   chain: { uid: string; status: BookingListItem['status']; startUtc: string; endUtc: string }[];
   /** History of the whole chain, oldest first. */
   history: { type: string; actor: string; at: string; detail: unknown }[];
+  /** Emails about any booking of the chain, newest first. */
+  emails: BookingEmailView[];
 }

@@ -60,6 +60,8 @@ export {
 } from './owner-bookings';
 export type {
   BookingDetail,
+  BookingEmailIssue,
+  BookingEmailView,
   BookingListItem,
   BookingTab,
   OwnerBookingsQuery,

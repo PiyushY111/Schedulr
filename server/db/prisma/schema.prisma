@@ -228,6 +228,10 @@ model EventTypeSettings {
   rescheduleMinNoticeMin Int?         @map("reschedule_min_notice_min")
   cancelMinNoticeMin     Int?         @map("cancel_min_notice_min")
   maxReschedules         Int?         @map("max_reschedules")
+  /// Phase 7 (decision D9): minutes before the start; 5 … 10080, at most 5 (raw check constraint).
+  reminderOffsetsMin     Int[]        @default([1440, 60]) @map("reminder_offsets_min")
+  remindInvitee          Boolean      @default(true) @map("remind_invitee")
+  remindOwner            Boolean      @default(true) @map("remind_owner")
   updatedAt              DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   eventType EventType @relation(fields: [eventTypeId], references: [id], onDelete: Cascade)
@@ -514,8 +518,9 @@ model Booking {
   cancelledAt       DateTime?     @map("cancelled_at") @db.Timestamptz(3)
   /// Private to the owner.
   ownerNotes        String?       @map("owner_notes") @db.VarChar(5000)
-  /// Set by Phase 7 when an email bounced.
-  emailIssue        Boolean       @default(false) @map("email_issue")
+  /// Phase 7: the latest delivery problem with an email about this booking (owner badge).
+  emailIssue        EmailIssue?   @map("email_issue")
+  emailIssueAt      DateTime?     @map("email_issue_at") @db.Timestamptz(3)
   createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -527,6 +532,8 @@ model Booking {
   events          BookingEvent[]
   rescheduledFrom Booking?       @relation("Reschedule", fields: [rescheduledFromId], references: [id])
   rescheduledTo   Booking?       @relation("Reschedule")
+  emailMessages   EmailMessage[]
+  scheduledJobs   ScheduledJob[]
 
   @@index([hostId, startUtc])
   @@index([hostId, status, startUtc])
@@ -616,4 +623,214 @@ model DomainEvent {
 
   @@index([publishedAt, createdAt])
   @@map("domain_events")
+}
+
+// --- Phase 7: email engine and reminders --------------------------------------------------
+// Raw SQL in migration *_email_constraints: partial index for the outbox sweeper, one default
+// sending domain, reminder offset check.
+
+enum EmailStatus {
+  QUEUED
+  SENDING
+  DEFERRED
+  SENT
+  BOUNCED
+  COMPLAINED
+  FAILED
+  SUPPRESSED
+  CANCELLED
+
+  @@map("email_status")
+}
+
+/// Drives suppression rules and queue priority.
+enum EmailCategory {
+  ACCOUNT
+  TRANSACTIONAL
+  REMINDER
+
+  @@map("email_category")
+}
+
+enum EmailEventType {
+  QUEUED
+  SUPPRESSED
+  SENDING
+  DEFERRED
+  SENT
+  BOUNCED_SYNC
+  BOUNCED_ASYNC
+  COMPLAINED
+  FAILED
+  CANCELLED
+  UNSUBSCRIBED
+  THROTTLED
+  REQUEUED
+
+  @@map("email_event_type")
+}
+
+enum SuppressionReason {
+  HARD_BOUNCE
+  COMPLAINT
+  UNSUBSCRIBE
+  MANUAL
+
+  @@map("suppression_reason")
+}
+
+enum SuppressionScope {
+  /// Every category, except ACCOUNT mail when the reason is UNSUBSCRIBE.
+  ALL
+  /// REMINDER mail only (List-Unsubscribe on a reminder).
+  REMINDER
+
+  @@map("suppression_scope")
+}
+
+enum EmailIssue {
+  BOUNCED
+  COMPLAINED
+  SUPPRESSED
+  FAILED
+
+  @@map("email_issue")
+}
+
+enum ScheduledJobType {
+  REMINDER_INVITEE
+  REMINDER_OWNER
+
+  @@map("scheduled_job_type")
+}
+
+enum ScheduledJobStatus {
+  SCHEDULED
+  DONE
+  CANCELLED
+  MISSED
+
+  @@map("scheduled_job_status")
+}
+
+/// One email to one recipient. Moved through its states only by the engine's state machine.
+model EmailMessage {
+  id               String        @id @default(uuid()) @db.Uuid
+  /// `<uuid@send-domain>`: stable across retries so receivers can drop duplicates.
+  messageIdHdr     String        @unique @map("message_id_hdr")
+  toEmail          String        @map("to_email") @db.Citext
+  toName           String?       @map("to_name")
+  fromEmail        String        @map("from_email")
+  /// Display name of the From header (`Asha Rao via Scheduler`); null = the default sender name.
+  fromName         String?       @map("from_name")
+  /// Invitee mail → the owner's address; owner mail → the invitee's.
+  replyTo          String?       @map("reply_to") @db.Citext
+  subject          String
+  category         EmailCategory
+  templateKey      String        @map("template_key")
+  /// Idempotency: same key → same message (many NULLs allowed).
+  dedupeKey        String?       @unique @map("dedupe_key")
+  status           EmailStatus   @default(QUEUED)
+  attempts         Int           @default(0)
+  nextAttemptAt    DateTime?     @map("next_attempt_at") @db.Timestamptz(3)
+  /// Start of the 72 h retry window.
+  firstAttemptAt   DateTime?     @map("first_attempt_at") @db.Timestamptz(3)
+  sentAt           DateTime?     @map("sent_at") @db.Timestamptz(3)
+  /// Last SMTP reply, truncated to 1000 characters.
+  lastResponse     String?       @map("last_response")
+  mxHost           String?       @map("mx_host")
+  /// Decision D4: kept for resend/inspection; nulled by the Phase 10 retention job.
+  htmlBody         String?       @map("html_body")
+  textBody         String?       @map("text_body")
+  /// REQUEST | CANCEL | null
+  icsMethod        String?       @map("ics_method")
+  /// The calendar invite (text/calendar part + invite.ics); METHOD equals icsMethod.
+  icsBody          String?       @map("ics_body")
+  /// REMINDER only: unsubscribe capability for List-Unsubscribe (RFC 8058).
+  unsubscribeToken String?       @map("unsubscribe_token")
+  bookingId        String?       @map("booking_id") @db.Uuid
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// `updateMany` skips @updatedAt: the state machine sets it explicitly.
+  updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  booking Booking?     @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  events  EmailEvent[]
+
+  @@index([bookingId])
+  @@index([toEmail])
+  @@index([status, nextAttemptAt])
+  @@map("email_messages")
+}
+
+/// A message's timeline, append-only.
+model EmailEvent {
+  id        String         @id @default(uuid()) @db.Uuid
+  messageId String         @map("message_id") @db.Uuid
+  type      EmailEventType
+  /// { smtpCode, enhancedStatus, response, mxHost, dsnAction, ... }
+  detail    Json?
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  message EmailMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId, createdAt])
+  @@map("email_events")
+}
+
+/// An address we must not (or may no longer) mail, per scope.
+model Suppression {
+  id              String            @id @default(uuid()) @db.Uuid
+  email           String            @db.Citext
+  scope           SuppressionScope
+  reason          SuppressionReason
+  sourceMessageId String?           @map("source_message_id") @db.Uuid
+  detail          Json?
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([email, scope])
+  @@map("suppressions")
+}
+
+/// A From domain we sign for. At most one default (partial unique index).
+model EmailDomain {
+  id                  String    @id @default(uuid()) @db.Uuid
+  domain              String    @unique @db.Citext
+  /// VERP bounce domain, e.g. bounce.example.com.
+  returnPathDomain    String    @map("return_path_domain")
+  dkimSelector        String    @map("dkim_selector")
+  /// TokenCipher ciphertext (Phase 5), AAD `email-domain:{id}:dkim:{selector}`.
+  encryptedDkimKey    String    @map("encrypted_dkim_key")
+  /// Base64 SPKI for the DNS record.
+  dkimPublicKey       String    @map("dkim_public_key")
+  /// Decision D7: optional second ed25519-sha256 signature.
+  ed25519Selector     String?   @map("ed25519_selector")
+  encryptedEd25519Key String?   @map("encrypted_ed25519_key")
+  isDefault           Boolean   @default(false) @map("is_default")
+  warmupStartedAt     DateTime? @map("warmup_started_at") @db.Timestamptz(3)
+  /// { spf, dkim, dmarc, ptr, mx: { ok, value, checkedAt } }
+  checks              Json?
+  checkedAt           DateTime? @map("checked_at") @db.Timestamptz(3)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("email_domains")
+}
+
+/// Database mirror of a queued reminder, so reminders survive a Redis loss (M7 recovery).
+model ScheduledJob {
+  id            String             @id @default(uuid()) @db.Uuid
+  bookingId     String             @map("booking_id") @db.Uuid
+  /// Deterministic BullMQ job id (M7).
+  jobId         String             @unique @map("job_id")
+  type          ScheduledJobType
+  offsetMinutes Int                @map("offset_minutes")
+  runAt         DateTime           @map("run_at") @db.Timestamptz(3)
+  status        ScheduledJobStatus @default(SCHEDULED)
+  createdAt     DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([status, runAt])
+  @@index([bookingId])
+  @@map("scheduled_jobs")
 }
