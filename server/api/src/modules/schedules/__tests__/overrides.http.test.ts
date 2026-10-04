@@ -100,6 +100,7 @@ describe('POST /schedules/:id/overrides/bulk', () => {
         date: new Date(`${ahead(0)}T00:00:00Z`),
         unavailable: true,
         source: 'HOLIDAY',
+        holidayKey: 'IN:holiday',
       },
     });
 
@@ -109,6 +110,8 @@ describe('POST /schedules/:id/overrides/bulk', () => {
     );
 
     expect(res.body.data[0]).toMatchObject({ source: 'MANUAL', unavailable: false });
+    const row = await prisma.dateOverride.findFirstOrThrow({ where: { scheduleId: schedule.id } });
+    expect(row.holidayKey).toBeNull();
   });
 
   it.each([

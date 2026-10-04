@@ -88,7 +88,8 @@ export function createOverrideRepository(prisma: Database, logger?: Logger): Ove
       try {
         return await prisma.$transaction(async (tx) => {
           if (!(await ownsSchedule(tx, ownerId, scheduleId))) return null;
-          const data = { unavailable, ranges, source: 'MANUAL' as const };
+          // A manual edit takes the date over from the holiday import (Phase 9: clears its key).
+          const data = { unavailable, ranges, source: 'MANUAL' as const, holidayKey: null };
           const rows = [];
           // ≤ 60 dates: one upsert each keeps the unique (schedule, date) the single source of truth.
           for (const date of [...dates].sort()) {

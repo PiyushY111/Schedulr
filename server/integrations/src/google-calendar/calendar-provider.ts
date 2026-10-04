@@ -25,6 +25,7 @@ import { mapCalendar } from './map-calendar';
 import { mapEvent } from './map-event';
 import { calendarListSchema, eventsListSchema, freeBusySchema, googleEventSchema } from './schemas';
 import type { GoogleEvent } from './schemas';
+import { createWatchApi } from './watch';
 
 const LIST_PAGE_SIZE = '250';
 const EVENTS_PAGE_SIZE = '2500';
@@ -110,7 +111,12 @@ export function createGoogleCalendarProvider(options: GoogleFetchOptions = {}): 
     extra: object = {},
   ) => google({ auth, method, path, schema: googleEventSchema, schemaName: 'Event', ...extra });
 
+  const watch = createWatchApi(google);
+
   return {
+    watchEvents: watch.watchEvents,
+    stopChannel: watch.stopChannel,
+
     async listCalendars(auth) {
       const calendars = [];
       let pageToken: string | undefined;

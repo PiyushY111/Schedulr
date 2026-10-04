@@ -35,6 +35,7 @@ import { providerBackoff } from '../../../worker-factory';
 import { importWindow } from '../full-import';
 import { createCalendarSyncProcessor } from '../processor';
 import { createCalendarSyncRepository, deleteWindowQuery } from '../repository';
+import { createSyncStateRepository } from '../sync-state.repository';
 
 const NOW = fromIsoUtc('2026-10-05T08:00:00Z');
 const CLIENT_ID = 'worker-client';
@@ -90,6 +91,8 @@ function processor() {
     clock: fixedClock(NOW),
     importDays: 90,
     maxEvents: 10_000,
+    syncState: createSyncStateRepository(prisma, fixedClock(NOW)),
+    push: { enabled: false, webhookBaseUrl: undefined },
   });
 }
 
@@ -276,6 +279,8 @@ describe('full-import', () => {
       clock: fixedClock(NOW),
       importDays: 90,
       maxEvents: 1,
+      syncState: createSyncStateRepository(prisma, fixedClock(NOW)),
+      push: { enabled: false, webhookBaseUrl: undefined },
     });
 
     const result = await capped(
@@ -349,6 +354,8 @@ describe('full-import', () => {
       clock: fixedClock(NOW),
       importDays: 90,
       maxEvents: 10_000,
+      syncState: createSyncStateRepository(prisma, fixedClock(NOW)),
+      push: { enabled: false, webhookBaseUrl: undefined },
     });
 
     const error = await processor(

@@ -34,7 +34,7 @@ const input = (overrides: Partial<CalendarEventInput> = {}): CalendarEventInput 
 
 describe('fake calendar provider', () => {
   it('lists the default calendar, or the seeded ones', async () => {
-    const fake = createFakeCalendarProvider(createMemoryCalendarStore());
+    const fake = createFakeCalendarProvider(createMemoryCalendarStore(), () => 0);
 
     expect(await fake.listCalendars(auth)).toEqual([FAKE_PRIMARY_CALENDAR]);
     await fake.seedCalendars([{ ...FAKE_PRIMARY_CALENDAR, name: 'Seeded' }]);
@@ -42,7 +42,7 @@ describe('fake calendar provider', () => {
   });
 
   it('returns seeded busy events in a window, and as freeBusy', async () => {
-    const fake = createFakeCalendarProvider(createMemoryCalendarStore());
+    const fake = createFakeCalendarProvider(createMemoryCalendarStore(), () => 0);
     await fake.seedEvents(CAL, [
       { id: 'a', start: at('2026-10-05T10:00:00Z'), end: at('2026-10-05T11:00:00Z') },
       {
@@ -65,7 +65,7 @@ describe('fake calendar provider', () => {
   });
 
   it('writes events idempotently, with a ready fake Meet link', async () => {
-    const fake = createFakeCalendarProvider(createMemoryCalendarStore());
+    const fake = createFakeCalendarProvider(createMemoryCalendarStore(), () => 0);
 
     const created = await fake.createEvent(auth, CAL, input());
     await expect(fake.createEvent(auth, CAL, input())).rejects.toMatchObject({
@@ -99,7 +99,7 @@ describe('fake calendar provider', () => {
   });
 
   it('adds a Meet on update when asked, and resets', async () => {
-    const fake = createFakeCalendarProvider(createMemoryCalendarStore());
+    const fake = createFakeCalendarProvider(createMemoryCalendarStore(), () => 0);
     const created = await fake.createEvent(auth, CAL, input({ conference: null }));
 
     const withMeet = await fake.updateEvent(auth, CAL, created.externalEventId, input(), {

@@ -18,8 +18,28 @@ export const fullImportSchema = z.strictObject({
 });
 export const refreshAllSchema = z.strictObject({});
 
+/** Phase 9: push channels and the incremental sync a notification triggers. */
+export const watchStartSchema = z.strictObject({ calendarId: z.uuid() });
+export const watchStopSchema = z.strictObject({ calendarId: z.uuid() });
+export const incrementalSyncSchema = z.strictObject({ calendarId: z.uuid() });
+
 export type SyncCalendarListPayload = z.infer<typeof syncCalendarListSchema>;
+export type WatchStartPayload = z.infer<typeof watchStartSchema>;
+export type WatchStopPayload = z.infer<typeof watchStopSchema>;
+export type IncrementalSyncPayload = z.infer<typeof incrementalSyncSchema>;
 export type FullImportPayload = z.infer<typeof fullImportSchema>;
+
+/**
+ * A burst of Google notifications for one calendar becomes one sync: the first schedules it
+ * this far ahead, later ones in the window are dropped, and the run sees every change in it.
+ */
+export const INCREMENTAL_COALESCE_MS = 2000;
+
+/** BullMQ deduplication ids (a pending job with the same id absorbs new ones). */
+export const calendarSyncDedupeIds = {
+  watch: (calendarId: string) => jobId('watch', calendarId),
+  incremental: (calendarId: string) => jobId('inc', calendarId),
+};
 
 export const calendarSyncJobIds = {
   /** At most one calendar-list sync per connection per minute. */

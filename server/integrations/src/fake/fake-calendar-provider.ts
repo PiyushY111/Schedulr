@@ -35,6 +35,14 @@ export interface FakeEvent {
 export const FAKE_CALENDAR_PREFIX = 'fakecal';
 const calendarsKey = `${FAKE_CALENDAR_PREFIX}:calendars`;
 const eventsKey = (calendarId: string) => `${FAKE_CALENDAR_PREFIX}:events:${calendarId}`;
+/** Phase 9: open push channels, channelId → { calendarId, resourceId }. */
+const channelsKey = `${FAKE_CALENDAR_PREFIX}:channels`;
+const MS_PER_SECOND = 1000;
+
+interface FakeChannel {
+  calendarId: string;
+  resourceId: string;
+}
 
 export const FAKE_PRIMARY_CALENDAR: ExternalCalendar = {
   externalId: 'owner@fake.test',
@@ -87,13 +95,20 @@ const toRef = (event: FakeEvent): ExternalEventRef => ({
  * An in-Redis stand-in for Google (`CALENDAR_PROVIDER=fake`, never in production): E2E and dev
  * without a Google account. Meet links are `https://meet.fake/<event id>` and ready at once.
  */
-export function createFakeCalendarProvider(store: FakeCalendarStore): FakeCalendarProvider {
+export function createFakeCalendarProvider(
+  store: FakeCalendarStore,
+  /** Wall clock (epoch ms) for channel expirations; callers pass their injected clock. */
+  now: () => number,
+): FakeCalendarProvider {
   const read = async (calendarId: string): Promise<FakeEvent[]> =>
     JSON.parse((await store.get(eventsKey(calendarId))) ?? '[]') as FakeEvent[];
   const write = (calendarId: string, events: FakeEvent[]) =>
     store.set(eventsKey(calendarId), JSON.stringify(events));
   const find = async (calendarId: string, id: string) =>
     (await read(calendarId)).find((event) => event.id === id);
+
+  const readChannels = async (): Promise<Record<string, FakeChannel>> =>
+    JSON.parse((await store.get(channelsKey)) ?? '{}') as Record<string, FakeChannel>;
 
   async function upsert(calendarId: string, event: FakeEvent): Promise<FakeEvent> {
     const events = await read(calendarId);
@@ -174,6 +189,21 @@ export function createFakeCalendarProvider(store: FakeCalendarStore): FakeCalend
     async cancelEvent(_auth, calendarId, externalEventId) {
       const event = await find(calendarId, externalEventId);
       if (event !== undefined) await upsert(calendarId, { ...event, status: 'cancelled' });
+    },
+
+    /** Records the channel; the fake never posts notifications (tests call the webhook). */
+    async watchEvents(_auth, calendarId, { channelId, ttlSeconds }) {
+      const resourceId = `fake-resource-${calendarId}`;
+      await store.set(
+        channelsKey,
+        JSON.stringify({ ...(await readChannels()), [channelId]: { calendarId, resourceId } }),
+      );
+      return { resourceId, expiresAt: now() + ttlSeconds * MS_PER_SECOND };
+    },
+
+    async stopChannel(_auth, { channelId }) {
+      const { [channelId]: _stopped, ...rest } = await readChannels();
+      await store.set(channelsKey, JSON.stringify(rest));
     },
 
     async findEventByBookingId(_auth, calendarId, bookingId) {

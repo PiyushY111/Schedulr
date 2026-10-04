@@ -1,7 +1,7 @@
 import type { Redis } from 'ioredis';
 
 import { invalidateAvailability } from '@scheduler/cache';
-import { enqueueFullImport } from '@scheduler/jobs';
+import { enqueueFullImport, enqueueWatchStart, enqueueWatchStop } from '@scheduler/jobs';
 import type { FullImportReason } from '@scheduler/jobs';
 import { ErrorCode } from '@scheduler/shared';
 import type { CalendarPatch, CalendarView, IntegrationsView } from '@scheduler/shared';
@@ -89,8 +89,13 @@ export function createCalendarsService({
       if (before === null) throw new NotFoundError('Calendar not found');
       const after = await repository.updateCalendar(calendarId, patch);
       // Toggles apply at query time (D3); a calendar that starts blocking time needs its events.
-      if (!before.checkConflicts && after.checkConflicts)
+      if (!before.checkConflicts && after.checkConflicts) {
         await importCalendar(calendarId, 'toggle');
+        // Phase 9 M1: the worker opens a push channel if push sync is on (no-op otherwise).
+        await enqueueWatchStart(syncQueue, calendarId);
+      }
+      if (before.checkConflicts && !after.checkConflicts)
+        await enqueueWatchStop(syncQueue, calendarId);
       await invalidateAvailability(redis, userId);
       return calendarView(after);
     },

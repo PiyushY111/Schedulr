@@ -85,7 +85,7 @@ export const overrideSchema = z.strictObject({
   date: isoDate,
   unavailable: z.boolean(),
   ranges: z.array(timeRange),
-  source: z.enum(['MANUAL', 'HOLIDAY']),
+  source: z.enum(['MANUAL', 'HOLIDAY', 'QUICK_BLOCK']),
 });
 
 export type OverrideBulk = z.infer<typeof overrideBulkSchema>;

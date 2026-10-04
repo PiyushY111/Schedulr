@@ -69,7 +69,8 @@ function googleOAuth(env: CalendarEnv, clock: Clock): GoogleOAuthClient | undefi
 /** Google, or the in-Redis fake (never in production: the env schema refuses it). */
 export function createCalendarBackend(deps: CalendarBackendDeps): CalendarBackend {
   const { env, redis, clock } = deps;
-  const fake = env.CALENDAR_PROVIDER === 'fake' ? createFakeCalendarProvider(redis) : undefined;
+  const fake =
+    env.CALENDAR_PROVIDER === 'fake' ? createFakeCalendarProvider(redis, clock.now) : undefined;
   const oauth =
     deps.oauth ??
     (fake === undefined

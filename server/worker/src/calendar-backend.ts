@@ -56,7 +56,7 @@ export function createWorkerCalendarBackend(deps: {
   const provider =
     deps.provider ??
     (env.CALENDAR_PROVIDER === 'fake'
-      ? createFakeCalendarProvider(redis)
+      ? createFakeCalendarProvider(redis, clock.now)
       : createGoogleCalendarProvider());
   const oauth = deps.oauth ?? oauthFor(env, clock);
   const tokens = createTokenManager({

@@ -29,6 +29,9 @@ export {
   ScheduledJobType,
   SuppressionReason,
   SuppressionScope,
+  CalendarSyncStatus,
+  GlobalRuleType,
+  NeedsAttentionReason,
 } from './generated/prisma/client';
 export type {
   AvailabilityRule,
@@ -50,10 +53,12 @@ export type {
   DeadLetterJob,
   EventType,
   EventTypeSettings,
+  GlobalRule,
   Schedule,
   ScheduledJob,
   Session,
   Suppression,
   User,
+  VacationPeriod,
   VerificationToken,
 } from './generated/prisma/client';

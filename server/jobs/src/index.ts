@@ -6,11 +6,13 @@ export { MAILER_QUEUE_NAMES, QUEUE_NAMES, QueueName, WORKER_QUEUE_NAMES } from '
 export { AUTH_EMAIL_KINDS, JobPayloadError, jobPayloadSchemas, parseJobPayload } from './payloads';
 export type { AuthEmailKind, JobName, JobPayload, SendAuthEmailPayload } from './payloads';
 export {
+  calendarSyncDedupeIds,
   calendarSyncJobIds,
   calendarWriteJobIds,
   calendarSyncJobOptions,
   calendarWriteJobOptions,
   FULL_IMPORT_REASONS,
+  INCREMENTAL_COALESCE_MS,
   PROVIDER_BACKOFF,
 } from './calendar';
 export type {
@@ -19,7 +21,10 @@ export type {
   EnsureMeetLinkPayload,
   FullImportPayload,
   FullImportReason,
+  IncrementalSyncPayload,
   SyncCalendarListPayload,
+  WatchStartPayload,
+  WatchStopPayload,
 } from './calendar';
 export {
   enqueueCalendarCancel,
@@ -27,7 +32,13 @@ export {
   enqueueEnsureMeetLink,
   MEET_POLL_DELAY_MS,
 } from './producers/calendar-write';
-export { enqueueCalendarListSync, enqueueFullImport } from './producers/calendar-sync';
+export {
+  enqueueCalendarListSync,
+  enqueueFullImport,
+  enqueueIncrementalSync,
+  enqueueWatchStart,
+  enqueueWatchStop,
+} from './producers/calendar-sync';
 export {
   BOOKING_EMAIL_AUDIENCES,
   BOOKING_EMAIL_KINDS,

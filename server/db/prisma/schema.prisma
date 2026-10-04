@@ -81,6 +81,10 @@ model User {
   weekStart         WeekStart  @default(MONDAY) @map("week_start")
   timeFormat        TimeFormat @default(H24) @map("time_format")
   role              UserRole   @default(OWNER)
+  /// Phase 9 D4: "pause all bookings" — while set, the slot engine offers nothing.
+  bookingsPausedAt  DateTime?  @map("bookings_paused_at") @db.Timestamptz(3)
+  /// Phase 9: ISO 3166-1 alpha-2 of the last holiday import (the yearly job re-imports it).
+  holidayCountry    String?    @map("holiday_country") @db.Char(2)
   createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -92,6 +96,9 @@ model User {
   calendarSettings    UserCalendarSettings?
   /// Phase 6: bookings this user hosts (moves to BookingHost in Phase 13).
   hostedBookings      Booking[]
+  /// Phase 9: rules that protect the owner's time, and time off.
+  globalRules         GlobalRule[]
+  vacationPeriods     VacationPeriod[]
 
   @@map("users")
 }
@@ -170,6 +177,8 @@ enum TimeZoneMode {
 enum OverrideSource {
   MANUAL
   HOLIDAY // written in Phase 9
+  /// Phase 9: "block tomorrow" and other one-click blocks from the owner calendar.
+  QUICK_BLOCK
 
   @@map("override_source")
 }
@@ -287,6 +296,9 @@ model DateOverride {
   /// [{ startMinute, endMinute }]
   ranges      Json           @default("[]")
   source      OverrideSource @default(MANUAL)
+  /// Phase 9: which holiday wrote it (e.g. `IN:2026-10-02:gandhi-jayanti`), so a re-import
+  /// updates its own rows and never touches a manual override on the same date.
+  holidayKey  String?        @map("holiday_key")
   createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -336,45 +348,63 @@ model CalendarConnection {
 
 /// A calendar of a connection (from Google's calendarList).
 model Calendar {
-  id              String    @id @default(uuid()) @db.Uuid
-  connectionId    String    @map("connection_id") @db.Uuid
+  id                 String             @id @default(uuid()) @db.Uuid
+  connectionId       String             @map("connection_id") @db.Uuid
   /// Always connection.userId (set by the repository); here for the one-destination index.
-  userId          String    @map("user_id") @db.Uuid
+  userId             String             @map("user_id") @db.Uuid
   /// Google calendar id (the primary one is the account email).
-  externalId      String    @map("external_id")
-  name            String
-  color           String?
+  externalId         String             @map("external_id")
+  name               String
+  color              String?
   /// Canonical IANA zone.
-  timeZone        String    @map("time_zone")
-  isPrimary       Boolean   @default(false) @map("is_primary")
+  timeZone           String             @map("time_zone")
+  isPrimary          Boolean            @default(false) @map("is_primary")
   /// freeBusyReader | reader | writer | owner
-  accessRole      String    @map("access_role")
+  accessRole         String             @map("access_role")
   /// Its events block slots (primary: on at first sync).
-  checkConflicts  Boolean   @default(false) @map("check_conflicts")
+  checkConflicts     Boolean            @default(false) @map("check_conflicts")
   /// Bookings are written here (at most one per user: partial unique index).
-  isDestination   Boolean   @default(false) @map("is_destination")
+  isDestination      Boolean            @default(false) @map("is_destination")
   /// Query-time filters (decision D3): toggling needs no re-import.
-  ignoreFree      Boolean   @default(true) @map("ignore_free")
-  ignoreAllDay    Boolean   @default(false) @map("ignore_all_day")
-  ignoreDeclined  Boolean   @default(true) @map("ignore_declined")
-  lastSyncedAt    DateTime? @map("last_synced_at") @db.Timestamptz(3)
-  lastFullSyncAt  DateTime? @map("last_full_sync_at") @db.Timestamptz(3)
+  ignoreFree         Boolean            @default(true) @map("ignore_free")
+  ignoreAllDay       Boolean            @default(false) @map("ignore_all_day")
+  ignoreDeclined     Boolean            @default(true) @map("ignore_declined")
+  lastSyncedAt       DateTime?          @map("last_synced_at") @db.Timestamptz(3)
+  lastFullSyncAt     DateTime?          @map("last_full_sync_at") @db.Timestamptz(3)
   /// Kept if Google returns one; used by incremental sync (Phase 9).
-  syncToken       String?   @map("sync_token")
-  syncError       String?   @map("sync_error")
+  syncToken          String?            @map("sync_token")
+  syncError          String?            @map("sync_error")
   // Push-notification channel: columns only, logic in Phase 9.
-  watchChannelId  String?   @unique @map("watch_channel_id") @db.Uuid
-  watchResourceId String?   @map("watch_resource_id")
+  watchChannelId     String?            @unique @map("watch_channel_id") @db.Uuid
+  watchResourceId    String?            @map("watch_resource_id")
   /// sha256 of X-Goog-Channel-Token (the raw token is never stored).
-  watchTokenHash  String?   @map("watch_token_hash")
-  watchExpiresAt  DateTime? @map("watch_expires_at") @db.Timestamptz(3)
+  watchTokenHash     String?            @map("watch_token_hash")
+  watchExpiresAt     DateTime?          @map("watch_expires_at") @db.Timestamptz(3)
+  // Phase 9: push notifications and incremental sync.
+  lastNotificationAt DateTime?          @map("last_notification_at") @db.Timestamptz(3)
+  /// X-Goog-Message-Number of the latest notification (ordering and debugging).
+  lastMessageNumber  BigInt?            @map("last_message_number")
+  lastIncrementalAt  DateTime?          @map("last_incremental_at") @db.Timestamptz(3)
+  syncStatus         CalendarSyncStatus @default(OK) @map("sync_status")
 
   connection CalendarConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
   busyBlocks BusyBlock[]
 
   @@unique([connectionId, externalId])
   @@index([userId, checkConflicts])
+  /// The renewal job looks for channels about to expire.
+  @@index([watchExpiresAt])
   @@map("calendars")
+}
+
+/// Phase 9: where a calendar's incremental sync stands.
+enum CalendarSyncStatus {
+  OK
+  /// The sync token was rejected (410): a full re-import is running.
+  RESYNCING
+  ERROR
+
+  @@map("calendar_sync_status")
 }
 
 /// An imported Google event (one row per instance: singleEvents=true), filtered at query time.
@@ -481,48 +511,53 @@ model Question {
 /// One booked meeting. Never upserted: creation is always an INSERT, so the exclusion
 /// constraint (raw migration) decides races.
 model Booking {
-  id                String        @id @default(uuid()) @db.Uuid
+  id                   String                @id @default(uuid()) @db.Uuid
   /// Public id in URLs: 22 random base62 characters (decision D2).
-  uid               String        @unique
-  eventTypeId       String        @map("event_type_id") @db.Uuid
+  uid                  String                @unique
+  eventTypeId          String                @map("event_type_id") @db.Uuid
   /// Moves to BookingHost in Phase 13.
-  hostId            String        @map("host_id") @db.Uuid
-  status            BookingStatus @default(CONFIRMED)
-  startUtc          DateTime      @map("start_utc") @db.Timestamptz(3)
-  endUtc            DateTime      @map("end_utc") @db.Timestamptz(3)
+  hostId               String                @map("host_id") @db.Uuid
+  status               BookingStatus         @default(CONFIRMED)
+  startUtc             DateTime              @map("start_utc") @db.Timestamptz(3)
+  endUtc               DateTime              @map("end_utc") @db.Timestamptz(3)
   /// IANA zone the invitee booked in.
-  inviteeTimeZone   String        @map("invitee_time_zone")
-  durationMin       Int           @map("duration_min")
+  inviteeTimeZone      String                @map("invitee_time_zone")
+  durationMin          Int                   @map("duration_min")
   /// Snapshot of the event title at booking time.
-  title             String        @db.VarChar(200)
+  title                String                @db.VarChar(200)
   /// Snapshot of the chosen location (Phase 5 `Location`).
-  location          Json          @default("null")
-  meetingUrl        String?       @map("meeting_url")
+  location             Json                  @default("null")
+  meetingUrl           String?               @map("meeting_url")
   /// Google event id (Phase 5 calendar writer).
-  externalEventId   String?       @map("external_event_id")
+  externalEventId      String?               @map("external_event_id")
   /// Stable across a reschedule chain (M6).
-  icsUid            String        @map("ics_uid")
+  icsUid               String                @map("ics_uid")
   /// RFC 5545 SEQUENCE, bumped on reschedule and cancel.
-  icsSequence       Int           @default(0) @map("ics_sequence")
+  icsSequence          Int                   @default(0) @map("ics_sequence")
   /// Bumped on every change; calendar writes compare it (Phase 5 D6).
-  version           Int           @default(1)
-  idempotencyKey    String?       @unique @map("idempotency_key")
+  version              Int                   @default(1)
+  idempotencyKey       String?               @unique @map("idempotency_key")
   /// sha256 of the canonical request body, to refuse a reused key with another body.
-  requestHash       String?       @map("request_hash")
+  requestHash          String?               @map("request_hash")
   /// Chain: the booking this one replaced.
-  rescheduledFromId String?       @unique @map("rescheduled_from_id") @db.Uuid
-  rescheduleCount   Int           @default(0) @map("reschedule_count")
-  cancelReason      String?       @map("cancel_reason") @db.VarChar(1000)
+  rescheduledFromId    String?               @unique @map("rescheduled_from_id") @db.Uuid
+  rescheduleCount      Int                   @default(0) @map("reschedule_count")
+  cancelReason         String?               @map("cancel_reason") @db.VarChar(1000)
   /// 'owner' | 'invitee'
-  cancelledBy       String?       @map("cancelled_by")
-  cancelledAt       DateTime?     @map("cancelled_at") @db.Timestamptz(3)
+  cancelledBy          String?               @map("cancelled_by")
+  cancelledAt          DateTime?             @map("cancelled_at") @db.Timestamptz(3)
   /// Private to the owner.
-  ownerNotes        String?       @map("owner_notes") @db.VarChar(5000)
+  ownerNotes           String?               @map("owner_notes") @db.VarChar(5000)
   /// Phase 7: the latest delivery problem with an email about this booking (owner badge).
-  emailIssue        EmailIssue?   @map("email_issue")
-  emailIssueAt      DateTime?     @map("email_issue_at") @db.Timestamptz(3)
-  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  emailIssue           EmailIssue?           @map("email_issue")
+  emailIssueAt         DateTime?             @map("email_issue_at") @db.Timestamptz(3)
+  /// Phase 9: the Google event was moved or deleted outside the app; the owner decides.
+  needsAttention       NeedsAttentionReason? @map("needs_attention")
+  needsAttentionAt     DateTime?             @map("needs_attention_at") @db.Timestamptz(3)
+  /// { googleStartUtc, googleEndUtc }
+  needsAttentionDetail Json?                 @map("needs_attention_detail")
+  createdAt            DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   eventType       EventType      @relation(fields: [eventTypeId], references: [id])
   host            User           @relation(fields: [hostId], references: [id])
@@ -539,7 +574,62 @@ model Booking {
   @@index([hostId, status, startUtc])
   @@index([icsUid])
   @@index([eventTypeId, startUtc])
+  @@index([hostId, needsAttention])
   @@map("bookings")
+}
+
+/// Phase 9: why a booking needs the owner's attention after a change made in Google.
+enum NeedsAttentionReason {
+  GOOGLE_EVENT_MOVED
+  GOOGLE_EVENT_DELETED
+  GOOGLE_EVENT_TIME_MISMATCH
+
+  @@map("needs_attention_reason")
+}
+
+/// Phase 9: kinds of owner-wide scheduling rule (config shape per type: shared globalRuleSchema).
+enum GlobalRuleType {
+  MAX_MEETINGS_PER_DAY
+  MAX_MEETINGS_PER_WEEK
+  MAX_MEETING_HOURS_PER_DAY
+  MEETING_FREE_WEEKDAYS
+  FOCUS_BLOCK
+  MIN_GAP
+
+  @@map("global_rule_type")
+}
+
+/// Phase 9: a rule over all event types. One per type per owner, except focus blocks (raw index).
+model GlobalRule {
+  id        String         @id @default(uuid()) @db.Uuid
+  ownerId   String         @map("owner_id") @db.Uuid
+  type      GlobalRuleType
+  /// Validated by shared/shared globalRuleSchema (M4); never trusted raw.
+  config    Json
+  active    Boolean        @default(true)
+  position  Int            @default(0)
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, active])
+  @@map("global_rules")
+}
+
+/// Phase 9: time off. Owner-local calendar dates, both inclusive; never overlapping (raw SQL).
+model VacationPeriod {
+  id        String   @id @default(uuid()) @db.Uuid
+  ownerId   String   @map("owner_id") @db.Uuid
+  startDate DateTime @map("start_date") @db.Date
+  endDate   DateTime @map("end_date") @db.Date
+  message   String?  @db.VarChar(280)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, startDate, endDate])
+  @@map("vacation_periods")
 }
 
 model Attendee {

@@ -1,8 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { calendarSyncJobIds, calendarWriteJobIds } from '../calendar';
+import { calendarSyncJobIds, calendarWriteJobIds, INCREMENTAL_COALESCE_MS } from '../calendar';
 import { QueueName } from '../names';
 import { JobPayloadError, parseJobPayload } from '../payloads';
+import {
+  enqueueIncrementalSync,
+  enqueueWatchStart,
+  enqueueWatchStop,
+} from '../producers/calendar-sync';
 import { enqueueCalendarCancel, enqueueCalendarUpsert } from '../producers/calendar-write';
 
 const ID = '0b1c8a1e-3f7e-4c1a-9b7a-2a4f8f7b9c10';
@@ -136,5 +141,46 @@ describe('ensure-meet-link producer', () => {
       payload,
       expect.objectContaining({ jobId: `cw_${ID}_v1_meet`, delay: 2000 }),
     );
+  });
+});
+
+describe('Phase 9 push-sync jobs', () => {
+  const syncQueue = () => ({
+    name: QueueName.CALENDAR_SYNC,
+    add: vi.fn((_name: string, _data: unknown, _opts?: unknown) => Promise.resolve(undefined)),
+  });
+
+  it('coalesces incremental syncs: delayed, deduplicated for the same window', async () => {
+    const queue = syncQueue();
+
+    await enqueueIncrementalSync(queue, ID);
+
+    expect(queue.add).toHaveBeenCalledWith(
+      'incremental',
+      { calendarId: ID },
+      expect.objectContaining({
+        delay: INCREMENTAL_COALESCE_MS,
+        deduplication: { id: `inc_${ID}`, ttl: INCREMENTAL_COALESCE_MS },
+      }),
+    );
+  });
+
+  it('keeps one pending watch job per calendar (start and stop share the id)', async () => {
+    const queue = syncQueue();
+
+    await enqueueWatchStart(queue, ID);
+    await enqueueWatchStop(queue, ID);
+
+    const ids = queue.add.mock.calls.map(
+      ([, , opts]) => (opts as { deduplication: { id: string } }).deduplication.id,
+    );
+    expect(ids).toEqual([`watch_${ID}`, `watch_${ID}`]);
+    expect(ids.every((id) => !id.includes(':'))).toBe(true);
+  });
+
+  it('validates payloads', () => {
+    expect(() =>
+      parseJobPayload(QueueName.CALENDAR_SYNC, 'watch-start', { calendarId: 'x' }),
+    ).toThrow(JobPayloadError);
   });
 });

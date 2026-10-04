@@ -106,6 +106,8 @@ import { createSessionService } from './modules/sessions/session.service';
 import type { SessionService } from './modules/sessions/session.service';
 import { createVerificationTokenRepository } from './modules/verification/verification-token.repository';
 import { createVerificationService } from './modules/verification/verification.service';
+import { createCalendarWebhookRepository } from './webhooks-in/google-calendar/repository';
+import type { GoogleCalendarWebhookDeps } from './webhooks-in/google-calendar/routes';
 
 /** Request-independent services shared by middleware and feature routers. */
 export interface AppServices {
@@ -146,6 +148,8 @@ export interface AppServices {
   cspReports: CspReportService;
   /** Phase 8 M2: booking-form bot protection (challenge on the event page, check on create). */
   botGuard: BotGuard;
+  /** Phase 9 M1: Google push notifications (mounted in app.ts, outside /api/v1's middleware). */
+  calendarWebhook: GoogleCalendarWebhookDeps;
 }
 
 /**
@@ -466,6 +470,12 @@ export function buildServices(deps: AppDeps): AppServices {
     },
     rateLimits,
     botGuard,
+    calendarWebhook: {
+      repository: createCalendarWebhookRepository(prisma, clock.now),
+      queue: syncQueue,
+      limiter: rateLimits.webhooksIn,
+      logger,
+    },
     cspReports: createCspReportService({ logger, sampleRate: env.CSP_REPORT_SAMPLE_RATE }),
   };
 }

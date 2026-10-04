@@ -21,6 +21,10 @@ import { createHealthRepository } from './modules/health/repository';
 import { healthRoutes } from './modules/health/routes';
 import { createHealthService } from './modules/health/service';
 import { apiRoutes } from './routes';
+import {
+  GOOGLE_CALENDAR_WEBHOOK_PATH,
+  googleCalendarWebhookRoutes,
+} from './webhooks-in/google-calendar/routes';
 
 const JSON_BODY_LIMIT = '100kb';
 
@@ -57,6 +61,10 @@ export function createApp(deps: AppDeps): Express {
   );
   app.use(securityHeaders());
   app.use(cors(deps.env.CORS_ORIGINS));
+  const services = buildServices(deps);
+  // Phase 9 M1: Google push notifications carry no body, cookies or CSRF token. Mounted before
+  // the JSON parser, the session lookup and the CSRF check, which must never apply to them.
+  app.use(GOOGLE_CALENDAR_WEBHOOK_PATH, googleCalendarWebhookRoutes(services.calendarWebhook));
   app.use(express.json({ limit: JSON_BODY_LIMIT }));
   app.use(cookieParser());
 
@@ -68,7 +76,6 @@ export function createApp(deps: AppDeps): Express {
   // Probes stay dependency-light: registered before the session lookup.
   app.use(healthRoutes(health));
 
-  const services = buildServices(deps);
   app.use(sessionMiddleware(services.sessions, deps.env));
   app.use('/api/v1', apiRoutes(deps, services));
   // Bull Board's own UI cannot send X-CSRF-Token, so its unsafe requests get an Origin check.

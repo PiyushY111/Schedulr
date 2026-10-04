@@ -2,7 +2,7 @@ import type { Redis } from 'ioredis';
 
 import { invalidateAvailability } from '@scheduler/cache';
 import type { CalendarProvider, TokenManager } from '@scheduler/integrations';
-import { enqueueFullImport } from '@scheduler/jobs';
+import { enqueueFullImport, enqueueWatchStart } from '@scheduler/jobs';
 
 import type { Clock } from '../../lib/clock';
 
@@ -16,6 +16,8 @@ export interface ListSyncDeps {
   queue: CalendarSyncQueue;
   redis: Pick<Redis, 'incr'>;
   clock: Clock;
+  /** Phase 9: when on, every round also makes sure conflict calendars keep a push channel. */
+  push?: { enabled: boolean };
 }
 
 /** Mirrors the connection's calendars, then imports every calendar that blocks time. */
@@ -36,5 +38,9 @@ export async function syncCalendarList(deps: ListSyncDeps, connectionId: string)
       enqueueFullImport(deps.queue, id, reason, deps.clock.now()),
     ),
   );
+  // Self-healing: a healthy channel makes the job a no-op; a lost one is re-opened.
+  if (deps.push?.enabled === true) {
+    await Promise.all(result.conflictCalendarIds.map((id) => enqueueWatchStart(deps.queue, id)));
+  }
   return { status: 'synced' as const, ...result };
 }

@@ -12,7 +12,13 @@ import {
   ProviderReauthRequiredError,
 } from '@scheduler/integrations';
 import type { CalendarProvider, TokenManager } from '@scheduler/integrations';
-import type { FullImportPayload, SyncCalendarListPayload } from '@scheduler/jobs';
+import type {
+  FullImportPayload,
+  IncrementalSyncPayload,
+  SyncCalendarListPayload,
+  WatchStartPayload,
+  WatchStopPayload,
+} from '@scheduler/jobs';
 
 import type { Clock } from '../../lib/clock';
 import type { JobProcessor, WorkerContext } from '../../worker-factory';
@@ -22,6 +28,10 @@ import type { CalendarSyncQueue } from './queue';
 import { refreshAll } from './refresh-all';
 import type { CalendarSyncRepository } from './repository';
 import { syncCalendarList } from './sync-calendar-list';
+import type { SyncStateRepository } from './sync-state.repository';
+import { watchStart } from './watch-start';
+import type { PushSyncSettings } from './watch-start';
+import { watchStop } from './watch-stop';
 
 export interface CalendarSyncDeps {
   repository: CalendarSyncRepository;
@@ -32,6 +42,9 @@ export interface CalendarSyncDeps {
   clock: Clock;
   importDays: number;
   maxEvents: number;
+  /** Phase 9: push channels. */
+  syncState: SyncStateRepository;
+  push: PushSyncSettings;
 }
 
 /** Errors that no retry can fix: fail the job now (dead letter) instead of hammering Google. */
@@ -63,6 +76,15 @@ export function createCalendarSyncProcessor(deps: CalendarSyncDeps): JobProcesso
     throw error;
   }
 
+  const watchDeps = {
+    repository: deps.syncState,
+    provider: deps.provider,
+    tokens: deps.tokens,
+    queue: deps.queue,
+    clock: deps.clock,
+    push: deps.push,
+  };
+
   return async (job: Job, context: WorkerContext) => {
     try {
       switch (job.name) {
@@ -78,6 +100,28 @@ export function createCalendarSyncProcessor(deps: CalendarSyncDeps): JobProcesso
         }
         case 'refresh-all':
           return await refreshAll(deps);
+        case 'watch-start': {
+          const { calendarId } = job.data as WatchStartPayload;
+          try {
+            return await watchStart(watchDeps, calendarId);
+          } catch (error) {
+            // Some calendars (e.g. holiday feeds) cannot be watched: polling keeps them fresh.
+            if (error instanceof ProviderPermissionError)
+              return { status: 'skipped', reason: 'push_not_supported' };
+            return await onCalendarError(calendarId, error, context);
+          }
+        }
+        case 'watch-stop':
+          return await watchStop(watchDeps, (job.data as WatchStopPayload).calendarId);
+        case 'incremental': {
+          // Until M2's syncToken pass exists, a change notification re-imports the window.
+          const { calendarId } = job.data as IncrementalSyncPayload;
+          try {
+            return await fullImport(deps, calendarId);
+          } catch (error) {
+            return await onCalendarError(calendarId, error, context);
+          }
+        }
         default:
           throw new UnrecoverableError(`Unknown calendar-sync job ${job.name}`);
       }

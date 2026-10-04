@@ -77,14 +77,27 @@ export function createCalendarSyncRepository(prisma: Database, clock: Clock) {
       });
     },
     async markNeedsReconnect(connectionId, reason) {
-      await prisma.calendarConnection.updateMany({
-        where: { id: connectionId },
-        data: {
-          status: 'NEEDS_RECONNECT',
-          lastError: reason,
-          lastErrorAt: toDbInstant(clock.now()),
-        },
-      });
+      await prisma.$transaction([
+        prisma.calendarConnection.updateMany({
+          where: { id: connectionId },
+          data: {
+            status: 'NEEDS_RECONNECT',
+            lastError: reason,
+            lastErrorAt: toDbInstant(clock.now()),
+          },
+        }),
+        // Phase 9: Google cannot be called to stop the channels; forget them (they expire, and
+        // notifications for unknown channels get a 404). Reconnecting re-opens them.
+        prisma.calendar.updateMany({
+          where: { connectionId },
+          data: {
+            watchChannelId: null,
+            watchResourceId: null,
+            watchTokenHash: null,
+            watchExpiresAt: null,
+          },
+        }),
+      ]);
     },
   };
 

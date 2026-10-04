@@ -42,6 +42,7 @@ import { createBookingEffectsRepository } from './processors/booking-effects/rep
 import { createBookingWriteSink } from './processors/booking-effects/sink';
 import { createBookingEmailHandler } from './processors/booking-email';
 import { createCalendarSyncProcessor } from './processors/calendar-sync/processor';
+import { createSyncStateRepository } from './processors/calendar-sync/sync-state.repository';
 import type { CalendarSyncQueue } from './processors/calendar-sync/queue';
 import { createCalendarSyncRepository } from './processors/calendar-sync/repository';
 import { createCalendarWriter } from './processors/calendar-write/calendar-writer';
@@ -205,6 +206,11 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
       clock,
       importDays: env.BUSY_IMPORT_DAYS,
       maxEvents: env.BUSY_IMPORT_MAX_EVENTS,
+      syncState: createSyncStateRepository(prisma, clock),
+      push: {
+        enabled: env.GOOGLE_PUSH_SYNC_ENABLED,
+        webhookBaseUrl: env.GOOGLE_WEBHOOK_BASE_URL,
+      },
     }),
     [QueueName.CALENDAR_WRITE]: createCalendarWriteProcessor(calendarWriter),
     [QueueName.MAINTENANCE]: createMaintenanceProcessor(redisProducer),

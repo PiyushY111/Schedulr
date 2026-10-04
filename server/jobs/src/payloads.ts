@@ -6,8 +6,11 @@ import {
   cancelEventSchema,
   ensureMeetLinkSchema,
   fullImportSchema,
+  incrementalSyncSchema,
   refreshAllSchema,
   syncCalendarListSchema,
+  watchStartSchema,
+  watchStopSchema,
 } from './calendar';
 import type { QueueName } from './names';
 
@@ -64,6 +67,9 @@ export const jobPayloadSchemas = {
     'sync-calendar-list': syncCalendarListSchema,
     'full-import': fullImportSchema,
     'refresh-all': refreshAllSchema,
+    'watch-start': watchStartSchema,
+    'watch-stop': watchStopSchema,
+    incremental: incrementalSyncSchema,
   },
   'calendar-write': {
     'upsert-event': calendarWriteSnapshotSchema,

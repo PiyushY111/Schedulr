@@ -60,3 +60,34 @@ describe('calendar env (Phase 5)', () => {
     ).toContain('CALENDAR_PROVIDER');
   });
 });
+
+describe('Google push sync env (Phase 9 M1)', () => {
+  it('is off by default', () => {
+    expect(loadEnv(workerEnvSchema, base).GOOGLE_PUSH_SYNC_ENABLED).toBe(false);
+  });
+
+  it('needs the webhook base URL once switched on', () => {
+    expect(
+      issues(() => loadEnv(workerEnvSchema, { ...base, GOOGLE_PUSH_SYNC_ENABLED: 'true' })),
+    ).toEqual(['GOOGLE_WEBHOOK_BASE_URL']);
+    expect(
+      loadEnv(workerEnvSchema, {
+        ...base,
+        GOOGLE_PUSH_SYNC_ENABLED: 'true',
+        GOOGLE_WEBHOOK_BASE_URL: 'https://abc.trycloudflare.com',
+      }).GOOGLE_WEBHOOK_BASE_URL,
+    ).toBe('https://abc.trycloudflare.com');
+  });
+
+  it('refuses an http webhook URL in production', () => {
+    const paths = issues(() =>
+      loadEnv(workerEnvSchema, {
+        ...base,
+        NODE_ENV: 'production',
+        GOOGLE_WEBHOOK_BASE_URL: 'http://api.example.com',
+      }),
+    );
+
+    expect(paths).toContain('GOOGLE_WEBHOOK_BASE_URL');
+  });
+});

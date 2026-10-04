@@ -89,6 +89,29 @@ export interface FreeBusyResult {
 }
 
 /** A calendar backend (Google today). Stateless: tokens come in through `AccessTokenSource`. */
+/** Phase 9: a push channel to request (`events.watch`). */
+export interface WatchRequest {
+  /** UUID v4, unique per channel forever (never reused on renewal). */
+  channelId: string;
+  /** Echoed back in X-Goog-Channel-Token; only its sha256 is stored. */
+  token: string;
+  /** The https webhook URL Google posts to. */
+  address: string;
+  /** Asked for; Google may grant less, so use the returned `expiresAt`. */
+  ttlSeconds: number;
+}
+
+export interface WatchChannel {
+  resourceId: string;
+  /** Epoch ms, as Google granted it. */
+  expiresAt: number;
+}
+
+export interface ChannelRef {
+  channelId: string;
+  resourceId: string;
+}
+
 export interface CalendarProvider {
   listCalendars(auth: AccessTokenSource): Promise<ExternalCalendar[]>;
   listEventsPage(
@@ -125,6 +148,14 @@ export interface CalendarProvider {
     externalEventId: string,
     sendUpdates: SendUpdates,
   ): Promise<void>;
+  /** Phase 9: start push notifications for a calendar's events. */
+  watchEvents(
+    auth: AccessTokenSource,
+    calendarId: string,
+    request: WatchRequest,
+  ): Promise<WatchChannel>;
+  /** 404/410 count as already stopped. */
+  stopChannel(auth: AccessTokenSource, channel: ChannelRef): Promise<void>;
   /** Fallback for events written before deterministic ids (includes cancelled ones). */
   findEventByBookingId(
     auth: AccessTokenSource,

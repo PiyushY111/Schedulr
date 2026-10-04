@@ -1,6 +1,11 @@
 import type { JobsOptions } from 'bullmq';
 
-import { calendarSyncJobIds, calendarSyncJobOptions } from '../calendar';
+import {
+  calendarSyncDedupeIds,
+  calendarSyncJobIds,
+  calendarSyncJobOptions,
+  INCREMENTAL_COALESCE_MS,
+} from '../calendar';
 import type { FullImportReason } from '../calendar';
 import { enqueue } from '../create-queue';
 import type { QueueName } from '../names';
@@ -40,5 +45,39 @@ export const enqueueFullImport = (
     {
       ...calendarSyncJobOptions,
       jobId: calendarSyncJobIds.fullImport(calendarId, reason, now),
+    },
+  );
+
+/** Phase 9: opens (or keeps) the calendar's push channel; one pending job per calendar. */
+export const enqueueWatchStart = (queue: CalendarSyncQueue, calendarId: string) =>
+  enqueue(
+    queue,
+    'watch-start',
+    { calendarId },
+    { ...calendarSyncJobOptions, deduplication: { id: calendarSyncDedupeIds.watch(calendarId) } },
+  );
+
+/** Phase 9: closes the calendar's push channel if it should no longer have one. */
+export const enqueueWatchStop = (queue: CalendarSyncQueue, calendarId: string) =>
+  enqueue(
+    queue,
+    'watch-stop',
+    { calendarId },
+    { ...calendarSyncJobOptions, deduplication: { id: calendarSyncDedupeIds.watch(calendarId) } },
+  );
+
+/** Phase 9: a notification said "something changed"; bursts coalesce into one delayed run. */
+export const enqueueIncrementalSync = (queue: CalendarSyncQueue, calendarId: string) =>
+  enqueue(
+    queue,
+    'incremental',
+    { calendarId },
+    {
+      ...calendarSyncJobOptions,
+      delay: INCREMENTAL_COALESCE_MS,
+      deduplication: {
+        id: calendarSyncDedupeIds.incremental(calendarId),
+        ttl: INCREMENTAL_COALESCE_MS,
+      },
     },
   );
