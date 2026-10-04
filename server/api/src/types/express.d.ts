@@ -9,6 +9,8 @@ declare global {
       valid: { body?: unknown; query?: unknown; params?: unknown };
       /** Set by middleware/session.ts for a valid session; undefined for anonymous requests. */
       auth?: AuthContext;
+      /** Set by lib/rate-limit/client-ip.ts: the client address limits and logs use. */
+      clientIp?: string | undefined;
     }
   }
 }

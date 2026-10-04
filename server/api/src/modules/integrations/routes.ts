@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import type { Request } from 'express';
+import type { Request, RequestHandler } from 'express';
 import type { z } from 'zod';
 
 import {
@@ -13,7 +13,7 @@ import type { ApiEnv } from '@scheduler/shared/env';
 
 import { authOf, idParam } from '../../lib/request';
 import { rateLimit } from '../../middleware/rate-limit';
-import type { RateLimiterRedis } from '../../middleware/rate-limit';
+import type { PolicyLimiter } from '../../middleware/rate-limit';
 import { validate } from '../../middleware/validate';
 
 import type { CalendarsService } from './calendars.service';
@@ -51,8 +51,10 @@ export function integrationsCallbackRoutes(
 export interface IntegrationsRouteDeps {
   oauth: OAuthService;
   calendars: CalendarsService;
-  connectLimiter: RateLimiterRedis;
-  refreshLimiter: RateLimiterRedis;
+  connectLimiter: PolicyLimiter;
+  refreshLimiter: PolicyLimiter;
+  /** Phase 8 M3: connecting, disconnecting and the destination calendar need a recent sign-in. */
+  recentAuth: RequestHandler;
 }
 
 /** Owner-only (mounted behind the owner guard at /integrations). */
@@ -61,6 +63,7 @@ export function integrationsRoutes({
   calendars,
   connectLimiter,
   refreshLimiter,
+  recentAuth,
 }: IntegrationsRouteDeps): Router {
   const router = Router();
 
@@ -68,12 +71,17 @@ export function integrationsRoutes({
     res.json(apiSuccess(await calendars.overview(authOf(req).userId)));
   });
 
-  router.post('/google/connect', rateLimit(connectLimiter, userKey), async (req, res) => {
-    const { userId } = authOf(req);
-    res.json(apiSuccess(await oauth.startConnect(userId, undefined)));
-  });
+  router.post(
+    '/google/connect',
+    recentAuth,
+    rateLimit(connectLimiter, userKey),
+    async (req, res) => {
+      const { userId } = authOf(req);
+      res.json(apiSuccess(await oauth.startConnect(userId, undefined)));
+    },
+  );
 
-  router.delete('/connections/:id', async (req, res) => {
+  router.delete('/connections/:id', recentAuth, async (req, res) => {
     await oauth.disconnect(authOf(req).userId, idParam(req));
     res.status(204).end();
   });
@@ -87,12 +95,17 @@ export function integrationsRoutes({
     );
   });
 
-  router.put('/destination', validate({ body: destinationSchema }), async (req, res) => {
-    const { userId } = authOf(req);
-    const { calendarId } = req.valid.body as z.infer<typeof destinationSchema>;
-    await calendars.setDestination(userId, calendarId);
-    res.json(apiSuccess(await calendars.overview(userId)));
-  });
+  router.put(
+    '/destination',
+    recentAuth,
+    validate({ body: destinationSchema }),
+    async (req, res) => {
+      const { userId } = authOf(req);
+      const { calendarId } = req.valid.body as z.infer<typeof destinationSchema>;
+      await calendars.setDestination(userId, calendarId);
+      res.json(apiSuccess(await calendars.overview(userId)));
+    },
+  );
 
   router.patch('/settings', validate({ body: calendarSettingsSchema }), async (req, res) => {
     const { userId } = authOf(req);

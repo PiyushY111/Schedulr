@@ -1,12 +1,12 @@
 import cookieParser from 'cookie-parser';
 import express from 'express';
 import type { Express } from 'express';
-import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
 
 import type { AppDeps } from './app-deps';
 import { buildServices } from './app-services';
 import { BULL_BOARD_PATH, bullBoardRouter } from './lib/bull-board';
+import { parseTrustedRanges, resolveClientIp } from './lib/rate-limit/client-ip';
 import { cors } from './middleware/cors';
 import { errorHandler } from './middleware/error-handler';
 import { notFound } from './middleware/not-found';
@@ -15,6 +15,7 @@ import { requireAuth } from './middleware/require-auth';
 import { requireOwner } from './middleware/require-owner';
 import { responseTime } from './middleware/response-time';
 import { requireSameOrigin } from './middleware/same-origin';
+import { bullBoardHeaders, securityHeaders } from './middleware/security-headers';
 import { sessionMiddleware } from './middleware/session';
 import { createHealthRepository } from './modules/health/repository';
 import { healthRoutes } from './modules/health/routes';
@@ -44,6 +45,7 @@ export function createApp(deps: AppDeps): Express {
   app.set('trust proxy', deps.env.TRUST_PROXY);
 
   app.use(requestId());
+  app.use(resolveClientIp(parseTrustedRanges(deps.env.TRUSTED_PROXY_CIDRS)));
   if (deps.env.NODE_ENV !== 'production') app.use(responseTime());
   app.use(
     pinoHttp({
@@ -53,7 +55,7 @@ export function createApp(deps: AppDeps): Express {
       serializers: { req: withoutQueryString },
     }),
   );
-  app.use(helmet());
+  app.use(securityHeaders());
   app.use(cors(deps.env.CORS_ORIGINS));
   app.use(express.json({ limit: JSON_BODY_LIMIT }));
   app.use(cookieParser());
@@ -73,6 +75,7 @@ export function createApp(deps: AppDeps): Express {
   if (deps.env.BULL_BOARD_ENABLED) {
     app.use(
       BULL_BOARD_PATH,
+      bullBoardHeaders(),
       requireAuth,
       requireOwner,
       requireSameOrigin([

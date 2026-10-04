@@ -19,7 +19,8 @@ function csrfApp({ secureCookie = false } = {}): Express {
   app.use(cookieParser());
   app.use((req, _res, next) => {
     const sessionId = req.get('x-test-session');
-    if (sessionId !== undefined) req.auth = { sessionId, userId: 'u1', role: 'OWNER' };
+    if (sessionId !== undefined)
+      req.auth = { sessionId, userId: 'u1', role: 'OWNER', authenticatedAt: 0 };
     next();
   });
   app.get('/csrf', csrf.route);

@@ -1,21 +1,42 @@
 import { Router } from 'express';
+import type { Request } from 'express';
 
 import { ipKey } from '../../lib/ip';
 import { rateLimit } from '../../middleware/rate-limit';
-import type { RateLimiterRedis } from '../../middleware/rate-limit';
+import type { PolicyLimiter } from '../../middleware/rate-limit';
 
+import { manageLimits } from './manage.routes';
+import type { ManageLimiters } from './manage.routes';
 import type { PublicBookingsController } from './public.controller';
+
+export interface PublicBookingLimiters {
+  /** Booking attempts per client IP. */
+  createIp: PolicyLimiter;
+  /** The `.ics` link is a capability like the manage link: same counters. */
+  manage: ManageLimiters;
+}
+
+const queryToken = (req: Request) => (typeof req.query.token === 'string' ? req.query.token : '');
 
 /**
  * Anonymous `/public/bookings/*`. The body is validated by the service: its schema is built from
- * the event's questions and durations. Phase 8 adds bot protection here (seam).
+ * the event's questions and durations. Bot protection (Phase 8 M2) runs inside the service, after
+ * an idempotent replay is answered, so a retried request never spends its Turnstile token twice.
  */
 export function publicBookingRoutes(
   controller: PublicBookingsController,
-  limiter: RateLimiterRedis,
+  limiters: PublicBookingLimiters,
 ): Router {
   const router = Router();
-  router.post('/bookings/:username/:eventSlug', rateLimit(limiter, ipKey), controller.create);
-  router.get('/bookings/:uid/ics', controller.download);
+  router.post(
+    '/bookings/:username/:eventSlug',
+    rateLimit(limiters.createIp, ipKey),
+    controller.create,
+  );
+  router.get(
+    '/bookings/:uid/ics',
+    ...manageLimits(limiters.manage, queryToken, { read: true }),
+    controller.download,
+  );
   return router;
 }

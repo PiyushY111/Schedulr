@@ -2,6 +2,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
 import type * as React from 'react';
 
+import { ReauthProvider } from '../features/auth/components/reauth-dialog.tsx';
 import { queryClient as appQueryClient } from '../lib/query-client.ts';
 import { ThemeProvider } from '../lib/theme.tsx';
 
@@ -14,7 +15,9 @@ interface ProvidersProps {
 export function Providers({ children, queryClient = appQueryClient }: ProvidersProps) {
   return (
     <ThemeProvider defaultTheme="system" storageKey="scheduler-theme">
-      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      <QueryClientProvider client={queryClient}>
+        <ReauthProvider>{children}</ReauthProvider>
+      </QueryClientProvider>
     </ThemeProvider>
   );
 }

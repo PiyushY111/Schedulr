@@ -10,3 +10,4 @@ export {
 export type { ApiEnv, BaseEnv, MailerEnv, TestEnv, WorkerEnv } from './schemas';
 export { emailShape, refineEmail, withEmailDefaults } from './email';
 export { CALENDAR_PROVIDERS } from './calendar';
+export { DEV_SIGNING_SECRET, isTurnstileTestSecret } from './bot';

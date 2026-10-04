@@ -28,6 +28,7 @@ const SETTINGS: EventSettings = {
     cancelMinNoticeMin: null,
     maxReschedules: null,
   },
+  reminders: { offsetsMin: [1440, 60], invitee: true, owner: true },
 };
 
 const EVENT: SlotEventType = {

@@ -22,6 +22,7 @@ e2e/.state/
 .env
 .env.*
 !.env.example
+!infra/deploy/mailer/.env.mailer.example
 
 # logs
 *.log

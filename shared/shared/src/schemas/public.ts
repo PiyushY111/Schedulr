@@ -1,3 +1,4 @@
+import type { PublicBotCheck } from '../booking/bot-check';
 import type { PublicQuestion } from '../booking/question-types';
 
 import type { EventSettings } from './event-settings';
@@ -39,4 +40,6 @@ export interface PublicEventPage {
     window: EventSettings['window'];
     redirectUrl: string | null;
   };
+  /** Phase 8 M2: present (non-null) when the API wants the booking form's bot checks. */
+  botCheck?: PublicBotCheck | null;
 }

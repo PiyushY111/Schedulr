@@ -8,16 +8,19 @@ import type { AppDeps } from './app-deps';
 import { createBackgroundTasks } from './lib/background';
 import type { BackgroundTasks } from './lib/background';
 import { systemClock } from './lib/clock';
+import type { Clock } from './lib/clock';
 import { isSecureCookieEnv } from './lib/cookies';
 import type { Logger } from './lib/logger';
 import { createCloudinaryMedia } from './lib/media/cloudinary-media';
 import { createFakeMedia } from './lib/media/fake-media';
 import type { MediaPort } from './lib/media/media-port';
 import { createPasswordHasher } from './lib/password';
-import { createCsrf, resolveCsrfSecret } from './middleware/csrf';
+import { createLimiter } from './lib/rate-limit/limiter';
+import { createTurnstileVerifier } from './lib/turnstile';
 import type { Csrf } from './middleware/csrf';
-import { createRateLimiter, RATE_LIMITS } from './middleware/rate-limit';
-import type { RateLimiterRedis } from './middleware/rate-limit';
+import { createCsrf, resolveCsrfSecret } from './middleware/csrf';
+import { createRateLimits, enforce } from './middleware/rate-limit';
+import type { RateLimits } from './middleware/rate-limit';
 import type { AccountService } from './modules/account/account.service';
 import { createAccountService } from './modules/account/account.service';
 import { createAuthEmails } from './modules/auth/auth-emails';
@@ -47,6 +50,8 @@ import { createAvatarService } from './modules/avatar/avatar.service';
 import { createBookingRepository } from './modules/bookings/booking.repository';
 import { createBookingService } from './modules/bookings/booking.service';
 import type { BookingService, BookingServiceDeps } from './modules/bookings/booking.service';
+import type { BotGuard } from './modules/bookings/bot-guard';
+import { createBotGuard, disabledBotGuard } from './modules/bookings/bot-guard';
 import { createIcsService } from './modules/bookings/ics.service';
 import type { IcsService } from './modules/bookings/ics.service';
 import { createIdempotencyStore } from './modules/bookings/idempotency';
@@ -55,6 +60,8 @@ import type { ManageService, ManageServiceDeps } from './modules/bookings/manage
 import { createOwnerBookingRepository } from './modules/bookings/owner.repository';
 import { createOwnerBookingService } from './modules/bookings/owner.service';
 import type { OwnerBookingService } from './modules/bookings/owner.service';
+import type { CspReportService } from './modules/csp-reports/service';
+import { createCspReportService } from './modules/csp-reports/service';
 import { createUnsubscribeRepository } from './modules/email/unsubscribe.repository';
 import { createUnsubscribeService } from './modules/email/unsubscribe.service';
 import type { UnsubscribeService } from './modules/email/unsubscribe.service';
@@ -116,7 +123,6 @@ export interface AppServices {
   eventTypes: EventTypeService;
   eventSettings: EventSettingsService;
   availability: AvailabilityService;
-  slotsLimiter: RateLimiterRedis;
   questions: QuestionService;
   publicPages: PublicService;
   holds: HoldService;
@@ -126,22 +132,20 @@ export interface AppServices {
   ownerBookings: OwnerBookingService;
   /** Phase 7: reminder unsubscribe links (RFC 8058). */
   unsubscribe: UnsubscribeService;
-  unsubscribeLimiter: RateLimiterRedis;
-  bookingLimiter: RateLimiterRedis;
-  holdLimiter: RateLimiterRedis;
   questionRepository: QuestionRepository;
   calendarOAuth: OAuthService;
   calendars: CalendarsService;
   calendarBackend: CalendarBackend;
-  calendarConnectLimiter: RateLimiterRedis;
-  calendarRefreshLimiter: RateLimiterRedis;
-  usernameCheckLimiter: RateLimiterRedis;
   avatars: AvatarService;
-  avatarLimiter: RateLimiterRedis;
   views: UserViews;
   background: BackgroundTasks;
   limiters: AuthLimiters;
-  googleStartLimiter: RateLimiterRedis;
+  /** Phase 8 M1: every request limit, bound to one Redis sliding-window limiter. */
+  rateLimits: RateLimits;
+  /** Phase 8 M0: sampled, sanitized CSP violation logging. */
+  cspReports: CspReportService;
+  /** Phase 8 M2: booking-form bot protection (challenge on the event page, check on create). */
+  botGuard: BotGuard;
 }
 
 /**
@@ -191,6 +195,33 @@ function googleIdentityFrom(deps: AppDeps): GoogleIdentityClient | undefined {
   });
 }
 
+/** Hostnames a booking page is served from: Turnstile tokens solved elsewhere are refused. */
+const webHostnames = (env: ApiEnv) => [
+  ...new Set([env.WEB_PUBLIC_URL, ...env.CORS_ORIGINS].map((url) => new URL(url).hostname)),
+];
+
+/**
+ * Phase 8 M2. Off unless BOT_PROTECTION_ENABLED (on by default in production); without
+ * Turnstile keys (development only: the env schema requires them in production) the guard
+ * still runs the honeypot and timing checks.
+ */
+function botGuardFrom(env: ApiEnv, logger: Logger, clock: Clock): BotGuard {
+  if (!env.BOT_PROTECTION_ENABLED) return disabledBotGuard;
+  const { TURNSTILE_SITE_KEY: siteKey, TURNSTILE_SECRET_KEY: secret } = env;
+  return createBotGuard({
+    secret: env.SIGNING_SECRET,
+    turnstile:
+      siteKey === undefined || secret === undefined
+        ? null
+        : {
+            siteKey,
+            verify: createTurnstileVerifier({ secret, allowedHostnames: webHostnames(env) }),
+          },
+    clock,
+    logger,
+  });
+}
+
 export function buildServices(deps: AppDeps): AppServices {
   const { env, logger, prisma, redis } = deps;
   const background = deps.background ?? createBackgroundTasks(logger);
@@ -203,6 +234,10 @@ export function buildServices(deps: AppDeps): AppServices {
   });
   const hasher = createPasswordHasher({ memoryKib: env.ARGON2_MEMORY_KIB });
   const lockout = createLockout(redis);
+  // Wall-clock time even when tests freeze `deps.clock`: limits are about real request rates.
+  const rateLimits = createRateLimits(createLimiter(redis, systemClock.now), {
+    slotsPerMinute: env.PUBLIC_SLOTS_RATE_LIMIT_PER_MIN,
+  });
   const verification = createVerificationService(createVerificationTokenRepository(prisma));
   const emails = createAuthEmails({
     verification,
@@ -228,6 +263,7 @@ export function buildServices(deps: AppDeps): AppServices {
   });
 
   const clock = deps.clock ?? systemClock;
+  const botGuard = botGuardFrom(env, logger, clock);
   const cipher =
     deps.tokenCipher ??
     createTokenCipher(parseKeyring(env.TOKEN_ENCRYPTION_KEYS, env.TOKEN_ENCRYPTION_ACTIVE_KEY_ID));
@@ -303,6 +339,9 @@ export function buildServices(deps: AppDeps): AppServices {
     cipher,
     clock,
     links: { webUrl: env.WEB_PUBLIC_URL, apiUrl: env.API_PUBLIC_URL },
+    botGuard,
+    eventLimit: (username, slug) =>
+      enforce(rateLimits.publicBookingCreateEvent, `${username}/${slug}`.toLowerCase()),
   };
 
   const manage = createManageService(bookingDeps);
@@ -332,7 +371,6 @@ export function buildServices(deps: AppDeps): AppServices {
       ttlSec: env.SLOT_HOLD_TTL_SEC,
       maxPerHost: env.SLOT_HOLD_MAX_PER_HOST,
     }),
-    holdLimiter: createRateLimiter(redis, RATE_LIMITS.holdIp),
     ics: createIcsService({
       bookings: bookingRepository,
       clock,
@@ -349,12 +387,10 @@ export function buildServices(deps: AppDeps): AppServices {
       manage,
       clock,
     }),
-    bookingLimiter: createRateLimiter(redis, RATE_LIMITS.bookingIp),
     unsubscribe: createUnsubscribeService({
       repository: createUnsubscribeRepository(prisma),
       secret: env.EMAIL_UNSUBSCRIBE_SECRET,
     }),
-    unsubscribeLimiter: createRateLimiter(redis, RATE_LIMITS.unsubscribeIp),
     questions: createQuestionService(questionRepository),
     publicPages: createPublicService({
       profiles,
@@ -371,13 +407,6 @@ export function buildServices(deps: AppDeps): AppServices {
       redis,
       clock,
       available: calendarOAuth.available,
-    }),
-    calendarConnectLimiter: createRateLimiter(redis, RATE_LIMITS.calendarConnectUser),
-    calendarRefreshLimiter: createRateLimiter(redis, RATE_LIMITS.calendarRefreshUser),
-    slotsLimiter: createRateLimiter(redis, {
-      keyPrefix: 'slots:ip',
-      points: env.PUBLIC_SLOTS_RATE_LIMIT_PER_MIN,
-      durationSec: 60,
     }),
     account: createAccountService({
       users,
@@ -398,8 +427,6 @@ export function buildServices(deps: AppDeps): AppServices {
       folder: env.CLOUDINARY_AVATAR_FOLDER,
       logger,
     }),
-    avatarLimiter: createRateLimiter(redis, RATE_LIMITS.avatarUser),
-    usernameCheckLimiter: createRateLimiter(redis, RATE_LIMITS.usernameCheckIp),
     background,
     csrf: createCsrf({ secret: resolveCsrfSecret(env), secureCookie: isSecureCookieEnv(env) }),
     auth: createAuthService({
@@ -429,14 +456,16 @@ export function buildServices(deps: AppDeps): AppServices {
       emails,
       logger,
     }),
-    googleStartLimiter: createRateLimiter(redis, RATE_LIMITS.googleStartIp),
     limiters: {
-      signupIp: createRateLimiter(redis, RATE_LIMITS.signupIp),
-      loginIp: createRateLimiter(redis, RATE_LIMITS.loginIp),
-      verifyResendUser: createRateLimiter(redis, RATE_LIMITS.verifyResendUser),
-      forgotEmail: createRateLimiter(redis, RATE_LIMITS.forgotEmail),
-      forgotIp: createRateLimiter(redis, RATE_LIMITS.forgotIp),
-      tokenIp: createRateLimiter(redis, RATE_LIMITS.tokenIp),
+      signupIp: rateLimits.authSignupIp,
+      loginIp: rateLimits.authLoginIp,
+      verifyResendUser: rateLimits.authEmailSendUser,
+      forgotEmail: rateLimits.authEmailSendEmail,
+      forgotIp: rateLimits.authEmailSendIp,
+      tokenIp: rateLimits.authTokenUseIp,
     },
+    rateLimits,
+    botGuard,
+    cspReports: createCspReportService({ logger, sampleRate: env.CSP_REPORT_SAMPLE_RATE }),
   };
 }

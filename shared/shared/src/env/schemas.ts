@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { botShape, refineBot, withBotDefaults } from './bot';
 import { apiCalendarShape, calendarShape, refineCalendar } from './calendar';
 import {
   DEV_EMAIL_VERP_SECRET,
@@ -69,6 +70,13 @@ const apiEnvObject = baseEnvSchema.extend({
   SHUTDOWN_TIMEOUT_MS: shutdownTimeoutMs,
   /** Reverse-proxy hops in front of the API (Express `trust proxy`); decides the client IP. */
   TRUST_PROXY: optional(z.coerce.number().int().min(0).max(MAX_TRUST_PROXY_HOPS)),
+  /**
+   * Phase 8 M1: peers (CIDRs, comma-separated) whose `CF-Connecting-IP` header is believed.
+   * Unset: the header is ignored. Checked by the API at startup (lib/rate-limit/client-ip.ts).
+   */
+  TRUSTED_PROXY_CIDRS: optional(z.string()),
+  /** Phase 8 M0: fraction of CSP violation reports that get logged (0–1). */
+  CSP_REPORT_SAMPLE_RATE: z.coerce.number().min(0).max(1).default(1),
 
   // Sessions and CSRF
   SESSION_COOKIE_NAME: cookieName.default('sid'),
@@ -104,6 +112,8 @@ const apiEnvObject = baseEnvSchema.extend({
   ...tokenKeysShape,
   // Google Calendar (Phase 5): uses GOOGLE_CLIENT_ID/SECRET above with calendar scopes
   ...apiCalendarShape,
+  // Booking-form bot protection (Phase 8 M2): Turnstile + signed form timestamp
+  ...botShape,
 });
 
 type ApiEnvShape = z.infer<typeof apiEnvObject>;
@@ -185,6 +195,7 @@ export const apiEnvSchema = apiEnvObject
   .superRefine(refineApiProduction)
   .superRefine(refineTokenKeys)
   .superRefine(refineCalendar)
+  .superRefine(refineBot)
   .superRefine((env, ctx) => {
     if (env.NODE_ENV !== 'production') return;
 
@@ -204,7 +215,7 @@ export const apiEnvSchema = apiEnvObject
   // A wrong hop count lets clients spoof their IP (too high) or share one bucket (too low),
   // so production must state it; development defaults to the Vite proxy.
   .transform((env) => ({
-    ...withUnsubscribeDefault(withTokenKeyDefaults(env)),
+    ...withBotDefaults(withUnsubscribeDefault(withTokenKeyDefaults(env))),
     TRUST_PROXY: env.TRUST_PROXY ?? DEFAULT_TRUST_PROXY_HOPS,
   }));
 

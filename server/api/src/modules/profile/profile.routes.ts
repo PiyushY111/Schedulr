@@ -12,7 +12,7 @@ import type { PreferencesUpdate, ProfileUpdate } from '@scheduler/shared';
 import { UnauthorizedError } from '../../lib/errors';
 import { ipKey } from '../../lib/ip';
 import { rateLimit } from '../../middleware/rate-limit';
-import type { RateLimiterRedis } from '../../middleware/rate-limit';
+import type { PolicyLimiter } from '../../middleware/rate-limit';
 import { validate } from '../../middleware/validate';
 import type { UserViews } from '../auth/auth.mapper';
 import type { AuthContext } from '../sessions/auth-context';
@@ -27,7 +27,7 @@ const authOf = (req: Request): AuthContext => {
 /** Owner-only profile routes (mounted behind the owner guard, at the API root). */
 export function profileRoutes(
   profile: ProfileService,
-  usernameCheckLimiter: RateLimiterRedis,
+  usernameCheckLimiter: PolicyLimiter,
   views: UserViews,
 ): Router {
   const router = Router();

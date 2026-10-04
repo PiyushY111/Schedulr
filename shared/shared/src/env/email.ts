@@ -91,6 +91,8 @@ export const mailerShape = {
   MAILER_HELO_HOSTNAME: z.string().min(1).default('localhost'),
   /** Optional static source IP for outbound connections. */
   MAILER_BIND_ADDRESS: optional(z.union([z.ipv4(), z.ipv6()])),
+  /** Public IPv4 receivers see (SPF ip4:, PTR, bounce MX): used by the domain:* CLI (M8). */
+  MAILER_PUBLIC_IP: optional(z.ipv4()),
   MAILER_MAX_CONN_PER_HOST: positiveInt.max(10).default(2),
   MAILER_CONCURRENCY: positiveInt.max(100).default(DEFAULT_MAILER_CONCURRENCY),
   MAILER_WARMUP_ENABLED: booleanString.default(true),

@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 
-import { API_URL, APP_ENV, E2E, WEB_URL } from './env.ts';
+import { API_URL, APP_ENV, E2E, MAILER_ENV, WEB_URL } from './env.ts';
 
 const REPO_ROOT = new URL('..', import.meta.url).pathname;
 const SERVER_TIMEOUT_MS = 120_000;
@@ -40,6 +40,15 @@ export default defineConfig({
       cwd: REPO_ROOT,
       env: APP_ENV,
       wait: { stdout: /Worker service started/ },
+      reuseExistingServer: !E2E.ci,
+      timeout: SERVER_TIMEOUT_MS,
+    },
+    {
+      // Phase 7: the worker stores mail; the mailer delivers it (relay mode → Mailpit).
+      command: 'pnpm --filter @scheduler/mailer dev',
+      cwd: REPO_ROOT,
+      env: MAILER_ENV,
+      wait: { stdout: /Mailer started/ },
       reuseExistingServer: !E2E.ci,
       timeout: SERVER_TIMEOUT_MS,
     },

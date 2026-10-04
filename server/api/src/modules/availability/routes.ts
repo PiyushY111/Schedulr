@@ -2,7 +2,7 @@ import { Router } from 'express';
 
 import { ipKey } from '../../lib/ip';
 import { rateLimit } from '../../middleware/rate-limit';
-import type { RateLimiterRedis } from '../../middleware/rate-limit';
+import type { PolicyLimiter } from '../../middleware/rate-limit';
 import { validate } from '../../middleware/validate';
 
 import type { AvailabilityController } from './controller';
@@ -11,7 +11,7 @@ import { previewQuerySchema, slotsQuerySchema } from './schemas';
 /** Anonymous `/public/:username/:eventSlug/slots`, limited per client IP. */
 export function publicSlotsRoutes(
   controller: AvailabilityController,
-  limiter: RateLimiterRedis,
+  limiter: PolicyLimiter,
 ): Router {
   const router = Router();
   router.get(

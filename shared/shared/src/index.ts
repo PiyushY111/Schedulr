@@ -9,13 +9,14 @@ export {
   emailSchema,
   forgotPasswordSchema,
   loginSchema,
+  reauthSchema,
   meSchema,
   resetPasswordSchema,
   signupSchema,
   timeZoneSchema,
   verifyEmailSchema,
 } from './schemas/auth';
-export type { LoginInput, Me, ResetPasswordInput, SignupInput } from './schemas/auth';
+export type { LoginInput, Me, ReauthInput, ResetPasswordInput, SignupInput } from './schemas/auth';
 export { USERNAME_MAX_LENGTH, USERNAME_MIN_LENGTH, usernameSchema } from './schemas/username';
 export { AUTH_TOKEN_TTL_MINUTES } from './constants/auth-tokens';
 export type { AuthTokenPurpose } from './constants/auth-tokens';
@@ -87,8 +88,10 @@ export type {
   EventTypeView,
 } from './schemas/event-type';
 export {
+  DEFAULT_REMINDERS,
   eventSettingsSchema,
   fromSettingsRow,
+  REMINDER_LIMITS,
   SLOT_STEPS,
   toSettingsRow,
 } from './schemas/event-settings';

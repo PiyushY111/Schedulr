@@ -11,6 +11,10 @@ const LINK_ERRORS: Readonly<Record<string, string>> = {
   oauth_denied: 'Linking was cancelled.',
   oauth_failed: 'Linking failed. Please try again.',
   email_unverified: 'That Google email address is not verified.',
+  reauth_required:
+    'For your security, confirm it is you first: sign out and back in, then link Google within 10 minutes.',
+  reauth_failed:
+    'Google could not confirm it is you. Sign in with the linked Google account and try again.',
 };
 
 interface GoogleLinkCardProps {

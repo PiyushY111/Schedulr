@@ -2,7 +2,7 @@ import { Router } from 'express';
 
 import { ipKey } from '../../lib/ip';
 import { rateLimit } from '../../middleware/rate-limit';
-import type { RateLimiterRedis } from '../../middleware/rate-limit';
+import type { PolicyLimiter } from '../../middleware/rate-limit';
 
 import type { UnsubscribeController } from './unsubscribe.controller';
 
@@ -12,7 +12,7 @@ import type { UnsubscribeController } from './unsubscribe.controller';
  */
 export function unsubscribeRoutes(
   controller: UnsubscribeController,
-  limiter: RateLimiterRedis,
+  limiter: PolicyLimiter,
 ): Router {
   const router = Router();
   router.get('/unsubscribe/:token', rateLimit(limiter, ipKey), controller.view);

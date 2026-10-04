@@ -21,22 +21,25 @@ export interface RouteEntry {
   path: string;
 }
 
+/** A route plus the handlers on the route itself (not the routers it is mounted under). */
+export interface RouteWithHandlers extends RouteEntry {
+  handlers: readonly unknown[];
+}
+
 interface Layer {
-  route?: { path: string; methods: Record<string, boolean> };
+  route?: { path: string; methods: Record<string, boolean>; stack?: { handle: unknown }[] };
   handle?: { stack?: Layer[] };
 }
 
-/**
- * Every route reachable through `router`, with full paths. Throws on a nested router that was
- * not attached with {@link mount}: an unknown prefix would hide routes from the auth audit.
- */
-export function listRoutes(router: Router, prefix = ''): RouteEntry[] {
-  return (router.stack as unknown as Layer[]).flatMap((layer): RouteEntry[] => {
+function walk(router: Router, prefix: string): RouteWithHandlers[] {
+  return (router.stack as unknown as Layer[]).flatMap((layer): RouteWithHandlers[] => {
     if (layer.route !== undefined) {
-      const { path, methods } = layer.route;
+      const { path, methods, stack = [] } = layer.route;
+      const handlers = stack.map((routeLayer) => routeLayer.handle);
       return Object.keys(methods).map((method) => ({
         method: method.toUpperCase(),
         path: join(prefix, path),
+        handlers,
       }));
     }
     const child = layer.handle;
@@ -45,6 +48,19 @@ export function listRoutes(router: Router, prefix = ''): RouteEntry[] {
     if (childPath === undefined) {
       throw new Error('Nested router mounted without mount(); the route audit cannot see it');
     }
-    return listRoutes(child as unknown as Router, join(prefix, childPath));
+    return walk(child as unknown as Router, join(prefix, childPath));
   });
+}
+
+/**
+ * Every route reachable through `router`, with full paths. Throws on a nested router that was
+ * not attached with {@link mount}: an unknown prefix would hide routes from the auth audit.
+ */
+export function listRoutes(router: Router, prefix = ''): RouteEntry[] {
+  return walk(router, prefix).map(({ method, path }) => ({ method, path }));
+}
+
+/** {@link listRoutes} with each route's own handlers, for the rate-limit audit. */
+export function listRouteHandlers(router: Router, prefix = ''): RouteWithHandlers[] {
+  return walk(router, prefix);
 }

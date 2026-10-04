@@ -1,6 +1,7 @@
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
 
 import { ApiError } from './api-client.ts';
+import { notifyRateLimited } from './rate-limit-toast.tsx';
 
 export function shouldRetryQuery(failureCount: number, error: unknown): boolean {
   if (error instanceof ApiError) {
@@ -22,14 +23,23 @@ export function onSessionLost(client: QueryClient, handler: () => void): void {
 }
 
 export function createQueryClient(): QueryClient {
-  const notify = (error: unknown) => {
-    if (error instanceof ApiError && error.code === 'UNAUTHORIZED') {
-      sessionLostHandlers.get(client)?.();
-    }
+  const notify = (error: unknown, { handlesRateLimit = false } = {}) => {
+    if (!(error instanceof ApiError)) return;
+    if (error.code === 'UNAUTHORIZED') sessionLostHandlers.get(client)?.();
+    // A screen that shows its own countdown (the booking form) opts out of the toast.
+    if (error.code === 'RATE_LIMITED' && !handlesRateLimit) notifyRateLimited(error.retryAfterSec);
   };
   const client: QueryClient = new QueryClient({
-    queryCache: new QueryCache({ onError: notify }),
-    mutationCache: new MutationCache({ onError: notify }),
+    queryCache: new QueryCache({
+      onError: (error) => {
+        notify(error);
+      },
+    }),
+    mutationCache: new MutationCache({
+      onError: (error, _variables, _context, mutation) => {
+        notify(error, { handlesRateLimit: mutation.meta?.handlesRateLimit === true });
+      },
+    }),
     defaultOptions: {
       queries: {
         staleTime: 30_000,

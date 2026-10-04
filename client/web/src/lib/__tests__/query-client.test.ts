@@ -1,7 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '../api-client.ts';
 import { createQueryClient, shouldRetryQuery } from '../query-client.ts';
+import { notifyRateLimited } from '../rate-limit-toast.tsx';
+
+beforeEach(() => {
+  vi.mocked(notifyRateLimited).mockClear();
+});
 
 describe('QueryClient configuration', () => {
   it('does not retry 4xx ApiError responses', () => {
@@ -48,5 +53,39 @@ describe('QueryClient configuration', () => {
     expect(defaultOptions.queries?.staleTime).toBe(30_000);
     expect(defaultOptions.queries?.gcTime).toBe(300_000);
     expect(defaultOptions.mutations?.retry).toBe(false);
+  });
+});
+
+vi.mock('../rate-limit-toast.tsx', () => ({ notifyRateLimited: vi.fn() }));
+
+const rateLimited = new ApiError({
+  message: 'Too many requests',
+  code: 'RATE_LIMITED',
+  status: 429,
+  retryAfterSec: 12,
+});
+
+describe('RATE_LIMITED handling (Phase 8 M1)', () => {
+  it('shows the countdown toast when a query is rate limited', async () => {
+    const client = createQueryClient();
+    client.setDefaultOptions({ queries: { retry: false } });
+
+    await client
+      .query({ queryKey: ['x'], queryFn: () => Promise.reject(rateLimited) })
+      .catch(() => undefined);
+
+    expect(notifyRateLimited).toHaveBeenCalledWith(12);
+  });
+
+  it('leaves it to mutations that handle their own rate limit (meta.handlesRateLimit)', async () => {
+    const client = createQueryClient();
+    const mutation = client.getMutationCache().build(client, {
+      mutationFn: () => Promise.reject(rateLimited),
+      meta: { handlesRateLimit: true },
+    });
+
+    await mutation.execute(undefined).catch(() => undefined);
+
+    expect(notifyRateLimited).not.toHaveBeenCalled();
   });
 });

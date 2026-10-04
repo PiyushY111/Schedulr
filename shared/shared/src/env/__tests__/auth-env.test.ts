@@ -20,6 +20,10 @@ const productionApiSource = {
   CORS_ORIGINS: 'https://app.example.com',
   SESSION_COOKIE_NAME: '__Host-sid',
   CSRF_SECRET: 'x'.repeat(32),
+  // Phase 8 M2: bot protection is on by default in production.
+  TURNSTILE_SITE_KEY: 'site-key',
+  TURNSTILE_SECRET_KEY: 'secret-key',
+  SIGNING_SECRET: 's'.repeat(32),
   EMAIL_UNSUBSCRIBE_SECRET: 'u'.repeat(32),
   TRUST_PROXY: '1',
   CLOUDINARY_CLOUD_NAME: 'demo',

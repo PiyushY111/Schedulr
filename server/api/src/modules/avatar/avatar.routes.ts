@@ -6,7 +6,7 @@ import type { AvatarComplete } from '@scheduler/shared';
 
 import { UnauthorizedError } from '../../lib/errors';
 import { rateLimit } from '../../middleware/rate-limit';
-import type { RateLimiterRedis } from '../../middleware/rate-limit';
+import type { PolicyLimiter } from '../../middleware/rate-limit';
 import { validate } from '../../middleware/validate';
 import type { UserViews } from '../auth/auth.mapper';
 import type { AuthContext } from '../sessions/auth-context';
@@ -21,7 +21,7 @@ const authOf = (req: Request): AuthContext => {
 /** `/api/v1/me/avatar/*`, behind the owner guard. */
 export function avatarRoutes(
   avatars: AvatarService,
-  limiter: RateLimiterRedis,
+  limiter: PolicyLimiter,
   views: UserViews,
 ): Router {
   const router = Router();

@@ -31,3 +31,44 @@ export async function findMessage(address: string, needle: string): Promise<stri
   }
   return undefined;
 }
+
+interface MessagePart {
+  PartID: string;
+  FileName: string;
+  ContentType: string;
+}
+
+export interface Invite {
+  messageId: string;
+  subject: string;
+  method: string;
+  uid: string;
+  sequence: number;
+}
+
+const icsProperty = (ics: string, name: string) =>
+  new RegExp(`^${name}[:;](?:[^:\\r\\n]*:)?(.*)$`, 'm').exec(ics)?.[1]?.trim() ?? '';
+
+/** The .ics of every message to `address` that carries one (Mailpit decodes the part). */
+export async function invitesTo(address: string): Promise<Invite[]> {
+  const invites: Invite[] = [];
+  for (const message of await messagesTo(address)) {
+    const res = await fetch(`${E2E.mailpitUrl}/api/v1/message/${message.ID}`);
+    const body = (await res.json()) as { Attachments: MessagePart[]; Inline: MessagePart[] };
+    const part = [...body.Attachments, ...body.Inline].find(
+      (item) => item.ContentType.includes('calendar') || item.FileName.endsWith('.ics'),
+    );
+    if (part === undefined) continue;
+    const ics = await (
+      await fetch(`${E2E.mailpitUrl}/api/v1/message/${message.ID}/part/${part.PartID}`)
+    ).text();
+    invites.push({
+      messageId: message.ID,
+      subject: message.Subject,
+      method: icsProperty(ics, 'METHOD'),
+      uid: icsProperty(ics, 'UID'),
+      sequence: Number(icsProperty(ics, 'SEQUENCE') || '0'),
+    });
+  }
+  return invites;
+}

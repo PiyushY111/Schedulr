@@ -42,6 +42,10 @@ export const ErrorCode = {
   SLUG_TAKEN: 'SLUG_TAKEN',
   ORDER_MISMATCH: 'ORDER_MISMATCH',
   SCHEDULE_IS_DEFAULT: 'SCHEDULE_IS_DEFAULT',
+
+  // Phase 8 — hardening
+  /** 403: a sensitive change needs the owner to prove identity again (password or Google). */
+  REAUTH_REQUIRED: 'REAUTH_REQUIRED',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

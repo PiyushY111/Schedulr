@@ -20,6 +20,8 @@ import type {
   NewBooking,
   StoredConfirmation,
 } from './booking.repository';
+import type { BotGuard } from './bot-guard';
+import { disabledBotGuard } from './bot-guard';
 import { confirmationOf, icsUrlOf, manageUrlOf } from './confirmation';
 import type { BookingLinks } from './confirmation';
 import { keyReused, limitReached, requestInProgress, slotTaken, slotUnavailable } from './errors';
@@ -44,6 +46,13 @@ export interface BookingServiceDeps {
   links: BookingLinks;
   /** Encrypts the one-time links into the outbox, for the confirmation email. */
   cipher: Pick<TokenCipher, 'encrypt'>;
+  /** Phase 8 M2: honeypot + signed timing + Turnstile. Defaults to off. */
+  botGuard?: BotGuard;
+  /**
+   * Phase 8 M1 per-event budget, counted only for attempts that passed the bot guard, so junk
+   * POSTs cannot use up an event's bookings for real visitors. Throws when over the limit.
+   */
+  eventLimit?: (username: string, slug: string) => Promise<void>;
 }
 
 export interface CreateBookingCommand {
@@ -52,6 +61,9 @@ export interface CreateBookingCommand {
   body: unknown;
   idempotencyKey: string | undefined;
   holdSession: string | null;
+  /** The body's `bot` member, kept out of `body` (and of the request hash). */
+  bot?: unknown;
+  clientIp?: string | undefined;
 }
 
 const refusal: Record<Exclude<SlotCheck, 'ok'>, () => Error> = {
@@ -197,6 +209,8 @@ export function createBookingService(deps: BookingServiceDeps) {
       body,
       idempotencyKey,
       holdSession,
+      bot,
+      clientIp,
     }: CreateBookingCommand): Promise<BookingConfirmation> {
       const key = idempotencyKeySchema.safeParse(idempotencyKey);
       if (!key.success)
@@ -216,6 +230,15 @@ export function createBookingService(deps: BookingServiceDeps) {
         const settled = await idempotency.waitFor(() => bookings.findByIdempotencyKey(key.data));
         if (settled === null) throw requestInProgress();
         return replayOrRefuse(key.data, hash, settled);
+      }
+      // Only a first attempt reaches the bot guard: replays (above) never re-spend the
+      // single-use Turnstile token, and a refusal frees the key for a corrected retry.
+      try {
+        await (deps.botGuard ?? disabledBotGuard).check({ bot, username, slug, ip: clientIp });
+        await deps.eventLimit?.(username, slug);
+      } catch (error) {
+        await idempotency.release(key.data);
+        throw error;
       }
 
       const start = fromIsoUtc(request.startUtc);

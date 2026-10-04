@@ -30,6 +30,13 @@ export class ApiError extends Error {
 }
 
 const CSRF_HEADER = 'X-CSRF-Token';
+const REAUTH_REQUIRED = 'REAUTH_REQUIRED';
+
+/**
+ * Phase 8 M3: asks the owner to prove identity again (the re-auth dialog). Resolves true once a
+ * fresh session exists, false if they cancelled.
+ */
+export type ReauthHandler = () => Promise<boolean>;
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 const retryAfterOf = (response: Response) => {
@@ -63,6 +70,7 @@ export class ApiClient {
   private readonly baseUrl: string;
   private csrfToken: string | undefined;
   private csrfRequest: Promise<string> | undefined;
+  private reauthHandler: ReauthHandler | undefined;
 
   constructor(baseUrl: string = env.VITE_API_URL) {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
@@ -84,6 +92,11 @@ export class ApiClient {
     return url.toString();
   }
 
+  /** Registered by the re-auth dialog; undefined unregisters (REAUTH_REQUIRED then just rejects). */
+  setReauthHandler(handler: ReauthHandler | undefined): void {
+    this.reauthHandler = handler;
+  }
+
   /** Forget the token (tests; the next unsafe request fetches a fresh one). */
   resetCsrf(): void {
     this.csrfToken = undefined;
@@ -103,7 +116,34 @@ export class ApiClient {
     return this.csrfRequest;
   }
 
+  /**
+   * A sensitive change answered REAUTH_REQUIRED: the server rejected it before doing anything,
+   * so after the owner re-authenticates the same request is retried, once.
+   */
   private async request<T>(method: string, path: string, options: SendOptions = {}): Promise<T> {
+    try {
+      return await this.requestWithCsrf<T>(method, path, options);
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.code !== REAUTH_REQUIRED) throw error;
+      const handler = this.reauthHandler;
+      if (handler === undefined) throw error;
+      if (!(await handler())) {
+        throw new ApiError({
+          message: 'Confirm it is you to make this change.',
+          code: REAUTH_REQUIRED,
+          status: error.status,
+          requestId: error.requestId,
+        });
+      }
+      return this.requestWithCsrf<T>(method, path, options);
+    }
+  }
+
+  private async requestWithCsrf<T>(
+    method: string,
+    path: string,
+    options: SendOptions = {},
+  ): Promise<T> {
     if (SAFE_METHODS.has(method)) return this.send<T>(method, path, options);
     try {
       return await this.send<T>(method, path, options, await this.csrf());

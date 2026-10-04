@@ -2,6 +2,7 @@ import type { RequestHandler } from 'express';
 
 import { apiSuccess, IDEMPOTENCY_KEY_HEADER } from '@scheduler/shared';
 
+import { clientIp } from '../../lib/ip';
 import { holdViewerOf } from '../holds/controller';
 
 import type { BookingService } from './booking.service';
@@ -9,12 +10,24 @@ import type { IcsService } from './ics.service';
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
 
+/** Splits the bot-protection fields (Phase 8 M2) from the booking itself. */
+function splitBot(body: unknown): { booking: unknown; bot: unknown } {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    return { booking: body, bot: undefined };
+  }
+  const { bot, ...booking } = body as Record<string, unknown>;
+  return { booking, bot };
+}
+
 export function createPublicBookingsController(bookings: BookingService, ics: IcsService) {
   const create: RequestHandler = async (req, res) => {
+    const { booking, bot } = splitBot(req.body);
     const confirmation = await bookings.create({
       username: text(req.params.username),
       slug: text(req.params.eventSlug),
-      body: req.body as unknown,
+      body: booking,
+      bot,
+      clientIp: clientIp(req),
       idempotencyKey: req.get(IDEMPOTENCY_KEY_HEADER),
       holdSession: holdViewerOf(req),
     });

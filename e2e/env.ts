@@ -36,4 +36,13 @@ export const APP_ENV: Record<string, string> = {
   LOG_LEVEL: 'info',
 };
 
+/** The mailer relays to the dev Mailpit; its bounce listener avoids the dev mailer's 2525. */
+export const MAILER_ENV: Record<string, string> = {
+  ...APP_ENV,
+  MAIL_DELIVERY_MODE: 'relay',
+  SMTP_RELAY_HOST: 'localhost',
+  SMTP_RELAY_PORT: read('E2E_MAILPIT_SMTP_PORT', '1025'),
+  MAILER_INBOUND_PORT: read('E2E_MAILER_INBOUND_PORT', '2625'),
+};
+
 export const SEED_FILE = new URL('./.state/seed.json', import.meta.url);

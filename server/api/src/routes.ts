@@ -2,9 +2,13 @@ import { Router } from 'express';
 
 import type { AppDeps } from './app-deps';
 import type { AppServices } from './app-services';
+import { systemClock } from './lib/clock';
+import { ipKey } from './lib/ip';
 import { mount } from './lib/route-table';
+import { rateLimit } from './middleware/rate-limit';
 import { requireAuth } from './middleware/require-auth';
 import { requireOwner } from './middleware/require-owner';
+import { requireRecentAuth } from './middleware/require-recent-auth';
 import { createAccountController } from './modules/account/account.controller';
 import { accountRoutes } from './modules/account/account.routes';
 import { createAuthController } from './modules/auth/auth.controller';
@@ -21,6 +25,7 @@ import { createOwnerBookingsController } from './modules/bookings/owner.controll
 import { ownerBookingRoutes } from './modules/bookings/owner.routes';
 import { createPublicBookingsController } from './modules/bookings/public.controller';
 import { publicBookingRoutes } from './modules/bookings/public.routes';
+import { cspReportRoutes } from './modules/csp-reports/routes';
 import { createUnsubscribeController } from './modules/email/unsubscribe.controller';
 import { unsubscribeRoutes } from './modules/email/unsubscribe.routes';
 import { createEventSettingsController } from './modules/event-types/event-settings.controller';
@@ -41,14 +46,33 @@ import { createOverridesController } from './modules/schedules/overrides.control
 import { createSchedulesController } from './modules/schedules/schedules.controller';
 import { schedulesRoutes } from './modules/schedules/schedules.routes';
 
+/** Anonymous prefixes: all of them share the coarse per-IP ceiling (Phase 8 M1 `global-ip`). */
+export const ANONYMOUS_PREFIXES = [
+  '/meta',
+  '/auth',
+  '/public',
+  '/email',
+  '/csp-reports',
+  '/integrations/google/callback',
+];
+
+const userKey = (req: { auth?: { userId: string } }) => req.auth?.userId ?? 'anonymous';
+
 /**
  * Everything under /api/v1. Secure by default: only the routers mounted before the owner guard
- * (`/meta`, `/auth/*`, `/public/*`, `/email/unsubscribe/*`) are reachable anonymously; every other
- * path, including unknown ones, needs the owner session and a CSRF token for unsafe methods.
- * Attach nested routers with `mount()` so the route audit (route-audit.test.ts) can see them.
+ * (`/meta`, `/auth/*`, `/public/*`, `/email/unsubscribe/*`, `/csp-reports`) are reachable
+ * anonymously; every other path, including unknown ones, needs the owner session and a CSRF
+ * token for unsafe methods. Attach nested routers with `mount()` so the route audit
+ * (route-audit.test.ts) can see them; every anonymous route also needs its own rate limit
+ * (rate-limit-audit.test.ts).
  */
 export function apiRoutes(deps: AppDeps, services: AppServices): Router {
   const router = Router();
+  const limits = services.rateLimits;
+  const clock = deps.clock ?? systemClock;
+  // Phase 8 M3: one guard instance for every sensitive owner route (rate-limit-audit style test).
+  const recentAuth = requireRecentAuth({ clock });
+  router.use(ANONYMOUS_PREFIXES, rateLimit(limits.globalIp, ipKey));
 
   // Public
   mount(router, '/', metaRoutes(deps.env.NODE_ENV));
@@ -68,45 +92,42 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
       google: services.google,
       csrf,
       env: deps.env,
-      startLimiter: services.googleStartLimiter,
+      startLimiter: limits.authGoogleStartIp,
+      clock,
       views,
     }),
     limiters: services.limiters,
   });
   mount(router, '/auth', auth, csrf.protect);
 
-  mount(router, '/public', publicProfileRoutes(services.publicProfile));
+  mount(router, '/public', publicProfileRoutes(services.publicProfile, limits.publicProfileIp));
   const availability = createAvailabilityController(services.availability);
-  mount(router, '/public', publicSlotsRoutes(availability, services.slotsLimiter));
+  mount(router, '/public', publicSlotsRoutes(availability, limits.publicSlotsIp));
   // After /users/:username and the slots route: a username never equals `users` (reserved).
+  mount(router, '/public', holdsRoutes(createHoldsController(services.holds), limits.publicHoldIp));
+  const manageLimiters = { token: limits.publicManageToken, ip: limits.publicManageIp };
   mount(
     router,
     '/public',
-    holdsRoutes(createHoldsController(services.holds), services.holdLimiter),
+    publicBookingRoutes(createPublicBookingsController(services.bookings, services.ics), {
+      createIp: limits.publicBookingCreateIp,
+      manage: manageLimiters,
+    }),
   );
+  mount(router, '/public', manageRoutes(createManageController(services.manage), manageLimiters));
   mount(
     router,
     '/public',
-    publicBookingRoutes(
-      createPublicBookingsController(services.bookings, services.ics),
-      services.bookingLimiter,
-    ),
+    publicRoutes(services.publicPages, limits.publicProfileIp, services.botGuard),
   );
-  mount(
-    router,
-    '/public',
-    manageRoutes(createManageController(services.manage), services.bookingLimiter),
-  );
-  mount(router, '/public', publicRoutes(services.publicPages, services.slotsLimiter));
   // Reminder unsubscribe (RFC 8058 one-click): anonymous and CSRF-free by design.
   mount(
     router,
     '/email',
-    unsubscribeRoutes(
-      createUnsubscribeController(services.unsubscribe),
-      services.unsubscribeLimiter,
-    ),
+    unsubscribeRoutes(createUnsubscribeController(services.unsubscribe), limits.emailUnsubscribeIp),
   );
+  // Browsers POST violation reports here (Phase 8 M0): no cookies, no CSRF token.
+  mount(router, '/', cspReportRoutes(services.cspReports, limits.cspReportsIp));
   // Google redirects here; outcomes are redirects to the web app (see integrationsCallbackRoutes).
   mount(
     router,
@@ -117,9 +138,20 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
   // Owner only: everything below, including unknown paths. Auth runs before CSRF so anonymous
   // callers get 401, not 403.
   const owner = Router();
-  owner.use(requireAuth, requireOwner, csrf.protect);
-  mount(owner, '/me/avatar', avatarRoutes(services.avatars, services.avatarLimiter, views));
-  mount(owner, '/me', accountRoutes(createAccountController(services.account, views)));
+  owner.use(requireAuth, requireOwner, rateLimit(limits.ownerApiUser, userKey), csrf.protect);
+  mount(owner, '/me/avatar', avatarRoutes(services.avatars, limits.ownerAvatarUser, views));
+  mount(
+    owner,
+    '/me',
+    accountRoutes(
+      createAccountController(services.account, views),
+      {
+        email: limits.authEmailSendEmail,
+        ip: limits.authEmailSendIp,
+      },
+      recentAuth,
+    ),
+  );
   mount(
     owner,
     '/event-types',
@@ -152,15 +184,16 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
     integrationsRoutes({
       oauth: services.calendarOAuth,
       calendars: services.calendars,
-      connectLimiter: services.calendarConnectLimiter,
-      refreshLimiter: services.calendarRefreshLimiter,
+      connectLimiter: limits.ownerCalendarConnectUser,
+      refreshLimiter: limits.ownerCalendarRefreshUser,
+      recentAuth,
     }),
   );
   const { fake } = services.calendarBackend;
   if (fake !== undefined && deps.env.NODE_ENV !== 'production') {
     mount(owner, '/dev/fake-calendar', devFakeCalendarRoutes(fake));
   }
-  mount(owner, '/', profileRoutes(services.profile, services.usernameCheckLimiter, views));
+  mount(owner, '/', profileRoutes(services.profile, limits.ownerUsernameCheckIp, views));
   mount(router, '/', owner);
   return router;
 }
