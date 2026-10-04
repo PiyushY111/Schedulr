@@ -22,6 +22,11 @@ export const ownerBookingsQuerySchema = z.strictObject({
     .min(2, 'Type at least 2 characters')
     .max(100, 'Use at most 100 characters')
     .optional(),
+  /** Phase 9 M3: only bookings whose Google event was moved or deleted outside the app. */
+  needsAttention: z
+    .enum(['true', 'false'])
+    .transform((value) => value === 'true')
+    .optional(),
   cursor: z.string().max(500).optional(),
   limit: z.coerce.number().int().min(1).max(MAX_BOOKINGS_PAGE).default(DEFAULT_BOOKINGS_PAGE),
 });
@@ -35,6 +40,20 @@ export const bookingNotesSchema = z.strictObject({
 export const ownerCancelSchema = z.strictObject({
   reason: z.string().trim().max(1000, 'Use at most 1000 characters').optional(),
 });
+
+/** Phase 9 M3: the owner's answer to a needs-attention flag. */
+export const ATTENTION_ACTIONS = ['keep', 'cancel', 'dismiss'] as const;
+export type AttentionAction = (typeof ATTENTION_ACTIONS)[number];
+export const resolveAttentionSchema = z.strictObject({ action: z.enum(ATTENTION_ACTIONS) });
+
+/** Phase 9 M3: the booking's Google event was moved or deleted outside the app. */
+export interface BookingAttention {
+  reason: 'moved' | 'deleted';
+  at: string;
+  /** Where Google has the event now (moved only). */
+  googleStartUtc: string | null;
+  googleEndUtc: string | null;
+}
 
 export interface BookingListItem {
   uid: string;
@@ -51,6 +70,8 @@ export interface BookingListItem {
   cancelledBy: 'owner' | 'invitee' | null;
   /** Phase 7: the latest problem delivering mail to an attendee (owner badge), or null. */
   emailIssue: { kind: BookingEmailIssue; at: string } | null;
+  /** Phase 9 M3: set when the owner must decide about a change made in Google. */
+  needsAttention: BookingAttention | null;
 }
 
 export type BookingEmailIssue = 'BOUNCED' | 'COMPLAINED' | 'SUPPRESSED' | 'FAILED';

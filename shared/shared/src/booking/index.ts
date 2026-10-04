@@ -51,14 +51,18 @@ export type {
   RescheduleRequest,
 } from './create-request';
 export {
+  ATTENTION_ACTIONS,
   BOOKING_TABS,
   bookingNotesSchema,
   DEFAULT_BOOKINGS_PAGE,
   MAX_BOOKINGS_PAGE,
   ownerBookingsQuerySchema,
   ownerCancelSchema,
+  resolveAttentionSchema,
 } from './owner-bookings';
 export type {
+  AttentionAction,
+  BookingAttention,
   BookingDetail,
   BookingEmailIssue,
   BookingEmailView,
