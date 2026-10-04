@@ -1,3 +1,5 @@
+import type { RuleViolation } from '@scheduler/scheduling';
+
 import { dbConstraintOf, translateDbError } from '../../lib/db-errors';
 import type { Logger } from '../../lib/logger';
 
@@ -10,6 +12,17 @@ export class SlotTakenError extends Error {
   constructor(options?: ErrorOptions) {
     super('The slot is already booked', options);
     this.name = 'SlotTakenError';
+  }
+}
+
+/**
+ * An owner-wide rule (Phase 9 M5) refuses the slot inside the booking transaction; the service
+ * rolls back and answers 409 BOOKING_LIMIT_REACHED with the rule and alternatives.
+ */
+export class GlobalRuleError extends Error {
+  constructor(readonly rule: RuleViolation) {
+    super(`The slot breaks the owner's ${rule} rule`);
+    this.name = 'GlobalRuleError';
   }
 }
 

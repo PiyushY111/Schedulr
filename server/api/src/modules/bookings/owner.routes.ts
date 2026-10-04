@@ -1,6 +1,11 @@
 import { Router } from 'express';
 
-import { bookingNotesSchema, ownerBookingsQuerySchema, ownerCancelSchema } from '@scheduler/shared';
+import {
+  bookingNotesSchema,
+  ownerBookingsQuerySchema,
+  ownerCancelSchema,
+  resolveAttentionSchema,
+} from '@scheduler/shared';
 
 import { validate } from '../../middleware/validate';
 
@@ -13,5 +18,10 @@ export function ownerBookingRoutes(controller: OwnerBookingsController): Router 
   router.get('/:uid', controller.detail);
   router.post('/:uid/cancel', validate({ body: ownerCancelSchema }), controller.cancel);
   router.patch('/:uid/notes', validate({ body: bookingNotesSchema }), controller.notes);
+  router.post(
+    '/:uid/resolve-attention',
+    validate({ body: resolveAttentionSchema }),
+    controller.resolveAttention,
+  );
   return router;
 }

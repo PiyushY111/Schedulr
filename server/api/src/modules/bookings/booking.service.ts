@@ -11,9 +11,9 @@ import { generateToken, hashToken } from '../../lib/tokens';
 import { validationDetails } from '../../middleware/validate';
 import type { AvailabilityInvalidator } from '../availability/invalidation';
 import type { SlotEventType } from '../availability/repository';
-import type { AvailabilityService, SlotCheck } from '../availability/service';
+import type { AvailabilityService } from '../availability/service';
 
-import { IdempotencyConflictError, SlotTakenError } from './booking-db-errors';
+import { GlobalRuleError, IdempotencyConflictError, SlotTakenError } from './booking-db-errors';
 import type {
   BookableEvent,
   BookingRepository,
@@ -24,7 +24,14 @@ import type { BotGuard } from './bot-guard';
 import { disabledBotGuard } from './bot-guard';
 import { confirmationOf, icsUrlOf, manageUrlOf } from './confirmation';
 import type { BookingLinks } from './confirmation';
-import { keyReused, limitReached, requestInProgress, slotTaken, slotUnavailable } from './errors';
+import {
+  keyReused,
+  refusalFor,
+  requestInProgress,
+  ruleRefused,
+  slotTaken,
+  slotUnavailable,
+} from './errors';
 import type { IdempotencyStore } from './idempotency';
 import { requestHashOf } from './idempotency';
 import { newBookingUid } from './uid';
@@ -66,12 +73,6 @@ export interface CreateBookingCommand {
   clientIp?: string | undefined;
 }
 
-const refusal: Record<Exclude<SlotCheck, 'ok'>, () => Error> = {
-  taken: () => new SlotTakenError(),
-  limit: limitReached,
-  unavailable: slotUnavailable,
-};
-
 /** Tokens for a booking: raw values go to the invitee once, hashes to the database. */
 export function newTokens(end: EpochMs) {
   const manage = generateToken();
@@ -101,12 +102,10 @@ export const encryptLinks = (
 export function createBookingService(deps: BookingServiceDeps) {
   const { bookings, availability, idempotency } = deps;
 
-  /** The alternatives shown with 409 SLOT_TAKEN (computed after the transaction rolled back). */
-  async function takenWithAlternatives(eventType: SlotEventType, start: EpochMs, duration: number) {
+  /** The alternatives shown with a 409 (computed after the transaction rolled back). */
+  async function alternatives(eventType: SlotEventType, start: EpochMs, duration: number) {
     const next = await availability.nextSlots(eventType, start, duration);
-    return slotTaken(
-      next.map((slot) => ({ startUtc: toIsoUtc(slot.start), endUtc: toIsoUtc(slot.end) })),
-    );
+    return next.map((slot) => ({ startUtc: toIsoUtc(slot.start), endUtc: toIsoUtc(slot.end) }));
   }
 
   async function replayOrRefuse(
@@ -251,7 +250,7 @@ export function createBookingService(deps: BookingServiceDeps) {
             repository: tx.slots,
             google,
           });
-          if (outcome !== 'ok') throw refusal[outcome]();
+          if (outcome !== 'ok') throw refusalFor(outcome);
           const { id } = await tx.insert(
             newBooking(
               request,
@@ -268,7 +267,9 @@ export function createBookingService(deps: BookingServiceDeps) {
         });
       } catch (error) {
         if (error instanceof SlotTakenError)
-          throw await takenWithAlternatives(eventType, start, request.durationMin);
+          throw slotTaken(await alternatives(eventType, start, request.durationMin));
+        if (error instanceof GlobalRuleError)
+          throw ruleRefused(error.rule, await alternatives(eventType, start, request.durationMin));
         if (error instanceof IdempotencyConflictError) {
           const winner = await bookings.findByIdempotencyKey(key.data);
           if (winner !== null) return await replayOrRefuse(key.data, hash, winner);

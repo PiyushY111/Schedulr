@@ -120,7 +120,7 @@ describe('GET /bookings', () => {
     expect(uids(gone)).toEqual([cancelled.uid]);
     expect(upcoming.body.meta).toEqual({
       nextCursor: null,
-      counts: { upcoming: 2, past: 1, cancelled: 1 },
+      counts: { upcoming: 2, past: 1, cancelled: 1, needsAttention: 0 },
     });
     expect(upcoming.body.data[0]).toMatchObject({
       status: 'CONFIRMED',
@@ -382,5 +382,91 @@ describe('owner changes', () => {
 
     expect(text).toMatch(/bookings_host_id_status_start_utc_idx/);
     expect(text).not.toMatch(/Seq Scan/);
+  });
+});
+
+describe('needs attention (Phase 9 M3)', () => {
+  const flag = (id: string, reason: 'GOOGLE_EVENT_MOVED' | 'GOOGLE_EVENT_DELETED') =>
+    prisma.booking.update({
+      where: { id },
+      data: {
+        needsAttention: reason,
+        needsAttentionAt: new Date(NOW),
+        needsAttentionDetail:
+          reason === 'GOOGLE_EVENT_MOVED'
+            ? { googleStartUtc: '2026-10-02T15:00:00Z', googleEndUtc: '2026-10-02T15:30:00Z' }
+            : { googleStartUtc: null, googleEndUtc: null },
+      },
+    });
+
+  it('lists only flagged bookings with ?needsAttention=true, with the badge count', async () => {
+    const moved = await booking(24);
+    await booking(48);
+    await flag(moved.id, 'GOOGLE_EVENT_MOVED');
+
+    const res = await list('?needsAttention=true');
+
+    expect(uids(res)).toEqual([moved.uid]);
+    expect(res.body.meta.counts.needsAttention).toBe(1);
+    expect(res.body.data[0].needsAttention).toEqual({
+      reason: 'moved',
+      at: '2026-10-01T12:00:00Z',
+      googleStartUtc: '2026-10-02T15:00:00Z',
+      googleEndUtc: '2026-10-02T15:30:00Z',
+    });
+  });
+
+  it('keep: writes the calendar-restore domain event and clears the flag', async () => {
+    const moved = await booking(24);
+    await flag(moved.id, 'GOOGLE_EVENT_MOVED');
+
+    const res = await owner.post(`/api/v1/bookings/${moved.uid}/resolve-attention`, {
+      action: 'keep',
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.needsAttention).toBeNull();
+    const events = await prisma.domainEvent.findMany({ where: { aggregateId: moved.id } });
+    expect(events).toEqual([
+      expect.objectContaining({
+        type: 'booking.calendar-restore',
+        payload: expect.objectContaining({ bookingId: moved.id, requestedAt: NOW }),
+      }),
+    ]);
+  });
+
+  it('cancel: cancels as the owner and clears the flag; dismiss only clears it', async () => {
+    const deleted = await booking(24);
+    const moved = await booking(48);
+    await flag(deleted.id, 'GOOGLE_EVENT_DELETED');
+    await flag(moved.id, 'GOOGLE_EVENT_MOVED');
+
+    await owner.post(`/api/v1/bookings/${deleted.uid}/resolve-attention`, { action: 'cancel' });
+    await owner.post(`/api/v1/bookings/${moved.uid}/resolve-attention`, { action: 'dismiss' });
+
+    const [cancelledRow, dismissedRow] = await Promise.all([
+      prisma.booking.findUniqueOrThrow({ where: { id: deleted.id } }),
+      prisma.booking.findUniqueOrThrow({ where: { id: moved.id } }),
+    ]);
+    expect(cancelledRow).toMatchObject({
+      status: 'CANCELLED',
+      cancelledBy: 'owner',
+      needsAttention: null,
+    });
+    expect(dismissedRow).toMatchObject({ status: 'CONFIRMED', needsAttention: null });
+  });
+
+  it('rejects an unknown action (400) and another owner’s booking is 404', async () => {
+    const moved = await booking(24);
+
+    const bad = await owner.post(`/api/v1/bookings/${moved.uid}/resolve-attention`, {
+      action: 'move',
+    });
+    const missing = await owner.post('/api/v1/bookings/nope/resolve-attention', {
+      action: 'keep',
+    });
+
+    expect(bad.status).toBe(400);
+    expect(missing.status).toBe(404);
   });
 });

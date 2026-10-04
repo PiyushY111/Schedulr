@@ -1,7 +1,7 @@
 import type { RequestHandler } from 'express';
 
 import { apiSuccess } from '@scheduler/shared';
-import type { OwnerBookingsQuery } from '@scheduler/shared';
+import type { AttentionAction, OwnerBookingsQuery } from '@scheduler/shared';
 
 import { authOf } from '../../lib/request';
 
@@ -11,11 +11,12 @@ const uidOf = (value: unknown) => (typeof value === 'string' ? value : '');
 
 export function createOwnerBookingsController(bookings: OwnerBookingService) {
   const list: RequestHandler = async (req, res) => {
-    const { items, nextCursor, counts } = await bookings.list(
+    const { items, nextCursor, counts, attention } = await bookings.list(
       authOf(req).userId,
       req.valid.query as OwnerBookingsQuery,
     );
-    res.json(apiSuccess(items, { nextCursor, counts }));
+    // Phase 9 M3: `counts.needsAttention` feeds the "Needs attention" filter badge.
+    res.json(apiSuccess(items, { nextCursor, counts: { ...counts, needsAttention: attention } }));
   };
 
   const detail: RequestHandler = async (req, res) => {
@@ -36,7 +37,16 @@ export function createOwnerBookingsController(bookings: OwnerBookingService) {
     );
   };
 
-  return { list, detail, cancel, notes };
+  const resolveAttention: RequestHandler = async (req, res) => {
+    const { action } = req.valid.body as { action: AttentionAction };
+    res.json(
+      apiSuccess(
+        await bookings.resolveAttention(authOf(req).userId, uidOf(req.params.uid), action),
+      ),
+    );
+  };
+
+  return { list, detail, cancel, notes, resolveAttention };
 }
 
 export type OwnerBookingsController = ReturnType<typeof createOwnerBookingsController>;

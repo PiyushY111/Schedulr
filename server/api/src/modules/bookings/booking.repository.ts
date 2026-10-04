@@ -289,6 +289,8 @@ export function createBookingRepository(prisma: Database, logger?: Logger) {
      * Runs `work` in one transaction holding the host's advisory lock
      * (`pg_advisory_xact_lock(hashtext('booking:' || hostId))`), the single serialisation point
      * for bookings, reschedules and (Phase 11) durable holds. Released at commit or rollback.
+     * Phase 9: the owner-wide count rules (max per day/week, hours per day) are re-checked under
+     * this same per-owner lock, so no separate `owner-rules` lock is needed.
      */
     async withHostLock<T>(hostId: string, work: (tx: BookingTx) => Promise<T>): Promise<T> {
       try {

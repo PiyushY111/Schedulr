@@ -30,6 +30,7 @@ let prisma: PrismaClient;
 let redis: Redis;
 let server: Server;
 let username: string;
+let ownerId: string;
 let event: EventType;
 let ip = 0;
 const logLines: string[] = [];
@@ -89,6 +90,7 @@ beforeEach(async () => {
   await flushTestRedis(redis);
   const { user } = await createOwner(prisma, { name: 'Piyush' });
   username = user.username;
+  ownerId = user.id;
   await createSchedule(prisma, user.id, {
     isDefault: true,
     rules: [1, 2, 3, 4, 5].map((weekday) => ({ weekday, startMinute: 540, endMinute: 1020 })),
@@ -342,5 +344,44 @@ describe('logs', () => {
 
     expect(logLines.length).toBeGreaterThan(0);
     expect(logLines.join('\n')).not.toContain(token);
+  });
+});
+
+describe('reschedules under owner-wide rules (Phase 9 M5)', () => {
+  it('moves a booking within a full day: its own row does not count toward the limit', async () => {
+    await prisma.globalRule.create({
+      data: { ownerId, type: 'MAX_MEETINGS_PER_DAY', config: { limit: 2 } },
+    });
+    const token = tokenOf((await book(at(10))).body.data.manageUrl as string);
+    await book(at(11), 'kim@example.com');
+
+    const third = await book(at(15), 'lee@example.com');
+    const moved = await reschedule(token, at(14));
+
+    expect(third.status).toBe(409);
+    expect(third.body.error.details).toMatchObject({
+      reason: 'GLOBAL_RULE',
+      rule: 'MAX_MEETINGS_PER_DAY',
+    });
+    expect(moved.status).toBe(201);
+    expect(moved.body.data.startUtc).toBe(at(14));
+  });
+
+  it('refuses moving onto a meeting-free day and keeps the original', async () => {
+    await prisma.globalRule.create({
+      data: { ownerId, type: 'MEETING_FREE_WEEKDAYS', config: { weekdays: [2] } },
+    });
+    const token = tokenOf((await book(at(10))).body.data.manageUrl as string);
+
+    const res = await reschedule(token, '2026-10-06T10:00:00Z'); // Tuesday
+
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatchObject({
+      code: 'BOOKING_LIMIT_REACHED',
+      details: { reason: 'GLOBAL_RULE', rule: 'MEETING_FREE_WEEKDAYS' },
+    });
+    expect(
+      await prisma.booking.findFirstOrThrow({ where: { startUtc: new Date(at(10)) } }),
+    ).toMatchObject({ status: 'CONFIRMED' });
   });
 });

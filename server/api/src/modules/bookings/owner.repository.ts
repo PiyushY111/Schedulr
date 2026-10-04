@@ -1,4 +1,5 @@
-import type { Prisma } from '@scheduler/db';
+import { Prisma } from '@scheduler/db';
+import type { NeedsAttentionReason } from '@scheduler/db';
 import { fromDbInstant, fromIsoUtc, toDbInstant } from '@scheduler/scheduling';
 import type { EpochMs, Interval } from '@scheduler/scheduling';
 import type { BookingTab } from '@scheduler/shared';
@@ -16,12 +17,31 @@ export interface OwnerListFilter {
   /** Start times inside this range (from the owner-zone dates). */
   range?: Interval | undefined;
   q?: string | undefined;
+  /** Phase 9 M3: true = only flagged bookings, false = only unflagged ones. */
+  needsAttention?: boolean | undefined;
+}
+
+/** Phase 9 M3: the booking's Google event was moved or deleted outside the app. */
+export interface AttentionRow {
+  reason: NeedsAttentionReason;
+  at: EpochMs;
+  googleStartUtc: string | null;
+  googleEndUtc: string | null;
 }
 
 export interface OwnerBookingRow extends BookingRecord {
   ownerNotes: string | null;
   cancelledAt: EpochMs | null;
   emailIssue: { kind: 'BOUNCED' | 'COMPLAINED' | 'SUPPRESSED' | 'FAILED'; at: EpochMs } | null;
+  attention: AttentionRow | null;
+}
+
+/** The `booking.calendar-restore` outbox payload (server/jobs booking-events). */
+export interface CalendarRestore {
+  bookingId: string;
+  hostId: string;
+  version: number;
+  requestedAt: EpochMs;
 }
 
 export interface BookingEmailRow {
@@ -39,7 +59,23 @@ const ownerSelect = {
   ownerNotes: true,
   emailIssue: true,
   emailIssueAt: true,
+  needsAttention: true,
+  needsAttentionAt: true,
+  needsAttentionDetail: true,
 } as const satisfies Prisma.BookingSelect;
+
+const ATTENTION_CLEARED = {
+  needsAttention: null,
+  needsAttentionAt: null,
+  needsAttentionDetail: Prisma.DbNull,
+} as const;
+
+/** `{ googleStartUtc, googleEndUtc }` as the worker stores it; anything else reads as null. */
+function detailTime(detail: Prisma.JsonValue, key: 'googleStartUtc' | 'googleEndUtc') {
+  if (typeof detail !== 'object' || detail === null || Array.isArray(detail)) return null;
+  const value = detail[key];
+  return typeof value === 'string' ? value : null;
+}
 
 /** Enough of a booking's mail for the owner's "Emails" section. */
 const MAX_EMAILS = 50;
@@ -64,7 +100,13 @@ function tabWhere(tab: BookingTab, now: EpochMs): Prisma.BookingWhereInput {
   }
 }
 
-function filterWhere({ hostId, eventTypeId, range, q }: OwnerListFilter): Prisma.BookingWhereInput {
+function filterWhere({
+  hostId,
+  eventTypeId,
+  range,
+  q,
+  needsAttention,
+}: OwnerListFilter): Prisma.BookingWhereInput {
   const search =
     q === undefined
       ? {}
@@ -89,6 +131,9 @@ function filterWhere({ hostId, eventTypeId, range, q }: OwnerListFilter): Prisma
     ...(range === undefined
       ? {}
       : { startUtc: { gte: toDbInstant(range.start), lt: toDbInstant(range.end) } }),
+    ...(needsAttention === undefined
+      ? {}
+      : { needsAttention: needsAttention ? { not: null } : null }),
     ...search,
   };
 }
@@ -113,6 +158,15 @@ const toOwnerRow = (
       : {
           kind: row.emailIssue,
           at: fromDbInstant(row.emailIssueAt ?? row.cancelledAt ?? row.startUtc),
+        },
+  attention:
+    row.needsAttention === null
+      ? null
+      : {
+          reason: row.needsAttention,
+          at: fromDbInstant(row.needsAttentionAt ?? row.startUtc),
+          googleStartUtc: detailTime(row.needsAttentionDetail ?? null, 'googleStartUtc'),
+          googleEndUtc: detailTime(row.needsAttentionDetail ?? null, 'googleEndUtc'),
         },
 });
 
@@ -218,6 +272,33 @@ export function createOwnerBookingRepository(prisma: Database) {
               : { type: last.type, at: fromDbInstant(last.createdAt), detail: last.detail },
         };
       });
+    },
+
+    /** Phase 9 M3: active bookings flagged for the owner (the "Needs attention" badge). */
+    attentionCount: (hostId: string): Promise<number> =>
+      prisma.booking.count({
+        where: { hostId, status: { in: ['PENDING', 'CONFIRMED'] }, needsAttention: { not: null } },
+      }),
+
+    /**
+     * Phase 9 M3 "keep": the outbox event that makes the worker write the booking back to Google,
+     * and the flag cleared, in one transaction.
+     */
+    async restoreCalendar(restore: CalendarRestore): Promise<void> {
+      await prisma.$transaction([
+        prisma.domainEvent.create({
+          data: {
+            type: 'booking.calendar-restore',
+            aggregateId: restore.bookingId,
+            payload: { ...restore },
+          },
+        }),
+        prisma.booking.update({ where: { id: restore.bookingId }, data: ATTENTION_CLEARED }),
+      ]);
+    },
+
+    async clearAttention(bookingId: string): Promise<void> {
+      await prisma.booking.update({ where: { id: bookingId }, data: ATTENTION_CLEARED });
     },
 
     async setNotes(bookingId: string, ownerNotes: string | null): Promise<void> {

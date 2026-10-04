@@ -1,6 +1,10 @@
+import type { RuleViolation } from '@scheduler/scheduling';
 import { ErrorCode } from '@scheduler/shared';
 
 import { AppError } from '../../lib/errors';
+import type { SlotCheck } from '../availability/service';
+
+import { GlobalRuleError, SlotTakenError } from './booking-db-errors';
 
 export interface NextSlot {
   startUtc: string;
@@ -21,6 +25,28 @@ export const limitReached = () =>
     409,
     'This day is fully booked; choose another day',
   );
+
+/** Phase 9 M5: the Phase 6 limit code, with the rule that refused and three valid alternatives. */
+export const ruleRefused = (rule: RuleViolation, nextSlots: readonly NextSlot[]) =>
+  new AppError(
+    ErrorCode.BOOKING_LIMIT_REACHED,
+    409,
+    "This time is not available under the host's scheduling rules; choose another",
+    { details: { reason: 'GLOBAL_RULE', rule, nextSlots } },
+  );
+
+/** The error a refused availability check throws inside the booking transaction. */
+export function refusalFor(outcome: Exclude<SlotCheck, 'ok'>): Error {
+  if (typeof outcome === 'object') return new GlobalRuleError(outcome.rule);
+  switch (outcome) {
+    case 'taken':
+      return new SlotTakenError();
+    case 'limit':
+      return limitReached();
+    case 'unavailable':
+      return slotUnavailable();
+  }
+}
 
 export const keyReused = () =>
   new AppError(

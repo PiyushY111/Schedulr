@@ -2,6 +2,8 @@ import { addDays, parseZone, startOfLocalDay, toIsoUtc } from '@scheduler/schedu
 import type { LocalDate } from '@scheduler/scheduling';
 import { resolveLocation } from '@scheduler/shared';
 import type {
+  AttentionAction,
+  BookingAttention,
   BookingDetail,
   BookingEmailView,
   BookingListItem,
@@ -25,9 +27,22 @@ export interface OwnerBookingServiceDeps {
   repository: OwnerBookingRepository;
   manage: Pick<ManageService, 'cancelBooking'>;
   clock: Clock;
+  /** Wakes the outbox relay after a "keep" (the scheduled relay is the safety net). */
+  afterCommit?: () => Promise<void>;
 }
 
 const notFound = () => new NotFoundError('Booking not found');
+
+/** Phase 9 M3: the flag as the owner's UI shows it. */
+export function attentionOf(row: OwnerBookingRow): BookingAttention | null {
+  if (row.attention === null) return null;
+  return {
+    reason: row.attention.reason === 'GOOGLE_EVENT_DELETED' ? 'deleted' : 'moved',
+    at: toIsoUtc(row.attention.at),
+    googleStartUtc: row.attention.googleStartUtc,
+    googleEndUtc: row.attention.googleEndUtc,
+  };
+}
 
 function itemOf(row: OwnerBookingRow): BookingListItem {
   const [invitee, ...others] = row.attendees;
@@ -58,6 +73,7 @@ function itemOf(row: OwnerBookingRow): BookingListItem {
       row.emailIssue === null
         ? null
         : { kind: row.emailIssue.kind, at: toIsoUtc(row.emailIssue.at) },
+    needsAttention: attentionOf(row),
   };
 }
 
@@ -93,7 +109,12 @@ function emailOf(row: BookingEmailRow): BookingEmailView {
 const sortKeyOf = (tab: BookingTab, row: OwnerBookingRow) =>
   toIsoUtc(tab === 'cancelled' ? (row.cancelledAt ?? row.start) : row.start);
 
-export function createOwnerBookingService({ repository, manage, clock }: OwnerBookingServiceDeps) {
+export function createOwnerBookingService({
+  repository,
+  manage,
+  clock,
+  afterCommit,
+}: OwnerBookingServiceDeps) {
   async function detailOf(row: OwnerBookingRow): Promise<BookingDetail> {
     const [chain, emails] = await Promise.all([
       repository.chainOf(row.icsUid),
@@ -143,11 +164,13 @@ export function createOwnerBookingService({ repository, manage, clock }: OwnerBo
         eventTypeId: query.eventTypeId,
         range,
         q: query.q,
+        needsAttention: query.needsAttention,
       };
       const cursor = query.cursor === undefined ? undefined : decodeCursor(query.cursor, query.tab);
-      const [rows, counts] = await Promise.all([
+      const [rows, counts, attention] = await Promise.all([
         repository.page(query.tab, filter, cursor, query.limit),
         repository.counts(filter),
+        repository.attentionCount(hostId),
       ]);
       const page = rows.slice(0, query.limit);
       const last = page.at(-1);
@@ -155,7 +178,7 @@ export function createOwnerBookingService({ repository, manage, clock }: OwnerBo
         rows.length > query.limit && last !== undefined
           ? encodeCursor({ key: sortKeyOf(query.tab, last), id: last.id, tab: query.tab })
           : null;
-      return { items: page.map(itemOf), nextCursor, counts };
+      return { items: page.map(itemOf), nextCursor, counts, attention };
     },
 
     detail: async (hostId: string, uid: string): Promise<BookingDetail> =>
@@ -165,6 +188,42 @@ export function createOwnerBookingService({ repository, manage, clock }: OwnerBo
     async cancel(hostId: string, uid: string, reason: string | null): Promise<BookingDetail> {
       const row = await owned(hostId, uid);
       await manage.cancelBooking(row.id, { by: 'owner', reason, hostId });
+      // Phase 9 M3: cancelling answers a needs-attention flag too.
+      if (row.attention !== null) await repository.clearAttention(row.id);
+      return detailOf(await owned(hostId, uid));
+    },
+
+    /**
+     * Phase 9 M3: the owner's answer to a booking whose Google event changed outside the app.
+     * `keep` writes the booking back to Google, `cancel` is the normal owner cancellation (emails
+     * included), `dismiss` only clears the flag. A booking without a flag is left as it is.
+     */
+    async resolveAttention(
+      hostId: string,
+      uid: string,
+      action: AttentionAction,
+    ): Promise<BookingDetail> {
+      const row = await owned(hostId, uid);
+      if (row.attention !== null) {
+        switch (action) {
+          case 'keep':
+            await repository.restoreCalendar({
+              bookingId: row.id,
+              hostId,
+              version: row.version,
+              requestedAt: clock.now(),
+            });
+            await afterCommit?.();
+            break;
+          case 'cancel':
+            await manage.cancelBooking(row.id, { by: 'owner', reason: null, hostId });
+            await repository.clearAttention(row.id);
+            break;
+          case 'dismiss':
+            await repository.clearAttention(row.id);
+            break;
+        }
+      }
       return detailOf(await owned(hostId, uid));
     },
 

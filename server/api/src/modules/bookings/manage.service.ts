@@ -12,14 +12,14 @@ import { AppError, fieldError, NotFoundError, ValidationError } from '../../lib/
 import { hashToken } from '../../lib/tokens';
 import { validationDetails } from '../../middleware/validate';
 import type { SlotEventType } from '../availability/repository';
-import type { AvailabilityService, SlotCheck } from '../availability/service';
+import type { AvailabilityService } from '../availability/service';
 
-import { IdempotencyConflictError, SlotTakenError } from './booking-db-errors';
+import { GlobalRuleError, IdempotencyConflictError, SlotTakenError } from './booking-db-errors';
 import type { BookingRecord, NewBooking, StoredConfirmation } from './booking.repository';
 import { encryptLinks, newTokens } from './booking.service';
 import type { BookingServiceDeps } from './booking.service';
 import { confirmationOf, icsUrlOf, locationViewOf, manageUrlOf } from './confirmation';
-import { keyReused, limitReached, requestInProgress, slotTaken, slotUnavailable } from './errors';
+import { keyReused, refusalFor, requestInProgress, ruleRefused, slotTaken } from './errors';
 import { requestHashOf } from './idempotency';
 import { cancelBlockedBy, rescheduleBlockedBy } from './policy';
 import type { PolicySettings } from './policy';
@@ -46,12 +46,6 @@ const alreadyRescheduled = () =>
   new AppError(ErrorCode.CONFLICT, 409, 'This booking was already rescheduled');
 
 const notFound = () => new NotFoundError('Not found');
-
-const refusal: Record<Exclude<SlotCheck, 'ok'>, () => Error> = {
-  taken: () => new SlotTakenError(),
-  limit: limitReached,
-  unavailable: slotUnavailable,
-};
 
 export function viewOf(record: BookingRecord, eventType: SlotEventType, now: EpochMs): ManageView {
   const rescheduleRule = rescheduleBlockedBy(record, eventType.settings, now);
@@ -262,7 +256,7 @@ export function createManageService(deps: ManageServiceDeps) {
             repository: tx.slots,
             google,
           });
-          if (outcome !== 'ok') throw refusal[outcome]();
+          if (outcome !== 'ok') throw refusalFor(outcome);
           await tx.revokeTokens(current.id, ['MANAGE', 'ICS'], now);
           const { id } = await tx.insert(
             rescheduledRow(
@@ -280,11 +274,11 @@ export function createManageService(deps: ManageServiceDeps) {
           });
         });
       } catch (error) {
-        if (error instanceof SlotTakenError) {
-          const next = await availability.nextSlots(eventType, start, durationMin);
-          throw slotTaken(
-            next.map((slot) => ({ startUtc: toIsoUtc(slot.start), endUtc: toIsoUtc(slot.end) })),
+        if (error instanceof SlotTakenError || error instanceof GlobalRuleError) {
+          const next = (await availability.nextSlots(eventType, start, durationMin)).map(
+            (slot) => ({ startUtc: toIsoUtc(slot.start), endUtc: toIsoUtc(slot.end) }),
           );
+          throw error instanceof GlobalRuleError ? ruleRefused(error.rule, next) : slotTaken(next);
         }
         if (error instanceof IdempotencyConflictError) {
           const winner = await bookings.findByIdempotencyKey(key.data);
