@@ -66,3 +66,5 @@ export type {
   BookingTab,
   OwnerBookingsQuery,
 } from './owner-bookings';
+export { BOOKING_TURNSTILE_ACTION, botCheckSchema } from './bot-check';
+export type { BotCheck, PublicBotCheck } from './bot-check';
