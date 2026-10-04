@@ -1,8 +1,11 @@
+import { performance } from 'node:perf_hooks';
+
 import { dkimVerify } from 'mailauth';
+import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
 
 import type { Prisma } from '@scheduler/db';
-import { decodeVerp } from '@scheduler/email-engine';
+import { createSendEmail, decodeVerp, templateRenderer } from '@scheduler/email-engine';
 import {
   buildEmailMessage,
   createAttendee,
@@ -168,6 +171,47 @@ describe('deliver: bounces', () => {
     expect(
       (await h.prisma.booking.findUniqueOrThrow({ where: { id: booking.id } })).emailIssue,
     ).toBe('BOUNCED');
+  });
+
+  it('M9 regression: suppresses within seconds, then the next send is SUPPRESSED without SMTP', async () => {
+    const SUPPRESSION_BUDGET_MS = 5_000;
+    await h.startSmtp({ rcpt: () => ({ code: 550, message: '5.1.1 User unknown' }) });
+    const started = performance.now();
+    const message = await queue({ toEmail: 'gone@example.org' });
+
+    await h.deliver()(message.id);
+
+    expect(await h.prisma.suppression.count({ where: { email: 'gone@example.org' } })).toBe(1);
+    expect(performance.now() - started).toBeLessThan(SUPPRESSION_BUDGET_MS);
+
+    const connectionsAfterBounce = h.smtp.connections();
+    const enqueued: string[] = [];
+    const sendEmail = createSendEmail({
+      store: h.store,
+      queue: {
+        enqueueDeliver: (id) => {
+          enqueued.push(id);
+          return Promise.resolve();
+        },
+        hasPendingDelivery: () => Promise.resolve(false),
+      },
+      renderer: templateRenderer,
+      clock: { now: () => h.now },
+      logger: pino({ level: 'silent' }),
+      sender: { fromEmail: `notifications@${DOMAIN}`, fromName: 'Scheduler', domain: DOMAIN },
+    });
+
+    const second = await sendEmail({
+      template: 'account.password-changed',
+      to: { email: 'gone@example.org' },
+      data: { name: 'Sam' },
+      category: 'ACCOUNT',
+    });
+
+    expect(second.status).toBe('SUPPRESSED');
+    expect(await timeline(second.messageId)).toEqual(['SUPPRESSED']);
+    expect(enqueued).toEqual([]);
+    expect(h.smtp.connections()).toBe(connectionsAfterBounce);
   });
 
   it('550 5.7.1 → BOUNCED, no suppression, policy alert recorded', async () => {
