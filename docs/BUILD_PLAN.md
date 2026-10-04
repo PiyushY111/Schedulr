@@ -252,6 +252,8 @@ Done when: emails reach Gmail and Outlook with SPF and DKIM passing, and a force
 
 ### Phase 8 — v1 hardening and production launch
 
+> **Schedule:** done last, after Phases 9–15, together with all deployment. The security controls (nonce CSP, rate limits, bot protection, owner re-auth) are already built; test hardening, images, environments, the deploy pipeline, feature flags, backups and launch wait until the end.
+
 Goal: v1 live on your domain, secure and recoverable.
 
 Security: nonce-based CSP, HSTS, frame rules, Redis rate limits on every public route, Turnstile and honeypot on the booking form, owner re-auth for sensitive settings.

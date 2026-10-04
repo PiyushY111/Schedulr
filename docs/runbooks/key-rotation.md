@@ -15,7 +15,8 @@ encrypted with. Old keys keep working until every row has moved to the new one.
 1. Generate a key: `openssl rand -base64 32`.
 2. Add it with a new id, keeping the old ones:
    `TOKEN_ENCRYPTION_KEYS=1:<old>,2:<new>` and `TOKEN_ENCRYPTION_ACTIVE_KEY_ID=2`.
-   Set both on the **API and the worker** (they share the keyring).
+   Set both on the **API, the worker and the mailer** (they share the keyring; the mailer
+   decrypts the DKIM keys in `email_domains`, see [email-domain.md](email-domain.md) §8).
 3. Deploy. New tokens are written with key 2. When a stored token is decrypted, the token manager
    sees `needsReencrypt()` and saves it again with key 2 (tokens refresh at least hourly, so
    active connections move within a day).

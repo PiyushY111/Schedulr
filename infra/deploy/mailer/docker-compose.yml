@@ -1,0 +1,30 @@
+# The mailer host (Phase 7 M9; formalised in Phase 8). One container: outbound delivery straight
+# to recipient MX and the bounce listener on port 25. Postgres and Redis stay where they are; reach
+# them over a private network or an SSH tunnel (set DATABASE_URL / REDIS_URL in .env.mailer).
+#
+#   cp .env.mailer.example .env.mailer   # fill it in (docs/runbooks/email-domain.md §1)
+#   docker compose up -d --build
+#   docker compose exec mailer node dist/cli.js domain:check example.com
+name: scheduler-mailer
+
+services:
+  mailer:
+    build:
+      context: ../../..
+      dockerfile: infra/docker/mailer.Dockerfile
+    image: scheduler-mailer:latest
+    env_file: .env.mailer
+    environment:
+      NODE_ENV: production
+      MAIL_DELIVERY_MODE: direct
+      MAILER_INBOUND_PORT: '2525'
+    ports:
+      # Bounce MX: bounce.<domain> → mail.<domain>:25. Outbound leaves through the host's IPv4
+      # (Docker's default bridge has no IPv6, so mail never goes out over IPv6).
+      - '25:2525'
+    volumes:
+      # STARTTLS for the bounce listener: MAILER_TLS_CERT / MAILER_TLS_KEY point in here.
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+    restart: unless-stopped
+    # In-flight SMTP sessions finish on SIGTERM (SHUTDOWN_TIMEOUT_MS).
+    stop_grace_period: 60s
