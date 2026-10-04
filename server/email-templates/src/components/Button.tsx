@@ -1,3 +1,4 @@
+/** @jsxRuntime automatic */
 import { Button as EmailButton, Section } from '@react-email/components';
 
 import { colors } from './theme';

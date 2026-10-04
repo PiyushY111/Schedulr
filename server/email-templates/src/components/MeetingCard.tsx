@@ -1,3 +1,4 @@
+/** @jsxRuntime automatic */
 import { Img, Link, Section, Text } from '@react-email/components';
 
 import { formatMeetingTime } from '../format';

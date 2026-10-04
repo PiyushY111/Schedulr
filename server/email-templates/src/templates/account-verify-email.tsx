@@ -1,3 +1,4 @@
+/** @jsxRuntime automatic */
 import { AccountMessage } from '../components';
 import { IGNORE_IF_NOT_YOU } from '../components/account-copy';
 import { fixtures } from '../fixtures';

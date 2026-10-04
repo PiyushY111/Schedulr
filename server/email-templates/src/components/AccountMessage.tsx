@@ -1,3 +1,4 @@
+/** @jsxRuntime automatic */
 import { Button } from './Button';
 import { Heading, Muted, Paragraph } from './Heading';
 import { Layout } from './Layout';

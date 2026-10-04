@@ -1,3 +1,4 @@
+/** @jsxRuntime automatic */
 import { Button, Heading, Layout, MeetingCard, Paragraph } from '../components';
 import { fixtures } from '../fixtures';
 import { formatMeetingTime } from '../format';

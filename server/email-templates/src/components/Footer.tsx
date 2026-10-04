@@ -1,3 +1,4 @@
+/** @jsxRuntime automatic */
 import { Container, Link, Text } from '@react-email/components';
 
 import { colors, MAX_WIDTH_PX } from './theme';

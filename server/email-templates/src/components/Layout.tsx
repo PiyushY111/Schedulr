@@ -1,3 +1,4 @@
+/** @jsxRuntime automatic */
 import { Body, Container, Head, Html, Preview } from '@react-email/components';
 import type { ReactNode } from 'react';
 
