@@ -35,6 +35,7 @@ import { providerBackoff } from '../../../worker-factory';
 import { importWindow } from '../full-import';
 import { createCalendarSyncProcessor } from '../processor';
 import { createCalendarSyncRepository, deleteWindowQuery } from '../repository';
+import { createSyncLock } from '../sync-lock';
 import { createSyncStateRepository } from '../sync-state.repository';
 
 const NOW = fromIsoUtc('2026-10-05T08:00:00Z');
@@ -93,6 +94,8 @@ function processor() {
     maxEvents: 10_000,
     syncState: createSyncStateRepository(prisma, fixedClock(NOW)),
     push: { enabled: false, webhookBaseUrl: undefined },
+    lock: createSyncLock(redis),
+    notify: () => Promise.resolve(),
   });
 }
 
@@ -281,6 +284,8 @@ describe('full-import', () => {
       maxEvents: 1,
       syncState: createSyncStateRepository(prisma, fixedClock(NOW)),
       push: { enabled: false, webhookBaseUrl: undefined },
+      lock: createSyncLock(redis),
+      notify: () => Promise.resolve(),
     });
 
     const result = await capped(
@@ -356,6 +361,8 @@ describe('full-import', () => {
       maxEvents: 10_000,
       syncState: createSyncStateRepository(prisma, fixedClock(NOW)),
       push: { enabled: false, webhookBaseUrl: undefined },
+      lock: createSyncLock(redis),
+      notify: () => Promise.resolve(),
     });
 
     const error = await processor(
@@ -445,7 +452,7 @@ describe('full-import', () => {
 });
 
 describe('refresh-all', () => {
-  it('queues an import only for conflict calendars on ACTIVE connections', async () => {
+  it('queues an incremental sync only for unwatched conflict calendars on ACTIVE connections', async () => {
     await run('sync-calendar-list', { connectionId });
     const primary = await calendarByExternal('jane@example.com');
     const other = await createCalendarConnection(prisma, ownerId, {
@@ -468,8 +475,8 @@ describe('refresh-all', () => {
 
     expect(await run('refresh-all', {})).toEqual({ enqueued: 1 });
     expect(queue.add).toHaveBeenCalledWith(
-      'full-import',
-      { calendarId: primary.id, reason: 'scheduled' },
+      'incremental',
+      { calendarId: primary.id },
       expect.anything(),
     );
   });

@@ -35,7 +35,22 @@ export interface ImportCalendar {
   externalId: string;
   connectionId: string;
   connectionStatus: 'ACTIVE' | 'NEEDS_RECONNECT';
+  /** Phase 9: the token for the next incremental pass, if a full sync left one. */
+  syncToken: string | null;
+  /** Phase 9: bookings are written here, so reconciliation checks their events on it. */
+  isDestination: boolean;
 }
+
+const busyBlockRow = (calendarId: string, event: ExternalBusyEvent) => ({
+  calendarId,
+  externalEventId: event.externalEventId,
+  startUtc: toDbInstant(event.start),
+  endUtc: toDbInstant(event.end),
+  transparency: event.transparency,
+  isAllDay: event.isAllDay,
+  selfResponse: event.selfResponse,
+  bookingId: event.bookingId,
+});
 
 export interface CalendarListResult {
   /** Calendars that block time (to import next). */
@@ -198,6 +213,8 @@ export function createCalendarSyncRepository(prisma: Database, clock: Clock) {
           userId: true,
           externalId: true,
           connectionId: true,
+          syncToken: true,
+          isDestination: true,
           connection: { select: { status: true } },
         },
       });
@@ -209,6 +226,8 @@ export function createCalendarSyncRepository(prisma: Database, clock: Clock) {
             externalId: row.externalId,
             connectionId: row.connectionId,
             connectionStatus: row.connection.status,
+            syncToken: row.syncToken,
+            isDestination: row.isDestination,
           };
     },
 
@@ -228,24 +247,83 @@ export function createCalendarSyncRepository(prisma: Database, clock: Clock) {
         });
         for (let offset = 0; offset < events.length; offset += INSERT_CHUNK) {
           await tx.busyBlock.createMany({
-            data: events.slice(offset, offset + INSERT_CHUNK).map((event) => ({
-              calendarId,
-              externalEventId: event.externalEventId,
-              startUtc: toDbInstant(event.start),
-              endUtc: toDbInstant(event.end),
-              transparency: event.transparency,
-              isAllDay: event.isAllDay,
-              selfResponse: event.selfResponse,
-              bookingId: event.bookingId,
-            })),
+            data: events
+              .slice(offset, offset + INSERT_CHUNK)
+              .map((event) => busyBlockRow(calendarId, event)),
           });
         }
         const now = toDbInstant(clock.now());
         await tx.calendar.update({
           where: { id: calendarId },
-          data: { lastSyncedAt: now, lastFullSyncAt: now, syncToken, syncError: null },
+          data: {
+            lastSyncedAt: now,
+            lastFullSyncAt: now,
+            syncToken,
+            syncError: null,
+            syncStatus: 'OK',
+          },
         });
       }),
+
+    /**
+     * Phase 9: one page of an incremental delta (or a reconciliation fix) in one transaction:
+     * `upserts` replace their rows by (calendar, event id), `deletes` go. Idempotent, so a page
+     * replayed after a crash converges on the same state.
+     */
+    applyBusyChanges: async (
+      calendarId: string,
+      upserts: readonly ExternalBusyEvent[],
+      deletes: readonly string[],
+    ): Promise<void> => {
+      if (upserts.length === 0 && deletes.length === 0) return;
+      await prisma.$transaction(async (tx) => {
+        await tx.busyBlock.deleteMany({
+          where: {
+            calendarId,
+            externalEventId: { in: [...deletes, ...upserts.map((e) => e.externalEventId)] },
+          },
+        });
+        for (let offset = 0; offset < upserts.length; offset += INSERT_CHUNK) {
+          await tx.busyBlock.createMany({
+            data: upserts
+              .slice(offset, offset + INSERT_CHUNK)
+              .map((event) => busyBlockRow(calendarId, event)),
+          });
+        }
+      });
+    },
+
+    /** Phase 9 M3: the stored blocks overlapping `window`, as the import would have written them. */
+    busyBlocksInWindow: async (
+      calendarId: string,
+      window: Interval,
+    ): Promise<ExternalBusyEvent[]> => {
+      const rows = await prisma.busyBlock.findMany({
+        where: {
+          calendarId,
+          startUtc: { lt: toDbInstant(window.end) },
+          endUtc: { gt: toDbInstant(window.start) },
+        },
+        select: {
+          externalEventId: true,
+          startUtc: true,
+          endUtc: true,
+          transparency: true,
+          isAllDay: true,
+          selfResponse: true,
+          bookingId: true,
+        },
+      });
+      return rows.map((row) => ({
+        externalEventId: row.externalEventId,
+        start: fromDbInstant(row.startUtc),
+        end: fromDbInstant(row.endUtc),
+        transparency: row.transparency === 'transparent' ? 'transparent' : 'opaque',
+        isAllDay: row.isAllDay,
+        selfResponse: row.selfResponse as ExternalBusyEvent['selfResponse'],
+        bookingId: row.bookingId,
+      }));
+    },
 
     setSyncError: async (calendarId: string, error: string) => {
       await prisma.calendar.updateMany({ where: { id: calendarId }, data: { syncError: error } });

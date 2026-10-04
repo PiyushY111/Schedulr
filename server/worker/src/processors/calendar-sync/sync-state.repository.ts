@@ -6,6 +6,8 @@ import type { EpochMs } from '@scheduler/scheduling';
 import type { Clock } from '../../lib/clock';
 import type { Database } from '../../lib/db';
 
+import type { DriftBooking } from './booking-drift';
+
 /** A Google push channel as stored (the raw channel token is never kept, only its sha256). */
 export interface CalendarWatch {
   channelId: string;
@@ -29,6 +31,38 @@ export interface WatchTarget {
   checkConflicts: boolean;
   watch: CalendarWatch | null;
 }
+
+const ACTIVE_BOOKING = ['PENDING', 'CONFIRMED'] as const;
+
+const driftBookingSelect = {
+  id: true,
+  externalEventId: true,
+  startUtc: true,
+  endUtc: true,
+  version: true,
+  needsAttention: true,
+} as const;
+
+const toDriftBooking = (row: {
+  id: string;
+  externalEventId: string | null;
+  startUtc: Date;
+  endUtc: Date;
+  version: number;
+  needsAttention: NeedsAttentionReason | null;
+}): DriftBooking[] =>
+  row.externalEventId === null
+    ? []
+    : [
+        {
+          id: row.id,
+          externalEventId: row.externalEventId,
+          start: fromDbInstant(row.startUtc),
+          end: fromDbInstant(row.endUtc),
+          version: row.version,
+          needsAttention: row.needsAttention,
+        },
+      ];
 
 export interface AttentionDetail {
   googleStartUtc: string | null;
@@ -150,6 +184,79 @@ export function createSyncStateRepository(prisma: Database, clock: Clock) {
     },
 
     /**
+     * M3: calendars that block time on a usable connection, split by channel health (decision
+     * D5). Healthy = a channel that has not expired; channels last at most about a week, so an
+     * unexpired one is always younger than the plan's 7-day silence limit.
+     */
+    async pollTargets(nowMs: EpochMs, watched: boolean): Promise<string[]> {
+      const at = toDbInstant(nowMs);
+      const rows = await prisma.calendar.findMany({
+        where: {
+          checkConflicts: true,
+          connection: { status: 'ACTIVE' },
+          ...(watched
+            ? { watchChannelId: { not: null }, watchExpiresAt: { gt: at } }
+            : {
+                OR: [
+                  { watchChannelId: null },
+                  { watchExpiresAt: null },
+                  { watchExpiresAt: { lte: at } },
+                ],
+              }),
+        },
+        select: { id: true },
+      });
+      return rows.map((row) => row.id);
+    },
+
+    /** M3 self-healing: conflict calendars on a usable connection that have no channel. */
+    async unwatchedCalendars(limit: number): Promise<string[]> {
+      const rows = await prisma.calendar.findMany({
+        where: { checkConflicts: true, connection: { status: 'ACTIVE' }, watchChannelId: null },
+        select: { id: true },
+        take: limit,
+      });
+      return rows.map((row) => row.id);
+    },
+
+    /** Active bookings of `hostId` whose Google event is one of `externalEventIds`. */
+    async findDriftBookings(
+      hostId: string,
+      externalEventIds: readonly string[],
+    ): Promise<DriftBooking[]> {
+      if (externalEventIds.length === 0) return [];
+      const rows = await prisma.booking.findMany({
+        where: {
+          hostId,
+          status: { in: [...ACTIVE_BOOKING] },
+          externalEventId: { in: [...externalEventIds] },
+        },
+        select: driftBookingSelect,
+      });
+      return rows.flatMap(toDriftBooking);
+    },
+
+    /** M3 reconciliation: active bookings not yet over that have a Google event, soonest first. */
+    async upcomingDriftBookings(
+      hostId: string,
+      fromMs: EpochMs,
+      limit: number,
+    ): Promise<DriftBooking[]> {
+      const rows = await prisma.booking.findMany({
+        where: {
+          hostId,
+          status: { in: [...ACTIVE_BOOKING] },
+          externalEventId: { not: null },
+          endUtc: { gt: toDbInstant(fromMs) },
+        },
+        select: driftBookingSelect,
+        orderBy: { startUtc: 'asc' },
+        take: limit,
+      });
+      return rows.flatMap(toDriftBooking);
+    },
+
+    /**
      * Records a push notification. Returns false (and changes nothing) for one older than the
      * newest seen: Google may deliver out of order, and a stale one must not re-trigger work.
      */
@@ -201,7 +308,7 @@ export function createSyncStateRepository(prisma: Database, clock: Clock) {
       detail: AttentionDetail,
     ): Promise<boolean> {
       const { count } = await prisma.booking.updateMany({
-        where: { id: bookingId, status: { in: ['PENDING', 'CONFIRMED'] } },
+        where: { id: bookingId, status: { in: [...ACTIVE_BOOKING] } },
         data: {
           needsAttention: reason,
           needsAttentionAt: now(),
