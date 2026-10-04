@@ -19,7 +19,7 @@ export { bookingDedupeKey } from './dedupe';
 export type { DedupeAudience } from './dedupe';
 export { createOutboxSweeper, STUCK_SENDING_MS, SWEEP_BATCH_SIZE, SWEEP_GRACE_MS } from './sweeper';
 export type { OutboxSweeperDeps, SweepResult } from './sweeper';
-export { createEmailQueue, createSendLockProbe, sendLockKey } from './queue';
+export { createEmailQueue, createReminderQueue, createSendLockProbe, sendLockKey } from './queue';
 export { templateRenderer } from './renderer';
 export {
   CategoryMismatchError,
@@ -76,3 +76,59 @@ export { parseDeliveryStatus, parseFeedbackReport, readInbound } from './bounce/
 export type { DsnAction, DsnRecipient, InboundReport, OriginalRef } from './bounce/parse-reports';
 export { CATEGORY_FROM_PORT, createEngineMailer } from './adapters/engine-mailer';
 export type { TemplateData, TemplateKey } from '@scheduler/email-templates';
+export { planReminders, REMINDER_MIN_LEAD_MS } from './reminders/plan-reminders';
+export type {
+  ReminderAudience,
+  ReminderBooking,
+  ReminderPlan,
+  ReminderSettings,
+} from './reminders/plan-reminders';
+export { parseReminderJobId, reminderJobId } from './reminders/reminder-job-id';
+export type { ReminderKey } from './reminders/reminder-job-id';
+export {
+  createReminderScheduler,
+  RECOVER_BATCH,
+  RECOVER_GRACE_MS,
+} from './reminders/reminder-scheduler';
+export type {
+  NewScheduledReminder,
+  RecoverResult,
+  ReminderJobData,
+  ReminderQueue,
+  ReminderScheduler,
+  ReminderStore,
+  ScheduledReminder,
+} from './reminders/reminder-scheduler';
+export { describeLeadTime } from '@scheduler/email-templates';
+// The sample set for `mailer cli send-samples` (M9 deliverability checks).
+export {
+  categoryOf,
+  fixtures as templateFixtures,
+  TEMPLATE_KEYS,
+} from '@scheduler/email-templates';
+export {
+  buildDnsRecords,
+  dkimRecordName,
+  dkimTxtValue,
+  dmarcRecordName,
+  reverseDnsName,
+  splitTxt,
+  TXT_STRING_MAX,
+} from './domain/dns-records';
+export type {
+  DkimPublicKey,
+  DmarcPolicy,
+  DnsRecord,
+  DomainRecordsInput,
+} from './domain/dns-records';
+export { checkDomain, checkDkim, DMARC_NONE_GRACE_DAYS, overallStatus } from './domain/dns-check';
+export type {
+  CheckDeps,
+  CheckName,
+  CheckResult,
+  CheckStatus,
+  DkimKeyToCheck,
+  DnsResolve,
+  DomainCheckInput,
+  SpfEvaluator,
+} from './domain/dns-check';

@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./store": "./src/store/prisma-email-store.ts",
-    "./unsubscribe": "./src/unsubscribe-token.ts"
+    "./unsubscribe": "./src/unsubscribe-token.ts",
+    "./reminder-store": "./src/store/prisma-reminder-store.ts"
   },
   "scripts": {
     "lint": "eslint .",

@@ -49,7 +49,17 @@ export const jobPayloadSchemas = {
     /** Phase 7: re-enqueue orphaned QUEUED / DEFERRED / stuck SENDING messages (every minute). */
     'sweep-outbox': z.strictObject({}),
   },
-  reminders: {},
+  reminders: {
+    /** Phase 7 M7: one reminder (job id `rem_<bookingId>_<audience>_<offsetMin>_<startUtcMs>`). */
+    'send-reminder': z.strictObject({
+      bookingId: z.uuid(),
+      audience: z.enum(['invitee', 'owner']),
+      offsetMin: z.int().min(1).max(10_080),
+      startUtcMs: z.int().nonnegative(),
+    }),
+    /** Re-queue reminders Redis lost and schedule bookings that have none (every 15 min). */
+    recover: z.strictObject({}),
+  },
   'calendar-sync': {
     'sync-calendar-list': syncCalendarListSchema,
     'full-import': fullImportSchema,

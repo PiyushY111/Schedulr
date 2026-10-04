@@ -59,3 +59,10 @@ export {
   hasPendingDelivery,
 } from './producers/email';
 export type { DeliveryOptions, EmailQueueLike, InboundPayload } from './producers/email';
+export {
+  enqueueReminder,
+  reminderJobExists,
+  reminderJobOptions,
+  removeReminder,
+} from './producers/reminders';
+export type { RemindersQueueLike, SendReminderPayload } from './producers/reminders';
