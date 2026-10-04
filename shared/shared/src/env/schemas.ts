@@ -104,6 +104,12 @@ const apiEnvObject = baseEnvSchema.extend({
   // Public slots (Phase 4): cache freshness and per-IP limit
   SLOTS_CACHE_TTL_SEC: z.coerce.number().int().min(1).max(3600).default(60),
   PUBLIC_SLOTS_RATE_LIMIT_PER_MIN: z.coerce.number().int().min(1).max(10_000).default(60),
+  /**
+   * Phase 9 M4/M5: enforce owner-wide scheduling rules in the slot engine and at booking time.
+   * Stands in for the deferred Phase 8 `global-rules` flag; CRUD works either way, so rules can
+   * be prepared before enabling. Vacations and the pause switch always apply.
+   */
+  GLOBAL_RULES_ENABLED: booleanString.default(true),
 
   // Soft holds (Phase 6 M3): a picked slot is hidden from others while the form is filled in
   SLOT_HOLD_TTL_SEC: z.coerce.number().int().min(1).max(3600).default(300),

@@ -97,6 +97,7 @@ export {
 } from './schemas/event-settings';
 export type { EventSettings, EventSettingsInput, SettingsRow } from './schemas/event-settings';
 export {
+  isoWeekdaySchema,
   MAX_RANGES_PER_DAY,
   MAX_WEEKLY_RULES,
   scheduleCreateSchema,
@@ -121,8 +122,13 @@ export type {
   OverrideView,
 } from './schemas/date-override';
 export { addDays, daysBetween, isoWeekday, todayIn } from './calendar-date';
-export { MAX_SLOTS_RANGE_DAYS, slotSchema, slotsResponseSchema } from './schemas/slots';
-export type { Slot, SlotsResponse } from './schemas/slots';
+export {
+  MAX_SLOTS_RANGE_DAYS,
+  slotSchema,
+  slotsResponseSchema,
+  UNAVAILABLE_REASONS,
+} from './schemas/slots';
+export type { Slot, SlotsResponse, UnavailableReason } from './schemas/slots';
 export {
   CALLBACK_ERRORS,
   calendarPatchSchema,
@@ -145,3 +151,43 @@ export type {
   PublicHost,
   PublicProfilePage,
 } from './schemas/public';
+export {
+  GLOBAL_RULE_TYPES,
+  globalRuleConfigSchemas,
+  globalRuleCreateSchema,
+  globalRulePatchSchema,
+  globalRuleSchema,
+  isSingletonRuleType,
+  parseStoredRule,
+  RULE_LIMITS,
+} from './rules/global-rule.schema';
+export type {
+  GlobalRule,
+  GlobalRuleConfig,
+  GlobalRuleCreate,
+  GlobalRulePatch,
+  GlobalRuleType,
+  GlobalRuleView,
+} from './rules/global-rule.schema';
+export {
+  countryCodeSchema,
+  HOLIDAY_YEAR_MAX,
+  HOLIDAY_YEAR_MIN,
+  holidayImportSchema,
+  holidayQuerySchema,
+  MAX_HOLIDAY_KEYS,
+} from './schemas/holidays';
+export type {
+  HolidayImport,
+  HolidayImportResult,
+  HolidayPreviewItem,
+  HolidayQuery,
+} from './schemas/holidays';
+export { VACATION_MAX_DAYS, VACATION_MESSAGE_MAX, vacationCreateSchema } from './schemas/vacations';
+export type {
+  PublicVacation,
+  VacationBookingInRange,
+  VacationCreate,
+  VacationCreated,
+  VacationView,
+} from './schemas/vacations';

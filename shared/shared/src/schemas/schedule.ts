@@ -5,6 +5,13 @@ import { normaliseRanges } from '../time-of-day';
 import { ianaTimeZone, minuteOfDay } from './common';
 
 export const MAX_WEEKLY_RULES = 70;
+
+/** ISO weekday: 1 (Mon) … 7 (Sun). Shared by weekly rules and global rules (Phase 9). */
+export const isoWeekdaySchema = z
+  .number()
+  .int()
+  .min(1, 'Choose a weekday')
+  .max(7, 'Choose a weekday');
 export const MAX_RANGES_PER_DAY = 10;
 
 const scheduleName = z.string().trim().min(1, 'Add a name').max(80, 'Use at most 80 characters');
@@ -22,8 +29,7 @@ export const scheduleUpdateSchema = z
 
 export const weeklyRuleSchema = z
   .strictObject({
-    /** ISO weekday: 1 (Mon) … 7 (Sun). */
-    weekday: z.number().int().min(1, 'Choose a weekday').max(7, 'Choose a weekday'),
+    weekday: isoWeekdaySchema,
     startMinute: minuteOfDay,
     endMinute: minuteOfDay,
   })

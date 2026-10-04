@@ -5,6 +5,20 @@ import { isoDate } from './common';
 /** One bookable slot; instants are RFC 3339 UTC (`2026-10-05T03:30:00Z`). */
 export const slotSchema = z.object({ start: z.string(), end: z.string() });
 
+/** Why a day has no slots, for the owner preview only (Phase 9 M5): pause, vacation or a rule. */
+export const UNAVAILABLE_REASONS = [
+  'PAUSED',
+  'VACATION',
+  'MAX_MEETINGS_PER_DAY',
+  'MAX_MEETINGS_PER_WEEK',
+  'MAX_MEETING_HOURS_PER_DAY',
+  'MEETING_FREE_WEEKDAYS',
+  'FOCUS_BLOCK',
+  'MIN_GAP',
+] as const;
+
+export type UnavailableReason = (typeof UNAVAILABLE_REASONS)[number];
+
 /**
  * `GET /public/:username/:eventSlug/slots` and the owner preview. Days are dates in `timeZone`
  * (the invitee's); days without slots are left out.
@@ -13,6 +27,11 @@ export const slotsResponseSchema = z.object({
   timeZone: z.string(),
   duration: z.number().int().positive(),
   days: z.array(z.object({ date: isoDate, slots: z.array(slotSchema) })),
+  /**
+   * Owner preview only: days the owner-wide stage emptied, and why. Never on public slots
+   * (a visitor learns nothing about the owner's rules).
+   */
+  unavailable: z.array(z.object({ date: isoDate, reason: z.enum(UNAVAILABLE_REASONS) })).optional(),
 });
 
 export type Slot = z.infer<typeof slotSchema>;
