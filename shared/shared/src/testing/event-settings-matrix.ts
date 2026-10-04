@@ -17,6 +17,7 @@ export const VALID_EVENT_SETTINGS: EventSettingsInput = {
     cancelMinNoticeMin: null,
     maxReschedules: null,
   },
+  reminders: { offsetsMin: [1440, 60], invitee: true, owner: true },
 };
 
 export const MATRIX_SCHEDULE_ID = '0b1c8a1e-3f7e-4c1a-9b7a-2a4f8f7b9c10';
@@ -225,6 +226,40 @@ export const EVENT_SETTINGS_MATRIX: EventSettingsMatrixRow[] = [
       reschedulePolicy: { rescheduleMinNoticeMin: 1440, cancelMinNoticeMin: 60, maxReschedules: 2 },
     },
     valid: true,
+  },
+  {
+    name: 'no reminders at all',
+    input: { reminders: { offsetsMin: [], invitee: false, owner: false } },
+    valid: true,
+  },
+  {
+    name: 'reminders at the bounds (5 min, 7 days)',
+    input: { reminders: { offsetsMin: [10_080, 5], invitee: true, owner: false } },
+    valid: true,
+  },
+  {
+    name: 'a reminder under 5 minutes',
+    input: { reminders: { offsetsMin: [3], invitee: true, owner: true } },
+    valid: false,
+    path: ['reminders', 'offsetsMin', 0],
+  },
+  {
+    name: 'a reminder over 7 days',
+    input: { reminders: { offsetsMin: [20_000], invitee: true, owner: true } },
+    valid: false,
+    path: ['reminders', 'offsetsMin', 0],
+  },
+  {
+    name: 'six reminders',
+    input: { reminders: { offsetsMin: [5, 10, 15, 20, 25, 30], invitee: true, owner: true } },
+    valid: false,
+    path: ['reminders', 'offsetsMin'],
+  },
+  {
+    name: 'the same reminder twice',
+    input: { reminders: { offsetsMin: [60, 60], invitee: true, owner: true } },
+    valid: false,
+    path: ['reminders', 'offsetsMin'],
   },
   { name: 'an unknown key', input: { surprise: true }, valid: false },
 ];

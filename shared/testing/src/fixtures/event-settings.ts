@@ -18,6 +18,7 @@ export const DEFAULT_EVENT_SETTINGS: EventSettings = {
     cancelMinNoticeMin: null,
     maxReschedules: null,
   },
+  reminders: { offsetsMin: [1440, 60], invitee: true, owner: true },
 };
 
 const settings = (patch: Partial<EventSettings>): EventSettings => ({
@@ -80,6 +81,13 @@ export const EVENT_SETTINGS_ROUND_TRIP: readonly (readonly [string, EventSetting
         cancelMinNoticeMin: 43_200,
         maxReschedules: 10,
       },
+    }),
+  ],
+  ['no reminders', settings({ reminders: { offsetsMin: [], invitee: false, owner: false } })],
+  [
+    'five reminders at the bounds, owner only',
+    settings({
+      reminders: { offsetsMin: [10_080, 1440, 120, 15, 5], invitee: false, owner: true },
     }),
   ],
   [

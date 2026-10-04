@@ -41,3 +41,39 @@ describe('reschedule and cancel policy', () => {
     ).toBeNull();
   });
 });
+
+describe('policy boundaries (Phase 8 M4)', () => {
+  const MINUTE = 60_000;
+  const notice = { ...open, rescheduleMinNoticeMin: 24 * 60, cancelMinNoticeMin: 24 * 60 };
+  const at = (msBeforeStart: number) => booking.start - msBeforeStart;
+
+  it('allows a change exactly at the notice minute', () => {
+    expect(rescheduleBlockedBy(booking, notice, at(24 * HOUR))).toBeNull();
+    expect(cancelBlockedBy(booking, notice, at(24 * HOUR))).toBeNull();
+  });
+
+  it('blocks it one millisecond inside the notice', () => {
+    expect(rescheduleBlockedBy(booking, notice, at(24 * HOUR - 1))).toBe('notice');
+    expect(cancelBlockedBy(booking, notice, at(24 * HOUR - 1))).toBe('notice');
+  });
+
+  it('treats the start instant itself as started, and one millisecond before as not', () => {
+    expect(rescheduleBlockedBy(booking, open, booking.start)).toBe('started');
+    expect(rescheduleBlockedBy(booking, open, booking.start - 1)).toBeNull();
+  });
+
+  it('allows the last permitted reschedule and blocks the next', () => {
+    const max = { ...open, maxReschedules: 2 };
+
+    expect(rescheduleBlockedBy({ ...booking, rescheduleCount: 1 }, max, NOW)).toBeNull();
+    expect(rescheduleBlockedBy({ ...booking, rescheduleCount: 2 }, max, NOW)).toBe(
+      'max_reschedules',
+    );
+  });
+
+  it('treats a zero-minute notice as no notice', () => {
+    const zero = { ...open, rescheduleMinNoticeMin: 0 };
+
+    expect(rescheduleBlockedBy(booking, zero, booking.start - MINUTE)).toBeNull();
+  });
+});

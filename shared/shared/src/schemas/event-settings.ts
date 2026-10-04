@@ -6,6 +6,15 @@ import { httpsUrl, ianaTimeZone, isoDate } from './common';
 export const SLOT_STEPS = [5, 10, 15, 20, 30, 45, 60, 90, 120] as const;
 
 const NINETY_DAYS_MIN = 129_600;
+const SEVEN_DAYS_MIN = 10_080;
+
+/** Phase 7 D9; mirrors the `event_type_settings_reminder_offsets_valid` check constraint. */
+export const REMINDER_LIMITS = {
+  minOffsetMin: 5,
+  maxOffsetMin: SEVEN_DAYS_MIN,
+  maxCount: 5,
+} as const;
+export const DEFAULT_REMINDERS = { offsetsMin: [1440, 60], invitee: true, owner: true };
 const THIRTY_DAYS_MIN = 43_200;
 
 /** A whole number, worded for people: an emptied number input arrives as NaN. */
@@ -65,6 +74,19 @@ const timeZone = z.discriminatedUnion('mode', [
   }),
 ]);
 
+const reminders = z.strictObject({
+  offsetsMin: z
+    .array(
+      whole()
+        .min(REMINDER_LIMITS.minOffsetMin, 'Remind at least 5 minutes before')
+        .max(REMINDER_LIMITS.maxOffsetMin, 'Remind at most 7 days before'),
+    )
+    .max(REMINDER_LIMITS.maxCount, 'Use at most 5 reminders')
+    .refine((offsets) => new Set(offsets).size === offsets.length, 'Each reminder time only once'),
+  invitee: z.boolean(),
+  owner: z.boolean(),
+});
+
 /**
  * The full settings object (PUT semantics). Nested unions make invalid combinations
  * unrepresentable; `toSettingsRow` / `fromSettingsRow` flatten to and from the table columns.
@@ -92,6 +114,8 @@ export const eventSettingsSchema = z
         cancelMinNoticeMin: policyNotice,
         maxReschedules: whole().min(0, 'Use 0 or more').max(10, 'Use at most 10').nullable(),
       }),
+      /** Phase 7 M7: affects bookings made after the change. */
+      reminders,
     },
     unknownKeys(UNKNOWN_SETTING),
   )
@@ -134,6 +158,9 @@ export interface SettingsRow {
   rescheduleMinNoticeMin: number | null;
   cancelMinNoticeMin: number | null;
   maxReschedules: number | null;
+  reminderOffsetsMin: number[];
+  remindInvitee: boolean;
+  remindOwner: boolean;
 }
 
 function windowColumns(settingsWindow: EventSettings['window']) {
@@ -181,6 +208,10 @@ export function toSettingsRow(settings: EventSettings): SettingsRow {
     timeZoneMode: settings.timeZone.mode,
     fixedTimeZone: settings.timeZone.mode === 'FIXED' ? settings.timeZone.zone : null,
     ...settings.reschedulePolicy,
+    // Stored longest first, like the reminders are sent.
+    reminderOffsetsMin: [...settings.reminders.offsetsMin].sort((a, b) => b - a),
+    remindInvitee: settings.reminders.invitee,
+    remindOwner: settings.reminders.owner,
   };
 }
 
@@ -214,6 +245,11 @@ export function fromSettingsRow(row: SettingsRow): EventSettings {
       rescheduleMinNoticeMin: row.rescheduleMinNoticeMin,
       cancelMinNoticeMin: row.cancelMinNoticeMin,
       maxReschedules: row.maxReschedules,
+    },
+    reminders: {
+      offsetsMin: row.reminderOffsetsMin,
+      invitee: row.remindInvitee,
+      owner: row.remindOwner,
     },
   };
 }
