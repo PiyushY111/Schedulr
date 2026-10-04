@@ -14,6 +14,8 @@ export interface FakeIdTokenClaims {
   email_verified: boolean;
   name?: string;
   nonce?: string;
+  /** When the user last actually signed in (seconds): Google sends it for max_age requests. */
+  auth_time?: number;
   iat: number;
   exp: number;
 }

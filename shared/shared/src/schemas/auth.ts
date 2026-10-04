@@ -66,6 +66,12 @@ export const loginSchema = z.strictObject({
   password: z.string().min(1, 'Enter your password').max(LOGIN_PASSWORD_MAX_LENGTH),
 });
 
+/** `POST /auth/reauth` (Phase 8 M3): the signed-in owner's password, before a sensitive change. */
+export const reauthSchema = z.strictObject({
+  password: z.string().min(1, 'Enter your password').max(LOGIN_PASSWORD_MAX_LENGTH),
+});
+export type ReauthInput = z.infer<typeof reauthSchema>;
+
 /** Emailed tokens travel in POST bodies (never GET), so link scanners cannot consume them. */
 const emailedTokenSchema = z.string().min(1).max(128);
 

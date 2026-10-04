@@ -53,6 +53,28 @@ describe('createAuthorizationRequest', () => {
   });
 });
 
+describe('re-authentication requests (Phase 8 M3)', () => {
+  it('forces a fresh Google sign-in: prompt=login and max_age=0', async () => {
+    const request = await client.createAuthorizationRequest({ reauth: true });
+    const params = request.url.searchParams;
+
+    expect(params.get('prompt')).toBe('login');
+    expect(params.get('max_age')).toBe('0');
+  });
+
+  it('returns auth_time (ms) so the API can check the sign-in really just happened', async () => {
+    const request = await client.createAuthorizationRequest({ reauth: true });
+    const authTime = Math.floor(Date.now() / 1000) - 30;
+
+    const identity = await client.completeAuthorization(
+      callbackFor(request.url, { auth_time: authTime }),
+      request,
+    );
+
+    expect(identity.authTime).toBe(authTime * 1000);
+  });
+});
+
 describe('completeAuthorization', () => {
   it('returns the verified Google identity', async () => {
     const request = await client.createAuthorizationRequest();

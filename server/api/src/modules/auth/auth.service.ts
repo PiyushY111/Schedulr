@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { ErrorCode } from '@scheduler/shared';
 import type { LoginInput, SignupInput } from '@scheduler/shared';
 
@@ -48,6 +50,14 @@ function signupConflict(target: UniqueTarget): AppError {
 
 const invalidCredentials = () =>
   new AppError(ErrorCode.INVALID_CREDENTIALS, 401, 'Email or password is incorrect');
+
+const IP_HASH_CHARS = 16;
+/** For audit lines: enough to correlate attempts, never the address itself. */
+const hashIp = (ip: string | undefined) =>
+  createHash('sha256')
+    .update(ip ?? 'unknown')
+    .digest('hex')
+    .slice(0, IP_HASH_CHARS);
 
 export function createAuthService({
   users,
@@ -129,6 +139,39 @@ export function createAuthService({
       const user = await verifyCredentials(input);
       const session = await sessions.rotate(previousToken, user.id, meta);
       logger.info({ event: 'auth.login', userId: user.id }, 'Logged in');
+      return { user, session };
+    },
+
+    /**
+     * Phase 8 M3: prove identity again with the password before a sensitive change. Shares the
+     * login lockout (per email) and rotates the session, so the new one is "recent" and a stolen
+     * old cookie dies with it. Google-only owners re-auth through Google instead.
+     */
+    async reauthenticate(
+      auth: AuthContext,
+      password: string,
+      { previousToken, meta }: AuthRequestContext,
+    ): Promise<SignedIn> {
+      const owner = await users.findById(auth.userId);
+      if (owner === null) throw new UnauthorizedError();
+      if (owner.passwordHash === null) {
+        throw new AppError(
+          ErrorCode.PASSWORD_REQUIRED,
+          400,
+          'This account signs in with Google: confirm it is you with Google',
+        );
+      }
+      const audit = { userId: owner.id, ipHash: hashIp(meta.ip) };
+      let user: UserRecord;
+      try {
+        user = await verifyCredentials({ email: owner.email, password });
+      } catch (error) {
+        logger.info({ event: 'auth.reauth.failure', ...audit }, 'Re-authentication failed');
+        throw error;
+      }
+      if (user.id !== owner.id) throw invalidCredentials();
+      const session = await sessions.rotate(previousToken, user.id, meta);
+      logger.info({ event: 'auth.reauth.success', ...audit }, 'Re-authenticated');
       return { user, session };
     },
 

@@ -7,6 +7,7 @@ export interface SessionRecord {
   userId: string;
   role: AuthRole;
   expiresAt: Date;
+  createdAt: Date;
 }
 
 export interface ActiveSession {
@@ -52,18 +53,26 @@ const liveWhere = ({ now, idleSince }: LiveWindow) => ({
   lastSeenAt: { gt: idleSince },
 });
 
-const withRole = { id: true, userId: true, expiresAt: true, user: { select: { role: true } } };
+const withRole = {
+  id: true,
+  userId: true,
+  expiresAt: true,
+  createdAt: true,
+  user: { select: { role: true } },
+};
 
 const toRecord = (row: {
   id: string;
   userId: string;
   expiresAt: Date;
+  createdAt: Date;
   user: { role: AuthRole };
 }) => ({
   id: row.id,
   userId: row.userId,
   role: row.user.role,
   expiresAt: row.expiresAt,
+  createdAt: row.createdAt,
 });
 
 export function createSessionRepository(prisma: Database): SessionRepository {

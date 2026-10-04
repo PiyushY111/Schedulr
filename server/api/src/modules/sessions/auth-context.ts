@@ -6,4 +6,9 @@ export interface AuthContext {
   userId: string;
   sessionId: string;
   role: AuthRole;
+  /**
+   * When the owner last proved identity (epoch ms). Every session is born from a login, signup,
+   * Google sign-in, reset or re-auth (all rotate), so it is the session's creation time.
+   */
+  authenticatedAt: number;
 }

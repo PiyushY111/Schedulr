@@ -22,7 +22,14 @@ export type GoogleErrorCode =
   | 'email_unverified'
   | 'owner_exists'
   | 'google_not_linked'
-  | 'google_already_linked';
+  | 'google_already_linked'
+  /** Phase 8 M3: linking Google needs a recent sign-in first. */
+  | 'reauth_required'
+  /** Phase 8 M3: Google re-auth did not prove a fresh sign-in by the linked account. */
+  | 'reauth_failed';
+
+/** Google's `auth_time` must be at most this old for a re-auth to count. */
+export const GOOGLE_REAUTH_MAX_AGE_MS = 5 * 60_000;
 
 export type GoogleCallbackResult =
   | { kind: 'signed-in'; session: CreatedSession; next: string }
@@ -134,6 +141,39 @@ export function createGoogleAuthService({
     return { kind: 'linked', next: saved.next } as const;
   }
 
+  /**
+   * Phase 8 M3: same signed-in owner, same Google account as linked, and Google says the
+   * password was entered just now. Then rotate the session like a login.
+   */
+  async function reauthenticate(
+    identity: GoogleIdentity,
+    saved: SavedOAuthState,
+    auth: AuthContext | undefined,
+    request: AuthRequestContext,
+  ): Promise<GoogleCallbackResult> {
+    if (auth === undefined || auth.userId !== saved.userId) return failed('oauth_state', 'reauth');
+    const user = await users.findById(auth.userId);
+    const age =
+      identity.authTime === undefined
+        ? Number.POSITIVE_INFINITY
+        : now().getTime() - identity.authTime;
+    let reason: 'account_mismatch' | 'stale_auth_time' | null = null;
+    if (user?.googleSub !== identity.sub) reason = 'account_mismatch';
+    else if (age > GOOGLE_REAUTH_MAX_AGE_MS) reason = 'stale_auth_time';
+    if (user === null || reason !== null) {
+      logger.info(
+        { event: 'auth.reauth.failure', userId: auth.userId, method: 'google', reason },
+        'Google re-authentication failed',
+      );
+      return failed('reauth_failed', 'reauth');
+    }
+    logger.info(
+      { event: 'auth.reauth.success', userId: user.id, method: 'google' },
+      'Re-authenticated with Google',
+    );
+    return signedIn(user, saved, request);
+  }
+
   async function verify(callbackUrl: URL, state: string, saved: SavedOAuthState) {
     try {
       return await requireGoogle().completeAuthorization(callbackUrl, { ...saved, state });
@@ -154,14 +194,15 @@ export function createGoogleAuthService({
       auth,
     }: GoogleStartInput): Promise<{ url: URL; state: string }> {
       const client = requireGoogle();
-      if (intent === 'link' && auth === undefined) throw new UnauthorizedError();
-      const request = await client.createAuthorizationRequest();
+      const forOwner = intent === 'link' || intent === 'reauth';
+      if (forOwner && auth === undefined) throw new UnauthorizedError();
+      const request = await client.createAuthorizationRequest({ reauth: intent === 'reauth' });
       await states.save(request.state, {
         codeVerifier: request.codeVerifier,
         nonce: request.nonce,
         intent,
         next: safeNext(next),
-        ...(intent === 'link' && auth !== undefined ? { userId: auth.userId } : {}),
+        ...(forOwner && auth !== undefined ? { userId: auth.userId } : {}),
         ...(timeZone === undefined ? {} : { timeZone }),
       });
       return { url: request.url, state: request.state };
@@ -182,6 +223,9 @@ export function createGoogleAuthService({
 
       if (saved.intent === 'signup') return signUp(identity, saved, input.request);
       if (saved.intent === 'link') return link(identity, saved, input.auth);
+      if (saved.intent === 'reauth') {
+        return reauthenticate(identity, saved, input.auth, input.request);
+      }
 
       const user = await users.findByGoogleSub(identity.sub);
       if (user === null) return failed('google_not_linked', 'login');

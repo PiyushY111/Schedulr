@@ -1,7 +1,7 @@
 import type { RequestHandler } from 'express';
 
 import { apiSuccess } from '@scheduler/shared';
-import type { LoginInput, SignupInput } from '@scheduler/shared';
+import type { LoginInput, ReauthInput, SignupInput } from '@scheduler/shared';
 
 import { clearSessionCookie } from '../../lib/cookies';
 import { UnauthorizedError } from '../../lib/errors';
@@ -49,5 +49,12 @@ export function createAuthController({ auth, csrf, env, views }: AuthControllerD
     res.json(apiSuccess({ me: views.me(await auth.me(req.auth)) }));
   };
 
-  return { setupStatus, signup, login, logout, me };
+  /** Phase 8 M3: a fresh session (new cookie + CSRF token) after the password is re-checked. */
+  const reauth: RequestHandler = async (req, res) => {
+    if (req.auth === undefined) throw new UnauthorizedError();
+    const { password } = req.valid.body as ReauthInput;
+    signIn(res, 200, await auth.reauthenticate(req.auth, password, requestContext(req)));
+  };
+
+  return { setupStatus, signup, login, logout, me, reauth };
 }

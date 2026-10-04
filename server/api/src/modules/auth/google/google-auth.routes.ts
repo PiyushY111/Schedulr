@@ -5,14 +5,16 @@ import { z } from 'zod';
 import { apiSuccess } from '@scheduler/shared';
 import type { ApiEnv } from '@scheduler/shared/env';
 
+import type { Clock } from '../../../lib/clock';
 import { isSecureCookieEnv, setSessionCookie } from '../../../lib/cookies';
 import { UnauthorizedError } from '../../../lib/errors';
 import { ipKey } from '../../../lib/ip';
 import type { Csrf } from '../../../middleware/csrf';
 import { rateLimit } from '../../../middleware/rate-limit';
-import type { RateLimiterRedis } from '../../../middleware/rate-limit';
+import type { PolicyLimiter } from '../../../middleware/rate-limit';
 import { requireAuth } from '../../../middleware/require-auth';
 import { requireOwner } from '../../../middleware/require-owner';
+import { REAUTH_MAX_AGE_MS, requireRecentAuth } from '../../../middleware/require-recent-auth';
 import { validate } from '../../../middleware/validate';
 import { authRequestContext } from '../auth-http';
 import type { AuthCookieEnv } from '../auth-http';
@@ -42,8 +44,9 @@ export interface GoogleRouteDeps {
   google: GoogleAuthService;
   csrf: Csrf;
   env: GoogleRouteEnv;
-  startLimiter: RateLimiterRedis;
+  startLimiter: PolicyLimiter;
   views: UserViews;
+  clock: Clock;
 }
 
 /** `/api/v1/auth/google/*`. The callback is a GET (CSRF exempt): the state + cookie protect it. */
@@ -53,6 +56,7 @@ export function googleAuthRoutes({
   env,
   startLimiter,
   views,
+  clock,
 }: GoogleRouteDeps): Router {
   const router = Router();
   const cookieName = stateCookieName(isSecureCookieEnv(env));
@@ -66,7 +70,8 @@ export function googleAuthRoutes({
 
   function redirectAfter(res: Response, result: GoogleCallbackResult) {
     if (result.kind === 'failed') {
-      const page = result.intent === 'link' ? '/app/settings/security' : '/auth/login';
+      const fromSettings = result.intent === 'link' || result.intent === 'reauth';
+      const page = fromSettings ? '/app/settings/security' : '/auth/login';
       res.redirect(303, web(`${page}?error=${result.error}`));
       return;
     }
@@ -83,6 +88,14 @@ export function googleAuthRoutes({
     validate({ query: startQuerySchema }),
     async (req, res) => {
       const { intent, next, tz } = req.valid.query as z.infer<typeof startQuerySchema>;
+      // Linking adds a way to sign in (Phase 8 M3). A navigation cannot show a JSON 403, so a
+      // stale session goes back to the settings page, which offers to confirm identity first.
+      const stale =
+        req.auth !== undefined && clock.now() - req.auth.authenticatedAt > REAUTH_MAX_AGE_MS;
+      if (intent === 'link' && stale) {
+        res.redirect(303, web('/app/settings/security?error=reauth_required'));
+        return;
+      }
       const { url, state } = await google.start({ intent, next, timeZone: tz, auth: req.auth });
       res.cookie(cookieName, state, { ...stateCookie, maxAge: OAUTH_STATE_TTL_SEC * 1000 });
       res.redirect(302, url.toString());
@@ -114,7 +127,7 @@ export function googleAuthRoutes({
     redirectAfter(res, result);
   });
 
-  router.delete('/', requireAuth, requireOwner, async (req, res) => {
+  router.delete('/', requireAuth, requireOwner, requireRecentAuth({ clock }), async (req, res) => {
     if (req.auth === undefined) throw new UnauthorizedError();
     res.json(apiSuccess({ me: views.me(await google.unlink(req.auth)) }));
   });

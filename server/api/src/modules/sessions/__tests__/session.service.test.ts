@@ -96,6 +96,7 @@ describe('resolveSession', () => {
       userId,
       sessionId: auth.sessionId,
       role: 'OWNER',
+      authenticatedAt: auth.authenticatedAt,
     });
   });
 

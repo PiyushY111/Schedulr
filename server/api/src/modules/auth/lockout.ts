@@ -1,8 +1,34 @@
 import type { Redis } from 'ioredis';
+import { RateLimiterMemory, RateLimiterRedis } from 'rate-limiter-flexible';
 
-import { createRateLimiter, RATE_LIMITS } from '../../middleware/rate-limit';
+const FIFTEEN_MINUTES_SEC = 15 * 60;
 
-const rule = RATE_LIMITS.loginEmail;
+/** Failed logins per email: 5 → locked for 15 min. Request limits live in lib/rate-limit. */
+const rule = {
+  keyPrefix: 'rl:login:email',
+  points: 5,
+  durationSec: FIFTEEN_MINUTES_SEC,
+  blockDurationSec: FIFTEEN_MINUTES_SEC,
+} as const;
+
+/**
+ * Its own counter (penalty / block / delete), so it keeps rate-limiter-flexible. If Redis is not
+ * ready it falls back to a per-process memory counter, so an outage never disables the lockout.
+ */
+function createLockoutLimiter(redis: Redis): RateLimiterRedis {
+  const options = {
+    points: rule.points,
+    duration: rule.durationSec,
+    blockDuration: rule.blockDurationSec,
+  };
+  return new RateLimiterRedis({
+    ...options,
+    storeClient: redis,
+    keyPrefix: rule.keyPrefix,
+    rejectIfRedisNotReady: true,
+    insuranceLimiter: new RateLimiterMemory(options),
+  });
+}
 
 export interface Lockout {
   /**
@@ -19,7 +45,7 @@ export interface Lockout {
 
 /** Failed-login counter per email hash (decision D8: Redis, not DB columns). */
 export function createLockout(redis: Redis): Lockout {
-  const limiter = createRateLimiter(redis, rule);
+  const limiter = createLockoutLimiter(redis);
 
   return {
     async reserve(key) {

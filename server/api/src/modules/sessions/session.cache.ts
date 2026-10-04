@@ -18,6 +18,8 @@ const cachedSessionSchema = z.object({
   sessionId: z.string(),
   userId: z.string(),
   role: z.literal('OWNER'),
+  // Entries cached before Phase 8 lack it: they fail to parse and are re-read from Postgres.
+  authenticatedAt: z.number().int(),
   expiresAt: z.iso.datetime(),
 });
 

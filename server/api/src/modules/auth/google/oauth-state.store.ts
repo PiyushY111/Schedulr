@@ -4,7 +4,7 @@ import { z } from 'zod';
 const KEY_PREFIX = 'oauth:';
 export const OAUTH_STATE_TTL_SEC = 10 * 60;
 
-export const GOOGLE_INTENTS = ['login', 'signup', 'link'] as const;
+export const GOOGLE_INTENTS = ['login', 'signup', 'link', 'reauth'] as const;
 export type GoogleIntent = (typeof GOOGLE_INTENTS)[number];
 
 const savedStateSchema = z.object({
@@ -12,7 +12,7 @@ const savedStateSchema = z.object({
   nonce: z.string(),
   intent: z.enum(GOOGLE_INTENTS),
   next: z.string(),
-  /** link: the owner who started it; the callback must come from the same signed-in owner. */
+  /** link / reauth: the owner who started it; the callback must come from the same owner. */
   userId: z.string().optional(),
   /** signup: the browser's zone, captured at start. */
   timeZone: z.string().optional(),

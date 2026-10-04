@@ -44,10 +44,11 @@ export interface SessionServiceDeps {
   now?: () => Date;
 }
 
-const toAuth = ({ id, userId, role }: SessionRecord): AuthContext => ({
+const toAuth = ({ id, userId, role, createdAt }: SessionRecord): AuthContext => ({
   sessionId: id,
   userId,
   role,
+  authenticatedAt: createdAt.getTime(),
 });
 
 /**

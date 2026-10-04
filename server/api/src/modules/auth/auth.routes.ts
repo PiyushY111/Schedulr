@@ -3,6 +3,7 @@ import { Router } from 'express';
 import {
   forgotPasswordSchema,
   loginSchema,
+  reauthSchema,
   resetPasswordSchema,
   signupSchema,
   verifyEmailSchema,
@@ -12,7 +13,7 @@ import { ipKey } from '../../lib/ip';
 import { mount } from '../../lib/route-table';
 import type { Csrf } from '../../middleware/csrf';
 import { emailKey, rateLimit } from '../../middleware/rate-limit';
-import type { RateLimiterRedis } from '../../middleware/rate-limit';
+import type { PolicyLimiter } from '../../middleware/rate-limit';
 import { requireAuth } from '../../middleware/require-auth';
 import { validate } from '../../middleware/validate';
 
@@ -21,12 +22,12 @@ import type { createEmailVerificationController } from './email-verification.con
 import type { createPasswordResetController } from './password-reset.controller';
 
 export interface AuthLimiters {
-  signupIp: RateLimiterRedis;
-  loginIp: RateLimiterRedis;
-  verifyResendUser: RateLimiterRedis;
-  forgotEmail: RateLimiterRedis;
-  forgotIp: RateLimiterRedis;
-  tokenIp: RateLimiterRedis;
+  signupIp: PolicyLimiter;
+  loginIp: PolicyLimiter;
+  verifyResendUser: PolicyLimiter;
+  forgotEmail: PolicyLimiter;
+  forgotIp: PolicyLimiter;
+  tokenIp: PolicyLimiter;
 }
 
 export interface AuthRouteDeps {
@@ -74,6 +75,14 @@ export function authRoutes({
   );
   router.post('/logout', auth.logout);
   router.get('/me', requireAuth, auth.me);
+  // Phase 8 M3: shares the login IP limit (and, in the service, the per-email lockout).
+  router.post(
+    '/reauth',
+    requireAuth,
+    rateLimit(limiters.loginIp, ipKey),
+    validate({ body: reauthSchema }),
+    auth.reauth,
+  );
 
   router.post(
     '/verify-email',

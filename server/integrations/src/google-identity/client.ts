@@ -31,6 +31,16 @@ export interface GoogleIdentity {
   email: string;
   emailVerified: boolean;
   name: string | undefined;
+  /** The ID token's `auth_time` in epoch ms, when Google sent it (always for re-auth). */
+  authTime?: number;
+}
+
+export interface AuthorizationOptions {
+  /**
+   * Phase 8 M3: make Google ask for the password again (`prompt=login`, `max_age=0`) instead of
+   * reusing its own session, so `auth_time` proves a fresh sign-in.
+   */
+  reauth?: boolean;
 }
 
 export type GoogleIdentityErrorCode = 'provider_error' | 'email_unverified';
@@ -85,7 +95,9 @@ export function createGoogleIdentityClient(options: GoogleIdentityOptions) {
   }
 
   return {
-    async createAuthorizationRequest(): Promise<AuthorizationRequest> {
+    async createAuthorizationRequest({
+      reauth = false,
+    }: AuthorizationOptions = {}): Promise<AuthorizationRequest> {
       const config = await getConfiguration();
       const state = oidc.randomState();
       const nonce = oidc.randomNonce();
@@ -97,7 +109,8 @@ export function createGoogleIdentityClient(options: GoogleIdentityOptions) {
         nonce,
         code_challenge: await oidc.calculatePKCECodeChallenge(codeVerifier),
         code_challenge_method: 'S256',
-        prompt: 'select_account',
+        prompt: reauth ? 'login' : 'select_account',
+        ...(reauth ? { max_age: '0' } : {}),
         access_type: 'online',
       });
       return { url, state, nonce, codeVerifier };
@@ -133,6 +146,7 @@ export function createGoogleIdentityClient(options: GoogleIdentityOptions) {
         email: claims.email,
         emailVerified: true,
         name: typeof claims.name === 'string' ? claims.name : undefined,
+        ...(typeof claims.auth_time === 'number' ? { authTime: claims.auth_time * 1000 } : {}),
       };
     },
   };
