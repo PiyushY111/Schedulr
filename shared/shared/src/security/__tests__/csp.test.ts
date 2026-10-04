@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest';
+
+import { API_CSP, buildWebCsp, CSP_REPORT_GROUP, cspReportUri, directivesOf } from '../csp';
+
+const NONCE = 'bm9uY2Utbm9uY2Utbm9uY2U=';
+const OPTIONS = { nonce: NONCE, apiOrigin: 'https://api.example.com' };
+
+describe('buildWebCsp', () => {
+  it('puts the nonce in script-src and style-src', () => {
+    const csp = buildWebCsp(OPTIONS);
+
+    expect(csp.split(`'nonce-${NONCE}'`)).toHaveLength(3);
+    expect(directivesOf(csp).get('script-src')).toContain(`'nonce-${NONCE}'`);
+    expect(directivesOf(csp).get('style-src')).toContain(`'nonce-${NONCE}'`);
+  });
+
+  it("uses 'strict-dynamic' and never allows inline or eval scripts", () => {
+    const scriptSrc = directivesOf(buildWebCsp(OPTIONS)).get('script-src') ?? [];
+
+    expect(scriptSrc).toContain("'strict-dynamic'");
+    expect(scriptSrc).not.toContain("'unsafe-inline'");
+    expect(scriptSrc).not.toContain("'unsafe-eval'");
+  });
+
+  it('allows the Turnstile script and iframe', () => {
+    const directives = directivesOf(buildWebCsp(OPTIONS));
+
+    expect(directives.get('script-src')).toContain('https://challenges.cloudflare.com');
+    expect(directives.get('frame-src')).toEqual(['https://challenges.cloudflare.com']);
+  });
+
+  it('lets the app call its API and Cloudinary', () => {
+    const connect = directivesOf(buildWebCsp(OPTIONS)).get('connect-src');
+
+    expect(connect).toEqual(["'self'", 'https://api.example.com', 'https://api.cloudinary.com']);
+  });
+
+  it('forbids framing, plugins and <base> by default', () => {
+    const directives = directivesOf(buildWebCsp(OPTIONS));
+
+    expect(directives.get('frame-ancestors')).toEqual(["'none'"]);
+    expect(directives.get('object-src')).toEqual(["'none'"]);
+    expect(directives.get('base-uri')).toEqual(["'none'"]);
+    expect(directives.get('form-action')).toEqual(["'self'"]);
+    expect(directives.has('upgrade-insecure-requests')).toBe(true);
+  });
+
+  it("allowFraming opens frame-ancestors (reserved for Phase 12's embeds)", () => {
+    const directives = directivesOf(buildWebCsp({ ...OPTIONS, allowFraming: true }));
+
+    expect(directives.get('frame-ancestors')).toEqual(['*']);
+  });
+
+  it('reports to the API through report-uri and the Reporting API group', () => {
+    const directives = directivesOf(buildWebCsp(OPTIONS));
+
+    expect(directives.get('report-uri')).toEqual(['https://api.example.com/api/v1/csp-reports']);
+    expect(directives.get('report-to')).toEqual([CSP_REPORT_GROUP]);
+  });
+
+  it('drops a trailing slash from the API origin', () => {
+    expect(cspReportUri('https://api.example.com/')).toBe(
+      'https://api.example.com/api/v1/csp-reports',
+    );
+  });
+
+  it.each(['', 'has space', "quote'", 'semi;colon'])('refuses an unsafe nonce %j', (nonce) => {
+    expect(() => buildWebCsp({ ...OPTIONS, nonce })).toThrow(/nonce/i);
+  });
+});
+
+describe('API_CSP', () => {
+  it('allows nothing and forbids framing', () => {
+    expect(directivesOf(API_CSP).get('default-src')).toEqual(["'none'"]);
+    expect(directivesOf(API_CSP).get('frame-ancestors')).toEqual(["'none'"]);
+  });
+});
