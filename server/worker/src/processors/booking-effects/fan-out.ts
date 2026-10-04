@@ -12,7 +12,11 @@ import type { EffectsView, OutboxRow } from './repository';
 
 /** Where fan-out jobs go (queues in production, recorders in tests). Job ids dedupe re-sends. */
 export interface EffectSinks {
-  upsertCalendar(snapshot: CalendarWriteSnapshot): Promise<unknown>;
+  /** `restoreRequestedAt`: an owner-requested re-write of the same version (Phase 9 M3). */
+  upsertCalendar(
+    snapshot: CalendarWriteSnapshot,
+    options?: { restoreRequestedAt: number },
+  ): Promise<unknown>;
   cancelCalendar(payload: CancelEventPayload): Promise<unknown>;
   email(payload: BookingEmailPayload): Promise<unknown>;
   invalidate(hostId: string, eventId: string): Promise<unknown>;
@@ -25,8 +29,11 @@ export type ReminderEffect =
   | { action: 'reschedule'; previousBookingId: string; bookingId: string }
   | { action: 'cancel'; bookingId: string };
 
+/** The events that change the booking itself (emails, reminders); restores only touch Google. */
+type BookingChangeType = Exclude<BookingEventType, 'booking.calendar-restore'>;
+
 function reminderEffectOf(
-  type: BookingEventType,
+  type: BookingChangeType,
   bookingId: string,
   previousBookingId: string | undefined,
 ): ReminderEffect {
@@ -37,7 +44,7 @@ function reminderEffectOf(
   return { action: 'schedule', bookingId };
 }
 
-const EMAIL_KIND: Record<BookingEventType, BookingEmailKind> = {
+const EMAIL_KIND: Record<BookingChangeType, BookingEmailKind> = {
   'booking.created': 'confirmation',
   'booking.rescheduled': 'rescheduled',
   'booking.cancelled': 'cancelled',
@@ -93,6 +100,15 @@ export async function fanOut(row: OutboxRow, view: EffectsView, sinks: EffectSin
   const parsed = bookingEventPayloadSchemas[row.type].safeParse(row.payload);
   if (!parsed.success) throw new UnknownDomainEventError(`Malformed ${row.type} payload`);
   const { version } = parsed.data;
+  if (row.type === 'booking.calendar-restore') {
+    // Phase 9 M3 "keep": the Google event was moved or deleted outside the app; put it back.
+    if (view.hasDestination && 'requestedAt' in parsed.data) {
+      await sinks.upsertCalendar(calendarSnapshotOf(view, version), {
+        restoreRequestedAt: parsed.data.requestedAt,
+      });
+    }
+    return;
+  }
   const links = 'links' in parsed.data ? parsed.data.links : undefined;
 
   if (view.hasDestination) {

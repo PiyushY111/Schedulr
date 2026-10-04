@@ -64,10 +64,19 @@ export async function registerSchedulers(maintenanceQueue: Queue, logger: Logger
 }
 
 export const CALENDAR_REFRESH_SCHEDULER_ID = 'calendar-sync:refresh-all';
+/** Phase 9 M3 (decision D5 and the renewal/reconciliation backstops). */
+export const CALENDAR_RENEW_SCHEDULER_ID = 'calendar-sync:renew-channels';
+export const CALENDAR_SAFETY_POLL_SCHEDULER_ID = 'calendar-sync:safety-poll';
+export const CALENDAR_RECONCILE_SCHEDULER_ID = 'calendar-sync:reconcile';
+const HOUR_MS = 60 * 60_000;
 
-/** Every BUSY_REFRESH_INTERVAL_MIN: re-import busy time for every conflict calendar (M4). */
+/**
+ * Calendar sync schedules. `refresh-all` (every BUSY_REFRESH_INTERVAL_MIN, Phase 5) polls the
+ * calendars without a healthy push channel; Phase 9 adds hourly channel renewal, an hourly safety
+ * poll for watched calendars, and the nightly reconciliation at 03:30 UTC.
+ */
 export async function registerCalendarSchedulers(
-  calendarSyncQueue: Queue,
+  calendarSyncQueue: Pick<Queue, 'upsertJobScheduler'>,
   intervalMin: number,
   logger: Logger,
 ): Promise<void> {
@@ -76,9 +85,32 @@ export async function registerCalendarSchedulers(
     { every: intervalMin * 60_000 },
     { name: 'refresh-all', data: {} },
   );
+  await calendarSyncQueue.upsertJobScheduler(
+    CALENDAR_RENEW_SCHEDULER_ID,
+    { every: HOUR_MS },
+    { name: 'renew-channels', data: {} },
+  );
+  await calendarSyncQueue.upsertJobScheduler(
+    CALENDAR_SAFETY_POLL_SCHEDULER_ID,
+    { every: HOUR_MS },
+    { name: 'safety-poll', data: {} },
+  );
+  await calendarSyncQueue.upsertJobScheduler(
+    CALENDAR_RECONCILE_SCHEDULER_ID,
+    { pattern: '30 3 * * *', tz: 'UTC' },
+    { name: 'reconcile', data: {} },
+  );
   logger.info(
-    { scheduler: CALENDAR_REFRESH_SCHEDULER_ID, intervalMin },
-    'Registered the calendar refresh scheduler',
+    {
+      schedulers: [
+        CALENDAR_REFRESH_SCHEDULER_ID,
+        CALENDAR_RENEW_SCHEDULER_ID,
+        CALENDAR_SAFETY_POLL_SCHEDULER_ID,
+        CALENDAR_RECONCILE_SCHEDULER_ID,
+      ],
+      intervalMin,
+    },
+    'Registered the calendar sync schedulers',
   );
 }
 

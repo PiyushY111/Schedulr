@@ -33,6 +33,7 @@ import { createWorkerCalendarBackend } from './calendar-backend';
 import { systemClock } from './lib/clock';
 import { createDatabase, type Database } from './lib/db';
 import { createLogger, type Logger } from './logger';
+import { createAttentionNotifier } from './mail/attention-email';
 import {
   createEmailProcessor,
   createMaintenanceProcessor,
@@ -42,6 +43,7 @@ import { createBookingEffectsRepository } from './processors/booking-effects/rep
 import { createBookingWriteSink } from './processors/booking-effects/sink';
 import { createBookingEmailHandler } from './processors/booking-email';
 import { createCalendarSyncProcessor } from './processors/calendar-sync/processor';
+import { createSyncLock } from './processors/calendar-sync/sync-lock';
 import { createSyncStateRepository } from './processors/calendar-sync/sync-state.repository';
 import type { CalendarSyncQueue } from './processors/calendar-sync/queue';
 import { createCalendarSyncRepository } from './processors/calendar-sync/repository';
@@ -211,13 +213,21 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
         enabled: env.GOOGLE_PUSH_SYNC_ENABLED,
         webhookBaseUrl: env.GOOGLE_WEBHOOK_BASE_URL,
       },
+      lock: createSyncLock(redisProducer),
+      notify: createAttentionNotifier({
+        load: (bookingId) => bookingEffects.load(bookingId),
+        sendEmail,
+        settings: { webUrl: env.WEB_PUBLIC_URL },
+        logger,
+      }),
     }),
     [QueueName.CALENDAR_WRITE]: createCalendarWriteProcessor(calendarWriter),
     [QueueName.MAINTENANCE]: createMaintenanceProcessor(redisProducer),
     [QueueName.DOMAIN_EVENTS]: createOutboxRelayProcessor({
       repository: bookingEffects,
       sinks: {
-        upsertCalendar: (snapshot) => enqueueCalendarUpsert(calendarWriteQueue, snapshot),
+        upsertCalendar: (snapshot, options) =>
+          enqueueCalendarUpsert(calendarWriteQueue, snapshot, options),
         cancelCalendar: (payload) => enqueueCalendarCancel(calendarWriteQueue, payload),
         email: (payload) => enqueueBookingEmail(queueFor(QueueName.EMAIL), payload),
         invalidate: (hostId, eventId) =>

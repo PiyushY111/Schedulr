@@ -40,6 +40,17 @@ export class MeetPendingError extends Error {
   }
 }
 
+/**
+ * Nothing to send: the event is live, carries our hash for this content, and (Phase 9) still sits
+ * at our times. Someone moving it in Google keeps our private hash, so the times are compared too.
+ */
+export function isUpToDate(existing: ExternalEventRef, input: CalendarEventInput): boolean {
+  if (existing.status !== 'confirmed' || existing.contentHash !== eventContentHash(input))
+    return false;
+  if (existing.start === null || existing.end === null) return true;
+  return existing.start === input.start && existing.end === input.end;
+}
+
 const sendUpdatesFor = (destination: Destination): SendUpdates =>
   destination.googleSendsInvites ? 'all' : 'none';
 
@@ -99,14 +110,10 @@ export function createCalendarWriter({
           googleEventIdFor(snapshot.bookingId),
         );
         if (created === null) throw error;
-        return created.contentHash === eventContentHash(input) && created.status === 'confirmed'
-          ? created
-          : update(created);
+        return isUpToDate(created, input) ? created : update(created);
       }
     }
-    if (existing.status === 'confirmed' && existing.contentHash === eventContentHash(input))
-      return existing;
-    return update(existing);
+    return isUpToDate(existing, input) ? existing : update(existing);
   }
 
   /** The connection was deleted mid-write (disconnect): stop for good, and say why. */

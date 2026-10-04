@@ -12,9 +12,12 @@ import {
   ProviderReauthRequiredError,
 } from '@scheduler/integrations';
 import type { CalendarProvider, TokenManager } from '@scheduler/integrations';
+import { enqueueIncrementalSync } from '@scheduler/jobs';
 import type {
   FullImportPayload,
+  FullResyncPayload,
   IncrementalSyncPayload,
+  ReconcileCalendarPayload,
   SyncCalendarListPayload,
   WatchStartPayload,
   WatchStopPayload,
@@ -23,11 +26,18 @@ import type {
 import type { Clock } from '../../lib/clock';
 import type { JobProcessor, WorkerContext } from '../../worker-factory';
 
+import type { AttentionNotice } from './booking-drift';
 import { fullImport } from './full-import';
+import { fullResync } from './full-resync';
+import { incrementalSync } from './incremental';
+import type { IncrementalOutcome } from './incremental';
+import { pollCalendars } from './poll';
 import type { CalendarSyncQueue } from './queue';
-import { refreshAll } from './refresh-all';
+import { reconcileAll, reconcileCalendar } from './reconcile';
+import { renewChannels } from './renew-channels';
 import type { CalendarSyncRepository } from './repository';
 import { syncCalendarList } from './sync-calendar-list';
+import type { SyncLease, SyncLock } from './sync-lock';
 import type { SyncStateRepository } from './sync-state.repository';
 import { watchStart } from './watch-start';
 import type { PushSyncSettings } from './watch-start';
@@ -45,6 +55,19 @@ export interface CalendarSyncDeps {
   /** Phase 9: push channels. */
   syncState: SyncStateRepository;
   push: PushSyncSettings;
+  /** Phase 9 M2: one sync per calendar at a time. */
+  lock: SyncLock;
+  /** Phase 9 M3: tells the owner a booking's Google event was moved or deleted. */
+  notify: (notice: AttentionNotice) => Promise<void>;
+}
+
+/** Another sync of this calendar is running: retry (BullMQ backoff) once it is done. */
+export class CalendarBusyError extends Error {
+  override readonly name = 'CalendarBusyError';
+
+  constructor() {
+    super('Another sync of this calendar is running');
+  }
 }
 
 /** Errors that no retry can fix: fail the job now (dead letter) instead of hammering Google. */
@@ -76,6 +99,37 @@ export function createCalendarSyncProcessor(deps: CalendarSyncDeps): JobProcesso
     throw error;
   }
 
+  /** Runs `work` holding the calendar's sync lock; `onBusy` when another sync holds it. */
+  async function locked<T>(
+    calendarId: string,
+    work: (lease: SyncLease) => Promise<T>,
+    onBusy: () => Promise<T>,
+  ): Promise<T> {
+    const lease = await deps.lock.acquire(calendarId);
+    if (lease === null) return onBusy();
+    try {
+      return await work(lease);
+    } finally {
+      await lease.release();
+    }
+  }
+
+  const retryWhenFree = (): Promise<never> => Promise.reject(new CalendarBusyError());
+
+  /** A per-calendar job: under the lock, with Google's "calendar gone" / permanent errors handled. */
+  async function perCalendar<T>(
+    calendarId: string,
+    context: WorkerContext,
+    work: (lease: SyncLease) => Promise<T>,
+    onBusy: () => Promise<T> = retryWhenFree,
+  ) {
+    try {
+      return await locked(calendarId, work, onBusy);
+    } catch (error) {
+      return await onCalendarError(calendarId, error, context);
+    }
+  }
+
   const watchDeps = {
     repository: deps.syncState,
     provider: deps.provider,
@@ -92,14 +146,35 @@ export function createCalendarSyncProcessor(deps: CalendarSyncDeps): JobProcesso
           return await syncCalendarList(deps, (job.data as SyncCalendarListPayload).connectionId);
         case 'full-import': {
           const { calendarId } = job.data as FullImportPayload;
-          try {
-            return await fullImport(deps, calendarId);
-          } catch (error) {
-            return await onCalendarError(calendarId, error, context);
-          }
+          return await perCalendar(calendarId, context, () => fullImport(deps, calendarId));
         }
+        case 'full-resync': {
+          const { calendarId } = job.data as FullResyncPayload;
+          return await perCalendar(calendarId, context, () => fullResync(deps, calendarId));
+        }
+        // The Phase 5 10-minute scheduler, narrowed by Phase 9 to calendars without a healthy
+        // push channel (its scheduler id is kept so no orphan schedule stays behind in Redis).
         case 'refresh-all':
-          return await refreshAll(deps);
+          return await pollCalendars(deps, false);
+        case 'safety-poll':
+          return await pollCalendars(deps, true);
+        case 'renew-channels':
+          return await renewChannels(deps);
+        case 'reconcile':
+          return await reconcileAll(deps);
+        case 'reconcile-calendar': {
+          const { calendarId } = job.data as ReconcileCalendarPayload;
+          const outcome = await perCalendar(calendarId, context, (lease) =>
+            reconcileCalendar(deps, calendarId, lease),
+          );
+          if (outcome.status === 'reconciled' && outcome.driftFixed > 0) {
+            context.logger.warn(
+              { calendarId, driftFixed: outcome.driftFixed },
+              'Calendar reconciliation fixed drift that incremental sync missed',
+            );
+          }
+          return outcome;
+        }
         case 'watch-start': {
           const { calendarId } = job.data as WatchStartPayload;
           try {
@@ -114,13 +189,17 @@ export function createCalendarSyncProcessor(deps: CalendarSyncDeps): JobProcesso
         case 'watch-stop':
           return await watchStop(watchDeps, (job.data as WatchStopPayload).calendarId);
         case 'incremental': {
-          // Until M2's syncToken pass exists, a change notification re-imports the window.
           const { calendarId } = job.data as IncrementalSyncPayload;
-          try {
-            return await fullImport(deps, calendarId);
-          } catch (error) {
-            return await onCalendarError(calendarId, error, context);
-          }
+          return await perCalendar<IncrementalOutcome | { status: 'skipped'; reason: 'locked' }>(
+            calendarId,
+            context,
+            (lease) => incrementalSync(deps, calendarId, lease),
+            // A sync is running: one more right after it picks up whatever this job was for.
+            async () => {
+              await enqueueIncrementalSync(deps.queue, calendarId);
+              return { status: 'skipped', reason: 'locked' };
+            },
+          );
         }
         default:
           throw new UnrecoverableError(`Unknown calendar-sync job ${job.name}`);

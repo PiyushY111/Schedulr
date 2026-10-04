@@ -106,18 +106,25 @@ describe('registerCalendarSchedulers', () => {
     await queue.close();
   });
 
-  it('registers the refresh-all scheduler once, every BUSY_REFRESH_INTERVAL_MIN', async () => {
+  it('registers the calendar schedulers once each (refresh-all every BUSY_REFRESH_INTERVAL_MIN)', async () => {
     await registerCalendarSchedulers(queue, 10, silentLogger);
     await registerCalendarSchedulers(queue, 10, silentLogger);
 
     const schedulers = await queue.getJobSchedulers();
 
-    expect(schedulers).toHaveLength(1);
-    expect(schedulers[0]).toMatchObject({
-      key: CALENDAR_REFRESH_SCHEDULER_ID,
-      name: 'refresh-all',
-      every: 600_000,
-    });
+    expect(schedulers).toHaveLength(4);
+    expect(schedulers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          key: CALENDAR_REFRESH_SCHEDULER_ID,
+          name: 'refresh-all',
+          every: 600_000,
+        }),
+        expect.objectContaining({ name: 'renew-channels', every: 3_600_000 }),
+        expect.objectContaining({ name: 'safety-poll', every: 3_600_000 }),
+        expect.objectContaining({ name: 'reconcile', pattern: '30 3 * * *' }),
+      ]),
+    );
   });
 });
 
