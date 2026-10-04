@@ -106,6 +106,7 @@ export const defaultSettings: EventSettings = {
     cancelMinNoticeMin: null,
     maxReschedules: null,
   },
+  reminders: { offsetsMin: [1440, 60], invitee: true, owner: true },
 };
 
 let eventTypeCount = 0;

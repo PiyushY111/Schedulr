@@ -5,7 +5,7 @@ import type { EventTypeUpdate, EventTypeView } from '@scheduler/shared';
 
 import { ApiError } from '../../../lib/api-client.ts';
 
-export const EDITOR_TABS = ['details', 'scheduling', 'limits', 'invitee'] as const;
+export const EDITOR_TABS = ['details', 'scheduling', 'limits', 'invitee', 'notifications'] as const;
 export type EditorTab = (typeof EDITOR_TABS)[number];
 
 export const TAB_LABELS: Record<EditorTab, string> = {
@@ -13,6 +13,7 @@ export const TAB_LABELS: Record<EditorTab, string> = {
   scheduling: 'Scheduling',
   limits: 'Limits',
   invitee: 'Invitee options',
+  notifications: 'Notifications',
 };
 
 /** Top-level form keys shown on each tab, in on-screen order. */
@@ -37,6 +38,7 @@ export const TAB_FIELDS: Record<EditorTab, readonly string[]> = {
   ],
   limits: ['dailyLimit', 'weeklyLimit', 'reschedulePolicy'],
   invitee: ['guests', 'redirectUrl', 'timeZone'],
+  notifications: ['reminders'],
 };
 
 export const tabOf = (path: string): EditorTab =>

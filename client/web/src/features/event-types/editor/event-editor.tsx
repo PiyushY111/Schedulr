@@ -31,6 +31,7 @@ import type { DetailsInput, DetailsOutput, EditorTab } from './form-model.ts';
 import { DetailsTab } from './tabs/details-tab.tsx';
 import { InviteeOptionsTab } from './tabs/invitee-options-tab.tsx';
 import { LimitsTab } from './tabs/limits-tab.tsx';
+import { NotificationsTab } from './tabs/notifications-tab.tsx';
 import { SchedulingTab } from './tabs/scheduling-tab.tsx';
 
 interface EventEditorProps {
@@ -237,6 +238,9 @@ export function EventEditor({
         </TabsContent>
         <TabsContent value="invitee" forceMount hidden={tab !== 'invitee'}>
           <InviteeOptionsTab form={settingsForm} />
+        </TabsContent>
+        <TabsContent value="notifications" forceMount hidden={tab !== 'notifications'}>
+          <NotificationsTab form={settingsForm} />
         </TabsContent>
         <TabsContent value={QUESTIONS_TAB} forceMount hidden={tab !== QUESTIONS_TAB}>
           {questionsOpened && <QuestionBuilder eventTypeId={eventType.id} />}

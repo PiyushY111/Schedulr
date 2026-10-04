@@ -42,6 +42,7 @@ const FULL: EventSettings = {
   redirectUrl: 'https://example.com/thanks',
   timeZone: { mode: 'FIXED', zone: 'Europe/Berlin' },
   reschedulePolicy: { rescheduleMinNoticeMin: 60, cancelMinNoticeMin: 2880, maxReschedules: 2 },
+  reminders: { offsetsMin: [1440, 60], invitee: true, owner: true },
 };
 
 interface Captured {
@@ -359,4 +360,66 @@ describe('accessibility', () => {
       expect((await axe(container)).violations).toEqual([]);
     },
   );
+});
+
+describe('notifications tab (Phase 7 reminders)', () => {
+  it('toggles presets, adds a custom reminder, removes one and saves offsets longest first', async () => {
+    const { user, captured } = await open(defaultSettings, 'notifications');
+
+    await user.click(screen.getByRole('button', { name: '15 min before', pressed: false }));
+    await user.click(screen.getByRole('button', { name: 'Remove the 1 day reminder' }));
+    await user.clear(screen.getByLabelText('Custom reminder'));
+    await user.type(screen.getByLabelText('Custom reminder'), '2');
+    await user.selectOptions(screen.getByRole('combobox', { name: /unit/i }), 'days');
+    await user.click(screen.getByRole('button', { name: 'Add reminder' }));
+    await user.click(screen.getByRole('switch', { name: 'Remind me' }));
+    await user.click(save());
+
+    await waitFor(() => {
+      expect(captured.put).toEqual([
+        {
+          ...defaultSettings,
+          reminders: { offsetsMin: [2880, 60, 15], invitee: true, owner: false },
+        },
+      ]);
+    });
+  });
+
+  it('allows at most 5 reminders and says changes apply to future bookings', async () => {
+    await open(
+      {
+        ...defaultSettings,
+        reminders: { offsetsMin: [1440, 120, 60, 30, 10], invitee: true, owner: true },
+      },
+      'notifications',
+    );
+
+    expect(screen.getByRole('button', { name: '15 min before', pressed: false })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Add reminder' })).toBeDisabled();
+    expect(screen.getByText(/apply to bookings made after you save/)).toBeInTheDocument();
+  });
+
+  it('refuses a custom reminder outside 5 minutes … 7 days', async () => {
+    const { user } = await open(defaultSettings, 'notifications');
+
+    await user.clear(screen.getByLabelText('Custom reminder'));
+    await user.type(screen.getByLabelText('Custom reminder'), '3');
+    expect(screen.getByRole('button', { name: 'Add reminder' })).toBeDisabled();
+    await user.clear(screen.getByLabelText('Custom reminder'));
+    await user.type(screen.getByLabelText('Custom reminder'), '8');
+    await user.selectOptions(screen.getByRole('combobox', { name: /unit/i }), 'days');
+    expect(screen.getByRole('button', { name: 'Add reminder' })).toBeDisabled();
+  });
+
+  it('shows "No reminders" when all are removed, and has no axe violations', async () => {
+    const { user, container } = await open(
+      { ...defaultSettings, reminders: { offsetsMin: [60], invitee: true, owner: true } },
+      'notifications',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Remove the 1 h reminder' }));
+
+    expect(screen.getByText('No reminders are sent.')).toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
+  });
 });
