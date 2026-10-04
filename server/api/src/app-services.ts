@@ -71,6 +71,9 @@ import type { EventSettingsService } from './modules/event-types/event-settings.
 import { createEventTypeRepository } from './modules/event-types/event-types.repository';
 import { createEventTypeService } from './modules/event-types/event-types.service';
 import type { EventTypeService } from './modules/event-types/event-types.service';
+import { createGlobalRuleRepository } from './modules/global-rules/global-rule.repository';
+import { createGlobalRuleService } from './modules/global-rules/global-rules.service';
+import type { GlobalRuleService } from './modules/global-rules/global-rules.service';
 import { createHoldRepository } from './modules/holds/repository';
 import { createHoldService } from './modules/holds/service';
 import type { HoldService } from './modules/holds/service';
@@ -125,6 +128,8 @@ export interface AppServices {
   eventTypes: EventTypeService;
   eventSettings: EventSettingsService;
   availability: AvailabilityService;
+  /** Phase 9 M4: owner-wide scheduling rules. */
+  globalRules: GlobalRuleService;
   questions: QuestionService;
   publicPages: PublicService;
   holds: HoldService;
@@ -317,6 +322,7 @@ export function buildServices(deps: AppDeps): AppServices {
     }),
     clock,
     assertInput: env.NODE_ENV !== 'production',
+    globalRulesEnabled: env.GLOBAL_RULES_ENABLED,
     cache: createSlotsCache(redis, env.SLOTS_CACHE_TTL_SEC, logger),
     // Other sessions' live holds, hidden from a viewer's slots (never cached).
     heldBy: async (ownerId, viewer) =>
@@ -368,6 +374,11 @@ export function buildServices(deps: AppDeps): AppServices {
       onAvailabilityChange,
     }),
     availability,
+    globalRules: createGlobalRuleService({
+      rules: createGlobalRuleRepository(prisma, logger),
+      preview: (ownerId, rule) => availability.previewRule(ownerId, rule),
+      onAvailabilityChange,
+    }),
     holds: createHoldService({
       holds: holdRepository,
       availability,
@@ -390,6 +401,7 @@ export function buildServices(deps: AppDeps): AppServices {
       repository: createOwnerBookingRepository(prisma),
       manage,
       clock,
+      ...(bookingDeps.afterCommit === undefined ? {} : { afterCommit: bookingDeps.afterCommit }),
     }),
     unsubscribe: createUnsubscribeService({
       repository: createUnsubscribeRepository(prisma),

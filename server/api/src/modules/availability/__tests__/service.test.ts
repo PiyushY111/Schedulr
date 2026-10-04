@@ -2,13 +2,19 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { fromIsoUtc, parseLocalDate, parseZone } from '@scheduler/scheduling';
 import { toSettingsRow } from '@scheduler/shared';
-import type { EventSettings } from '@scheduler/shared';
+import type { EventSettings, GlobalRule } from '@scheduler/shared';
 
 import { fixedClock } from '../../../lib/clock';
 import { NotFoundError, ValidationError } from '../../../lib/errors';
 import { emptyBusySource } from '../busy-source';
 import { toEngineInput } from '../engine-input';
-import type { SlotEventType, SlotSchedule, SlotsRepository } from '../repository';
+import type {
+  SlotBooking,
+  SlotEventType,
+  SlotRuleSettings,
+  SlotSchedule,
+  SlotsRepository,
+} from '../repository';
 import { createAvailabilityService } from '../service';
 
 const SETTINGS: EventSettings = {
@@ -37,6 +43,7 @@ const EVENT: SlotEventType = {
   durations: [30, 60],
   defaultDuration: 30,
   weekStart: 'SUNDAY',
+  secret: false,
   settings: toSettingsRow(SETTINGS),
 };
 
@@ -57,6 +64,8 @@ function stubRepository(overrides: Partial<SlotsRepository> = {}): SlotsReposito
       Promise.resolve([{ date: '2026-10-06', unavailable: true, ranges: [] }]),
     ),
     findActiveBookings: vi.fn(() => Promise.resolve([])),
+    findRuleSettings: vi.fn(() => Promise.resolve(null)),
+    findDefaultEventType: vi.fn(() => Promise.resolve(EVENT)),
     ...overrides,
   };
 }
@@ -220,5 +229,275 @@ describe('availability service', () => {
       NotFoundError,
     );
     expect(repository.findPublicEventType).not.toHaveBeenCalled();
+  });
+});
+
+describe('availability service: owner-wide rules (Phase 9 M5)', () => {
+  const MONDAY_10 = fromIsoUtc('2026-10-05T14:00:00Z'); // 10:00 in New York
+  const rulesOf = (
+    rules: GlobalRule[],
+    extra: Partial<SlotRuleSettings> = {},
+  ): SlotRuleSettings => ({
+    timeZone: 'America/New_York',
+    weekStart: 'MONDAY',
+    pausedAt: null,
+    rules,
+    vacations: [],
+    ...extra,
+  });
+  const otherEventBooking = (id: string, iso: string): SlotBooking => ({
+    id,
+    start: fromIsoUtc(iso),
+    end: fromIsoUtc(iso) + 30 * 60_000,
+    eventTypeId: 'event-2',
+    bufferBeforeMin: 0,
+    bufferAfterMin: 0,
+  });
+  const service = (repository: SlotsRepository, globalRulesEnabled?: boolean) =>
+    createAvailabilityService({
+      repository,
+      busy: emptyBusySource,
+      clock: fixedClock(NOW),
+      assertInput: true,
+      ...(globalRulesEnabled === undefined ? {} : { globalRulesEnabled }),
+    });
+  const preview = (repository: SlotsRepository, enabled?: boolean) =>
+    service(repository, enabled).preview('owner-1', { ...QUERY, eventTypeId: 'event-1' });
+  const slotCount = (result: Awaited<ReturnType<typeof preview>>) =>
+    result.days.flatMap((day) => day.slots).length;
+
+  it('removes the slots a stored rule forbids', async () => {
+    const repository = stubRepository({
+      findRuleSettings: vi.fn(() =>
+        Promise.resolve(rulesOf([{ type: 'MEETING_FREE_WEEKDAYS', config: { weekdays: [1] } }])),
+      ),
+    });
+
+    expect(slotCount(await preview(repository))).toBe(0);
+  });
+
+  it('offers nothing while bookings are paused', async () => {
+    const repository = stubRepository({
+      findRuleSettings: vi.fn(() =>
+        Promise.resolve(rulesOf([], { pausedAt: new Date('2026-09-30T00:00:00Z') })),
+      ),
+    });
+
+    expect(slotCount(await preview(repository))).toBe(0);
+  });
+
+  it('ignores rules when enforcement is off, but still applies vacations', async () => {
+    const withRule = stubRepository({
+      findRuleSettings: vi.fn(() =>
+        Promise.resolve(rulesOf([{ type: 'MEETING_FREE_WEEKDAYS', config: { weekdays: [1] } }])),
+      ),
+    });
+    const onVacation = stubRepository({
+      findRuleSettings: vi.fn(() =>
+        Promise.resolve(
+          rulesOf([], { vacations: [{ startDate: '2026-10-05', endDate: '2026-10-05' }] }),
+        ),
+      ),
+    });
+
+    expect(slotCount(await preview(withRule, false))).toBe(16);
+    expect(slotCount(await preview(onVacation, false))).toBe(0);
+  });
+
+  it('lets a secret event be booked inside a focus block', async () => {
+    const focus: GlobalRule = {
+      type: 'FOCUS_BLOCK',
+      config: { weekdays: [1], startMinute: 540, endMinute: 1020 },
+    };
+    const repository = (secret: boolean) =>
+      stubRepository({
+        findOwnerEventType: vi.fn(() => Promise.resolve({ ...EVENT, secret })),
+        findRuleSettings: vi.fn(() => Promise.resolve(rulesOf([focus]))),
+      });
+
+    expect(slotCount(await preview(repository(false)))).toBe(0);
+    expect(slotCount(await preview(repository(true)))).toBe(16);
+  });
+
+  describe('check', () => {
+    const fullDay = (bookings: SlotBooking[]) =>
+      stubRepository({
+        findActiveBookings: vi.fn(() => Promise.resolve(bookings)),
+        findRuleSettings: vi.fn(() =>
+          Promise.resolve(rulesOf([{ type: 'MAX_MEETINGS_PER_DAY', config: { limit: 1 } }])),
+        ),
+      });
+
+    it('names the rule that refuses an otherwise free slot', async () => {
+      const repository = fullDay([otherEventBooking('b-1', '2026-10-05T18:00:00Z')]);
+
+      await expect(service(repository).check(EVENT, MONDAY_10, 30)).resolves.toEqual({
+        rule: 'MAX_MEETINGS_PER_DAY',
+      });
+    });
+
+    it('accepts the slot when the day has room', async () => {
+      await expect(service(fullDay([])).check(EVENT, MONDAY_10, 30)).resolves.toBe('ok');
+    });
+
+    it('leaves the booking being rescheduled out of the counts', async () => {
+      const repository = fullDay([otherEventBooking('b-1', '2026-10-05T18:00:00Z')]);
+
+      await expect(
+        service(repository).check(EVENT, MONDAY_10, 30, { excludeBookingId: 'b-1' }),
+      ).resolves.toBe('ok');
+    });
+
+    it('still reports a taken slot as taken, not as a rule', async () => {
+      const repository = fullDay([
+        { ...otherEventBooking('b-1', '2026-10-05T14:00:00Z'), eventTypeId: 'event-1' },
+      ]);
+
+      await expect(service(repository).check(EVENT, MONDAY_10, 30)).resolves.toBe('taken');
+    });
+  });
+
+  describe('owner preview reasons', () => {
+    it('explains each day the owner-wide stage emptied', async () => {
+      const repository = stubRepository({
+        findOverrides: vi.fn(() => Promise.resolve([])),
+        findRuleSettings: vi.fn(() =>
+          Promise.resolve(
+            rulesOf([{ type: 'MEETING_FREE_WEEKDAYS', config: { weekdays: [1] } }], {
+              vacations: [{ startDate: '2026-10-12', endDate: '2026-10-12' }],
+            }),
+          ),
+        ),
+      });
+
+      const result = await service(repository).preview('owner-1', {
+        from: parseLocalDate('2026-10-05'),
+        to: parseLocalDate('2026-10-05'),
+        tz: parseZone('America/New_York'),
+        eventTypeId: 'event-1',
+      });
+
+      expect(result.days).toEqual([]);
+      expect(result.unavailable).toEqual([{ date: '2026-10-05', reason: 'MEETING_FREE_WEEKDAYS' }]);
+    });
+
+    it('names vacation before rules and pause before everything', async () => {
+      const query = {
+        from: parseLocalDate('2026-10-05'),
+        to: parseLocalDate('2026-10-05'),
+        tz: parseZone('America/New_York'),
+        eventTypeId: 'event-1',
+      };
+      const rules = [{ type: 'MEETING_FREE_WEEKDAYS' as const, config: { weekdays: [1] } }];
+      const vacation = stubRepository({
+        findRuleSettings: vi.fn(() =>
+          Promise.resolve(
+            rulesOf(rules, { vacations: [{ startDate: '2026-10-05', endDate: '2026-10-05' }] }),
+          ),
+        ),
+      });
+      const paused = stubRepository({
+        findRuleSettings: vi.fn(() =>
+          Promise.resolve(rulesOf(rules, { pausedAt: new Date('2026-09-01T00:00:00Z') })),
+        ),
+      });
+
+      expect((await service(vacation).preview('owner-1', query)).unavailable).toEqual([
+        { date: '2026-10-05', reason: 'VACATION' },
+      ]);
+      expect((await service(paused).preview('owner-1', query)).unavailable).toEqual([
+        { date: '2026-10-05', reason: 'PAUSED' },
+      ]);
+    });
+
+    it('lists no reasons for days that still have slots, and never on public slots', async () => {
+      const repository = stubRepository({
+        findRuleSettings: vi.fn(() =>
+          Promise.resolve(rulesOf([{ type: 'MIN_GAP', config: { minutes: 15 } }])),
+        ),
+      });
+
+      const owner = await preview(repository);
+      const visitor = await service(repository).publicSlots('jane', 'intro', QUERY);
+
+      expect(owner.unavailable).toEqual([]);
+      expect(visitor.result).not.toHaveProperty('unavailable');
+    });
+  });
+
+  it('lets an owner override the rules explicitly ("Book anyway"), but not busy time', async () => {
+    const repository = stubRepository({
+      findActiveBookings: vi.fn(() =>
+        Promise.resolve([otherEventBooking('b-1', '2026-10-05T18:00:00Z')]),
+      ),
+      findRuleSettings: vi.fn(() =>
+        Promise.resolve(rulesOf([{ type: 'MAX_MEETINGS_PER_DAY', config: { limit: 1 } }])),
+      ),
+    });
+    const taken = stubRepository({
+      findActiveBookings: vi.fn(() =>
+        Promise.resolve([{ ...otherEventBooking('b-1', '2026-10-05T14:00:00Z') }]),
+      ),
+      findRuleSettings: vi.fn(() => Promise.resolve(rulesOf([]))),
+    });
+
+    await expect(
+      service(repository).check(EVENT, MONDAY_10, 30, { overrideRules: true }),
+    ).resolves.toBe('ok');
+    await expect(service(taken).check(EVENT, MONDAY_10, 30, { overrideRules: true })).resolves.toBe(
+      'taken',
+    );
+  });
+
+  describe('previewRule', () => {
+    it('counts the default event slots a new rule would remove, per owner-local day', async () => {
+      const repository = stubRepository({
+        findOverrides: vi.fn(() => Promise.resolve([])),
+        findRuleSettings: vi.fn(() => Promise.resolve(rulesOf([]))),
+      });
+
+      const result = await service(repository).previewRule('owner-1', {
+        type: 'FOCUS_BLOCK',
+        config: { weekdays: [1], startMinute: 540, endMinute: 660 },
+      });
+
+      // Mondays 10-05 and 10-12 lose 09:00–11:00: four 30-minute slots each.
+      expect(result).toEqual({
+        eventTypeId: 'event-1',
+        removed: 8,
+        days: [
+          { date: '2026-10-05', removed: 4 },
+          { date: '2026-10-12', removed: 4 },
+        ],
+      });
+    });
+
+    it('replaces a stored rule of the same singleton type instead of adding to it', async () => {
+      const repository = stubRepository({
+        findOverrides: vi.fn(() => Promise.resolve([])),
+        findRuleSettings: vi.fn(() =>
+          Promise.resolve(rulesOf([{ type: 'MEETING_FREE_WEEKDAYS', config: { weekdays: [1] } }])),
+        ),
+      });
+
+      // Moving the meeting-free day from Monday to Tuesday frees Mondays: nothing is removed
+      // (Tuesday has no working hours).
+      const result = await service(repository).previewRule('owner-1', {
+        type: 'MEETING_FREE_WEEKDAYS',
+        config: { weekdays: [2] },
+      });
+
+      expect(result.removed).toBe(0);
+    });
+
+    it('reports nothing when the owner has no active event', async () => {
+      const repository = stubRepository({
+        findDefaultEventType: vi.fn(() => Promise.resolve(null)),
+      });
+
+      await expect(
+        service(repository).previewRule('owner-1', { type: 'MIN_GAP', config: { minutes: 15 } }),
+      ).resolves.toEqual({ eventTypeId: null, removed: 0, days: [] });
+    });
   });
 });

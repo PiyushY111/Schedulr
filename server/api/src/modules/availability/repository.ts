@@ -4,7 +4,8 @@ import { fromIsoDate, toIsoDate } from '@scheduler/db';
 import type { Prisma, WeekStart } from '@scheduler/db';
 import { fromDbInstant, toDbInstant } from '@scheduler/scheduling';
 import type { Interval } from '@scheduler/scheduling';
-import type { SettingsRow } from '@scheduler/shared';
+import { parseStoredRule } from '@scheduler/shared';
+import type { GlobalRule, SettingsRow } from '@scheduler/shared';
 
 import type { Database } from '../../lib/db';
 import { SETTINGS_FIELDS, settingsRowOf } from '../event-types/event-settings.repository';
@@ -15,7 +16,19 @@ export interface SlotEventType {
   durations: number[];
   defaultDuration: number;
   weekStart: WeekStart;
+  /** Secret events may be booked inside focus blocks (Phase 9 M5). */
+  secret: boolean;
   settings: SettingsRow;
+}
+
+/** What the owner-wide rules stage needs (Phase 9 M5); dates are owner-local and inclusive. */
+export interface SlotRuleSettings {
+  timeZone: string;
+  weekStart: WeekStart;
+  pausedAt: Date | null;
+  /** Active and valid (invalid stored JSON is skipped). */
+  rules: GlobalRule[];
+  vacations: { startDate: string; endDate: string }[];
 }
 
 export interface SlotSchedule {
@@ -51,6 +64,10 @@ export interface SlotsRepository {
   findOverrides: (scheduleId: string, from: string, to: string) => Promise<SlotOverride[]>;
   /** The host's PENDING/CONFIRMED bookings overlapping `range` (the ones that block time). */
   findActiveBookings: (hostId: string, range: Interval) => Promise<SlotBooking[]>;
+  /** The owner's rules context, with vacations touching dates `from`…`to` (inclusive). */
+  findRuleSettings: (ownerId: string, from: string, to: string) => Promise<SlotRuleSettings | null>;
+  /** The owner's first active event type by position (the rules preview's sample event). */
+  findDefaultEventType: (ownerId: string) => Promise<SlotEventType | null>;
 }
 
 const EVENT_SELECT = {
@@ -58,6 +75,7 @@ const EVENT_SELECT = {
   ownerId: true,
   durations: true,
   defaultDuration: true,
+  visibility: true,
   owner: { select: { weekStart: true } },
   settings: { select: SETTINGS_FIELDS },
 } as const;
@@ -67,6 +85,7 @@ interface EventRow {
   ownerId: string;
   durations: number[];
   defaultDuration: number;
+  visibility: 'PUBLIC' | 'SECRET';
   owner: { weekStart: WeekStart };
   settings: Parameters<typeof settingsRowOf>[0] | null;
 }
@@ -80,6 +99,7 @@ const toSlotEventType = (row: EventRow | null): SlotEventType | null =>
         durations: row.durations,
         defaultDuration: row.defaultDuration,
         weekStart: row.owner.weekStart,
+        secret: row.visibility === 'SECRET',
         settings: settingsRowOf(row.settings),
       }
     : null;
@@ -145,6 +165,48 @@ export function createSlotsRepository(
         bufferBeforeMin: row.eventType.settings?.bufferBeforeMin ?? 0,
         bufferAfterMin: row.eventType.settings?.bufferAfterMin ?? 0,
       }));
+    },
+
+    findDefaultEventType: async (ownerId) =>
+      toSlotEventType(
+        await prisma.eventType.findFirst({
+          where: { ownerId, active: true, deletedAt: null },
+          orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+          select: EVENT_SELECT,
+        }),
+      ),
+
+    async findRuleSettings(ownerId, from, to) {
+      const owner = await prisma.user.findUnique({
+        where: { id: ownerId },
+        select: {
+          timeZone: true,
+          weekStart: true,
+          bookingsPausedAt: true,
+          globalRules: {
+            where: { active: true },
+            select: { type: true, config: true },
+            orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+          },
+          vacationPeriods: {
+            where: { startDate: { lte: fromIsoDate(to) }, endDate: { gte: fromIsoDate(from) } },
+            select: { startDate: true, endDate: true },
+            orderBy: { startDate: 'asc' },
+          },
+        },
+      });
+      if (owner === null) return null;
+      return {
+        timeZone: owner.timeZone,
+        weekStart: owner.weekStart,
+        pausedAt: owner.bookingsPausedAt,
+        // Invalid stored JSON is skipped (the rules API logs it when listing).
+        rules: owner.globalRules.flatMap((row) => parseStoredRule(row.type, row.config) ?? []),
+        vacations: owner.vacationPeriods.map((row) => ({
+          startDate: toIsoDate(row.startDate),
+          endDate: toIsoDate(row.endDate),
+        })),
+      };
     },
 
     async findOverrides(scheduleId, from, to) {

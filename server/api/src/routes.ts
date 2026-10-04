@@ -32,6 +32,8 @@ import { createEventSettingsController } from './modules/event-types/event-setti
 import { createEventTypesController } from './modules/event-types/event-types.controller';
 import { createEventTypeViews } from './modules/event-types/event-types.mapper';
 import { eventTypesRoutes } from './modules/event-types/event-types.routes';
+import { createGlobalRulesController } from './modules/global-rules/global-rules.controller';
+import { globalRulesRoutes } from './modules/global-rules/global-rules.routes';
 import { createHoldsController } from './modules/holds/controller';
 import { holdsRoutes } from './modules/holds/routes';
 import { devFakeCalendarRoutes } from './modules/integrations/dev-fake.routes';
@@ -173,6 +175,7 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
     ),
   );
   mount(owner, '/availability', availabilityRoutes(availability));
+  mount(owner, '/global-rules', globalRulesRoutes(createGlobalRulesController(services.globalRules)));
   mount(
     owner,
     '/bookings',

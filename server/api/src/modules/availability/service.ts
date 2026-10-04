@@ -1,6 +1,8 @@
 import {
   addDays,
+  checkBookingRules,
   computeSlots,
+  fromDbInstant,
   DAY_MS,
   fromIsoUtc,
   MINUTE_MS,
@@ -12,9 +14,17 @@ import {
   startOfLocalDay,
   toIsoUtc,
 } from '@scheduler/scheduling';
-import type { EpochMs, Interval, Slot } from '@scheduler/scheduling';
-import { normaliseUsername, usernameIssue } from '@scheduler/shared';
-import type { SlotsResponse } from '@scheduler/shared';
+import type {
+  EngineInput,
+  EpochMs,
+  GlobalRulesContext,
+  Interval,
+  RuleViolation,
+  Slot,
+  VacationRange,
+} from '@scheduler/scheduling';
+import { isSingletonRuleType, normaliseUsername, usernameIssue } from '@scheduler/shared';
+import type { GlobalRule, SlotsResponse } from '@scheduler/shared';
 
 import type { Clock } from '../../lib/clock';
 import { fieldError, NotFoundError } from '../../lib/errors';
@@ -22,7 +32,7 @@ import { fieldError, NotFoundError } from '../../lib/errors';
 import type { BusySource } from './busy-source';
 import type { SlotsCache } from './cache';
 import { toEngineInput } from './engine-input';
-import type { SlotEventType, SlotsRepository } from './repository';
+import type { SlotBooking, SlotEventType, SlotRuleSettings, SlotsRepository } from './repository';
 import type { PreviewQuery, SlotsQuery } from './schemas';
 
 export interface AvailabilityServiceDeps {
@@ -38,6 +48,11 @@ export interface AvailabilityServiceDeps {
    * cache read: holds change every few minutes and are per viewer, so they are never cached.
    */
   heldBy?: (ownerId: string, viewerSession: string | null) => Promise<Interval[]>;
+  /**
+   * Phase 9: enforce owner-wide rules (GLOBAL_RULES_ENABLED). Vacations and the pause switch
+   * apply either way. Default true.
+   */
+  globalRulesEnabled?: boolean;
 }
 
 /** The viewer of public slots: `null` = no booking session (every hold hides its slot). */
@@ -58,11 +73,24 @@ export function withoutHeld(result: SlotsResponse, held: readonly Interval[]): S
   return { ...result, days };
 }
 
-export type SlotCheck = 'ok' | 'taken' | 'limit' | 'unavailable';
+/** `{ rule }`: free and within the event's own rules, but an owner-wide rule refuses it. */
+export type SlotCheck = 'ok' | 'taken' | 'limit' | 'unavailable' | { rule: RuleViolation };
+
+/** What `previewRule` reports: the default event's slots a rule would remove (next 14 days). */
+export interface RulePreview {
+  eventTypeId: string | null;
+  removed: number;
+  /** Owner-local dates that lose slots. */
+  days: { date: string; removed: number }[];
+}
 
 interface RunIgnore {
   limits?: boolean;
   busy?: boolean;
+  /** Leave out the owner-wide rules stage entirely (vacations and pause included). */
+  rules?: boolean;
+  /** Apply these rules instead of the stored active ones (the rules preview). */
+  withRules?: readonly GlobalRule[] | undefined;
   bookingId?: string | undefined;
   /** Read rules and bookings through this (a transaction), not the shared pool. */
   repository?: SlotsRepository | undefined;
@@ -75,10 +103,18 @@ export interface CheckContext {
   excludeBookingId?: string;
   repository?: SlotsRepository;
   google?: readonly Interval[];
+  /**
+   * The owner confirmed "Book anyway" (Phase 9 M9 owner-created bookings): owner-wide rules,
+   * vacations and pause do not refuse. Never set on invitee paths.
+   */
+  overrideRules?: boolean;
 }
 
 const WEEK_MS = 7 * DAY_MS;
 const ALTERNATIVES_WINDOW_MS = 14 * DAY_MS;
+const RULE_PREVIEW_MS = 14 * DAY_MS;
+/** Owner and schedule zones may differ: read vacations a little wider than the range. */
+const VACATION_MARGIN_DAYS = 2;
 
 const withoutLimits = (eventType: SlotEventType): SlotEventType => ({
   ...eventType,
@@ -99,33 +135,63 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
     return duration;
   }
 
+  /** The owner-wide rules stage's input (Phase 9 M5), or undefined when it does not apply. */
+  function rulesContext(
+    settings: SlotRuleSettings | null,
+    input: EngineInput,
+    eventType: SlotEventType,
+    bookings: readonly SlotBooking[],
+    ignore: RunIgnore,
+  ): GlobalRulesContext | undefined {
+    if (settings === null || ignore.rules === true) return undefined;
+    const enabled = deps.globalRulesEnabled ?? true;
+    return {
+      rules: ignore.withRules ?? (enabled ? settings.rules : []),
+      ownerZone: parseZone(settings.timeZone),
+      weekStart: settings.weekStart === 'SUNDAY' ? 7 : 1,
+      existingBookings: bookings.map(({ start, end }) => ({ start, end })),
+      // Stored dates are validated on write.
+      vacations: settings.vacations as VacationRange[],
+      pausedAt: settings.pausedAt === null ? null : fromDbInstant(settings.pausedAt),
+      bypassFocusBlocks: eventType.secret,
+      bufferBeforeMin: input.settings.bufferBeforeMin,
+      bufferAfterMin: input.settings.bufferAfterMin,
+    };
+  }
+
   /**
-   * One engine run. Busy time = Google blocks + the host's active bookings, each padded by its
-   * own event's buffers (Phase 4 D7); this event's bookings also count toward its limits.
-   * `ignore` drops inputs to explain a refusal (see `check`); `ignore.bookingId` leaves out one
-   * booking (a reschedule's own old row, already superseded inside its transaction).
+   * One engine input. Busy time = Google blocks + the host's active bookings, each padded by its
+   * own event's buffers (Phase 4 D7); this event's bookings also count toward its limits, and
+   * all of the owner's bookings toward the owner-wide rules (Phase 9). `ignore` drops inputs to
+   * explain a refusal (see `check`); `ignore.bookingId` leaves out one booking (a reschedule's
+   * own old row, already superseded inside its transaction). Null without a schedule.
    */
-  async function run(
+  async function buildInput(
     eventType: SlotEventType,
     range: Interval,
     duration: number,
     ignore: RunIgnore = {},
-  ): Promise<Slot[]> {
+  ): Promise<EngineInput | null> {
     const repo = ignore.repository ?? repository;
     const schedule = await repo.findSchedule(eventType.ownerId, eventType.settings.scheduleId);
-    if (schedule === null) return [];
+    if (schedule === null) return null;
     // An invitee's day can span two host dates: load the host dates a day either side. Limits
     // count whole weeks, so bookings are read a week either side.
     const hostZone = parseZone(schedule.timeZone);
     const around = { start: range.start - WEEK_MS, end: range.end + WEEK_MS };
-    const [overrides, google, allBookings] = await Promise.all([
-      repo.findOverrides(
-        schedule.id,
-        addDays(localDateOf(range.start, hostZone), -1),
-        addDays(localDateOf(range.end - 1, hostZone), 1),
-      ),
+    const firstDate = localDateOf(range.start, hostZone);
+    const lastDate = localDateOf(range.end - 1, hostZone);
+    const [overrides, google, allBookings, ruleSettings] = await Promise.all([
+      repo.findOverrides(schedule.id, addDays(firstDate, -1), addDays(lastDate, 1)),
       ignore.busy === true ? [] : (ignore.google ?? deps.busy.listBusy(eventType.ownerId, range)),
       repo.findActiveBookings(eventType.ownerId, around),
+      ignore.rules === true
+        ? null
+        : repo.findRuleSettings(
+            eventType.ownerId,
+            addDays(firstDate, -VACATION_MARGIN_DAYS),
+            addDays(lastDate, VACATION_MARGIN_DAYS),
+          ),
     ]);
     const bookings = allBookings.filter((b) => b.id !== ignore.bookingId);
     const booked =
@@ -144,34 +210,74 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
         .map((b) => b.start),
       duration,
     });
-    if (deps.assertInput) engineInputSchema.parse(input);
-    return computeSlots(input);
+    const globalRules = rulesContext(ruleSettings, input, eventType, bookings, ignore);
+    const full = globalRules === undefined ? input : { ...input, globalRules };
+    if (deps.assertInput) engineInputSchema.parse(full);
+    return full;
   }
 
-  async function compute(
+  async function run(
     eventType: SlotEventType,
-    { from, to, tz }: SlotsQuery,
+    range: Interval,
     duration: number,
-  ): Promise<SlotsResponse> {
-    const range: Interval = {
-      start: startOfLocalDay(from, tz),
-      end: startOfLocalDay(addDays(to, 1), tz),
-    };
-    const days = groupByLocalDate(await run(eventType, range, duration), tz).map((day) => ({
+    ignore: RunIgnore = {},
+  ): Promise<Slot[]> {
+    const input = await buildInput(eventType, range, duration, ignore);
+    return input === null ? [] : computeSlots(input);
+  }
+
+  const toDays = (slots: readonly Slot[], tz: SlotsQuery['tz']) =>
+    groupByLocalDate(slots, tz).map((day) => ({
       date: day.date,
       slots: day.slots.map((slot) => ({ start: toIsoUtc(slot.start), end: toIsoUtc(slot.end) })),
     }));
-    return { timeZone: tz, duration, days };
+
+  const queryRange = ({ from, to, tz }: SlotsQuery): Interval => ({
+    start: startOfLocalDay(from, tz),
+    end: startOfLocalDay(addDays(to, 1), tz),
+  });
+
+  async function compute(
+    eventType: SlotEventType,
+    query: SlotsQuery,
+    duration: number,
+  ): Promise<SlotsResponse> {
+    const days = toDays(await run(eventType, queryRange(query), duration), query.tz);
+    return { timeZone: query.tz, duration, days };
   }
 
-  /** The slots of a day either side of `start` (enough to see whether `start` is offered). */
+  /**
+   * The owner preview: the same slots, plus why each day the owner-wide stage emptied has
+   * nothing (the reason of its first refused slot; a paused owner gets PAUSED everywhere).
+   */
+  async function explain(
+    eventType: SlotEventType,
+    query: SlotsQuery,
+    duration: number,
+  ): Promise<SlotsResponse> {
+    const input = await buildInput(eventType, queryRange(query), duration);
+    if (input === null) return { timeZone: query.tz, duration, days: [], unavailable: [] };
+    const days = toDays(computeSlots(input), query.tz);
+    const context = input.globalRules;
+    if (context === undefined) return { timeZone: query.tz, duration, days, unavailable: [] };
+    const offered = new Set(days.map((day) => day.date));
+    const unruled = groupByLocalDate(computeSlots({ ...input, globalRules: undefined }), query.tz);
+    const unavailable = unruled.flatMap((day) => {
+      const [first] = day.slots;
+      if (offered.has(day.date) || first === undefined) return [];
+      const reason = checkBookingRules(first, context);
+      return reason === null ? [] : [{ date: day.date, reason }];
+    });
+    return { timeZone: query.tz, duration, days, unavailable };
+  }
+
+  /** A day either side of `start`: enough to see whether `start` is offered. */
+  const aroundRange = (start: EpochMs, duration: number): Interval => ({
+    start: start - DAY_MS,
+    end: start + duration * MINUTE_MS + DAY_MS,
+  });
   const around = (eventType: SlotEventType, start: EpochMs, duration: number, ignore?: RunIgnore) =>
-    run(
-      eventType,
-      { start: start - DAY_MS, end: start + duration * MINUTE_MS + DAY_MS },
-      duration,
-      ignore,
-    );
+    run(eventType, aroundRange(start, duration), duration, ignore);
   const offers = (slots: readonly Slot[], start: EpochMs) =>
     slots.some((slot) => slot.start === start);
 
@@ -232,13 +338,28 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
         bookingId: context.excludeBookingId,
         repository: context.repository,
         google: context.google,
+        rules: context.overrideRules === true,
       };
-      if (offers(await around(eventType, start, duration, using), start)) return 'ok';
-      if (offers(await around(eventType, start, duration, { ...using, limits: true }), start))
+      const input = await buildInput(eventType, aroundRange(start, duration), duration, using);
+      if (input === null) return 'unavailable';
+      if (offers(computeSlots(input), start)) return 'ok';
+      // Offered without the owner-wide stage: a rule (or vacation / pause) is what refuses it.
+      if (input.globalRules !== undefined) {
+        const unruled = { ...input, globalRules: undefined };
+        if (offers(computeSlots(unruled), start)) {
+          const rule = checkBookingRules(
+            { start, end: start + duration * MINUTE_MS },
+            input.globalRules,
+          );
+          if (rule !== null) return { rule };
+        }
+      }
+      const plain = { ...using, rules: true };
+      if (offers(await around(eventType, start, duration, { ...plain, limits: true }), start))
         return 'limit';
       if (
         offers(
-          await around(eventType, start, duration, { ...using, limits: true, busy: true }),
+          await around(eventType, start, duration, { ...plain, limits: true, busy: true }),
           start,
         )
       )
@@ -276,13 +397,50 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
       return slots.filter((slot) => slot.start > from).slice(0, count);
     },
 
+    /**
+     * What saving `rule` would change (Phase 9 M4 preview): the owner's first active event's slots
+     * over the next 14 days, with the stored active rules vs. with `rule` added (replacing a
+     * stored rule of the same singleton type). Applies whether or not enforcement is enabled.
+     */
+    async previewRule(ownerId: string, rule: GlobalRule): Promise<RulePreview> {
+      const eventType = await repository.findDefaultEventType(ownerId);
+      if (eventType === null) return { eventTypeId: null, removed: 0, days: [] };
+      const now = deps.clock.now();
+      const range = { start: now, end: now + RULE_PREVIEW_MS };
+      // Only the zone and the stored rules are used here; the vacation dates do not matter.
+      const today = localDateOf(now, parseZone('UTC'));
+      const settings = await repository.findRuleSettings(ownerId, today, today);
+      const zone = parseZone(settings?.timeZone ?? 'UTC');
+      const stored = settings?.rules ?? [];
+      const others = isSingletonRuleType(rule.type)
+        ? stored.filter((existing) => existing.type !== rule.type)
+        : stored;
+      const duration = eventType.defaultDuration;
+      const [before, after] = await Promise.all([
+        run(eventType, range, duration, { withRules: stored }),
+        run(eventType, range, duration, { withRules: [...others, rule] }),
+      ]);
+      const kept = new Set(after.map((slot) => slot.start));
+      const removed = before.filter((slot) => !kept.has(slot.start));
+      const perDay = new Map<string, number>();
+      for (const slot of removed) {
+        const date = localDateOf(slot.start, zone);
+        perDay.set(date, (perDay.get(date) ?? 0) + 1);
+      }
+      return {
+        eventTypeId: eventType.id,
+        removed: removed.length,
+        days: [...perDay].map(([date, count]) => ({ date, removed: count })),
+      };
+    },
+
     async preview(
       ownerId: string,
       { eventTypeId, ...query }: PreviewQuery,
     ): Promise<SlotsResponse> {
       const eventType = await repository.findOwnerEventType(ownerId, eventTypeId);
       if (eventType === null) throw notFound();
-      return compute(eventType, query, durationFor(eventType, query.duration));
+      return explain(eventType, query, durationFor(eventType, query.duration));
     },
   };
 }
