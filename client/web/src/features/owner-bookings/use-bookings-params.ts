@@ -14,9 +14,13 @@ export const MIN_SEARCH = 2;
 const isTab = (value: string | null): value is BookingTab =>
   BOOKING_TABS.includes(value as BookingTab);
 
-export type BookingsParamKey = 'tab' | 'q' | 'eventTypeId' | 'from' | 'to' | 'booking';
+export type BookingsParamKey =
+  'tab' | 'q' | 'eventTypeId' | 'from' | 'to' | 'attention' | 'booking';
 
-/** `/app/bookings?tab=&q=&eventTypeId=&from=&to=&booking=uid`: every view is a shareable link. */
+/**
+ * `/app/bookings?tab=&q=&eventTypeId=&from=&to=&attention=1&booking=uid`: every view is a
+ * shareable link.
+ */
 export function useBookingsParams() {
   const [params, setParams] = useSearchParams();
   const tab = isTab(params.get('tab')) ? (params.get('tab') as BookingTab) : 'upcoming';
@@ -24,6 +28,7 @@ export function useBookingsParams() {
   const eventTypeId = params.get('eventTypeId') ?? '';
   const from = params.get('from') ?? '';
   const to = params.get('to') ?? '';
+  const attention = params.get('attention') === '1';
   const booking = params.get('booking') ?? undefined;
 
   const filters = React.useMemo<BookingsFilters>(
@@ -33,8 +38,9 @@ export function useBookingsParams() {
       ...(UUID.test(eventTypeId) ? { eventTypeId } : {}),
       ...(ISO_DATE.test(from) ? { from } : {}),
       ...(ISO_DATE.test(to) ? { to } : {}),
+      ...(attention ? { needsAttention: 'true' as const } : {}),
     }),
-    [tab, q, eventTypeId, from, to],
+    [tab, q, eventTypeId, from, to, attention],
   );
 
   const set = React.useCallback(

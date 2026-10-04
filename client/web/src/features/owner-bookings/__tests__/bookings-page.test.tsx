@@ -30,6 +30,7 @@ const item = (n: number, overrides: Partial<BookingListItem> = {}): BookingListI
   cancelledAt: null,
   cancelledBy: null,
   emailIssue: null,
+  needsAttention: null,
   ...overrides,
 });
 

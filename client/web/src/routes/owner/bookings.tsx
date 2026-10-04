@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { CalendarCheck } from 'lucide-react';
+import { CalendarCheck, CalendarX2 } from 'lucide-react';
 import * as React from 'react';
 
 import { BOOKING_TABS } from '@scheduler/shared';
@@ -47,7 +47,11 @@ export function BookingsPage() {
   const locale = me?.locale ?? 'en';
   const counts = list.data?.pages[0]?.meta.counts;
   const bookings = uniqueByUid(list.data?.pages.map((page) => page.data) ?? []);
-  const filtered = Boolean(filters.q ?? filters.eventTypeId ?? filters.from ?? filters.to);
+  const filtered = Boolean(
+    filters.q ?? filters.eventTypeId ?? filters.from ?? filters.to ?? filters.needsAttention,
+  );
+  const attentionCount = counts?.needsAttention ?? 0;
+  const attentionOnly = filters.needsAttention !== undefined;
   /** The row that opened the drawer gets focus back when it closes. */
   const opener = React.useRef<HTMLElement | null>(null);
 
@@ -87,6 +91,24 @@ export function BookingsPage() {
           >
             {tab === filters.tab && (
               <>
+                {(attentionCount > 0 || attentionOnly) && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={attentionOnly ? 'default' : 'outline'}
+                    aria-pressed={attentionOnly}
+                    className="gap-2"
+                    onClick={() => {
+                      set({ attention: attentionOnly ? undefined : '1' });
+                    }}
+                  >
+                    <CalendarX2 className="h-4 w-4" aria-hidden="true" />
+                    Needs attention
+                    <Badge variant="secondary" aria-label={`${String(attentionCount)} bookings`}>
+                      {attentionCount}
+                    </Badge>
+                  </Button>
+                )}
                 <BookingsFilters values={raw} onChange={set} />
                 {list.isPending && <Skeleton className="h-64 w-full" />}
                 {list.isError && (

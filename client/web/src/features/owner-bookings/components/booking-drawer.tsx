@@ -26,6 +26,7 @@ import { bookingQuery, useCancelOwnerBooking } from '../api/queries.ts';
 import { EMAIL_ISSUE_EXPLANATIONS } from '../email-issue.ts';
 import { isActive, STATUS_LABELS } from '../lib.ts';
 
+import { AttentionBadge, AttentionBanner } from './attention.tsx';
 import { BookingEmails } from './booking-emails.tsx';
 import { BookingHistory } from './booking-history.tsx';
 import { EmailIssueBadge } from './email-issue-badge.tsx';
@@ -72,8 +73,18 @@ function Details({
         <Badge variant={isActive(booking.status) ? 'secondary' : 'outline'}>
           {STATUS_LABELS[booking.status]}
         </Badge>
+        <AttentionBadge attention={booking.needsAttention} />
         <EmailIssueBadge issue={booking.emailIssue} />
       </div>
+      <AttentionBanner
+        booking={booking}
+        zone={zone}
+        hour12={hour12}
+        locale={locale}
+        onCancel={() => {
+          setCancelOpen(true);
+        }}
+      />
       {booking.emailIssue !== null && (
         <p className="text-sm text-muted-foreground">
           {EMAIL_ISSUE_EXPLANATIONS[booking.emailIssue.kind]}

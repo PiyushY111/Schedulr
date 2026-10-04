@@ -7,6 +7,7 @@ import { formatSlotTime } from '../../../lib/time.ts';
 import type { IanaZone } from '../../../lib/time.ts';
 import { isActive, STATUS_LABELS } from '../lib.ts';
 
+import { AttentionBadge } from './attention.tsx';
 import { EmailIssueBadge } from './email-issue-badge.tsx';
 
 interface BookingRowProps {
@@ -47,6 +48,7 @@ export function BookingRow({ booking, zone, hour12, onOpen }: BookingRowProps) {
               <Users className="h-3.5 w-3.5" aria-hidden="true" />+{booking.guestCount}
             </span>
           )}
+          <AttentionBadge attention={booking.needsAttention} />
           <EmailIssueBadge issue={booking.emailIssue} />
           {booking.status !== 'CONFIRMED' && (
             <Badge variant={active ? 'secondary' : 'outline'}>

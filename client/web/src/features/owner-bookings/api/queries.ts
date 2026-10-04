@@ -5,7 +5,12 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 
-import type { BookingDetail, BookingListItem, BookingTab } from '@scheduler/shared';
+import type {
+  AttentionAction,
+  BookingDetail,
+  BookingListItem,
+  BookingTab,
+} from '@scheduler/shared';
 
 import { apiClient } from '../../../lib/api-client.ts';
 
@@ -16,6 +21,8 @@ export interface BookingsFilters {
   /** Dates in the owner's zone, both inclusive. */
   from?: string | undefined;
   to?: string | undefined;
+  /** Phase 9 M3: only bookings whose Google event changed outside the app. */
+  needsAttention?: 'true' | undefined;
 }
 
 const BOOKINGS_KEY = ['bookings'] as const;
@@ -68,5 +75,21 @@ export function useUpdateNotes(uid: string) {
     mutationFn: (ownerNotes: string | null) =>
       apiClient.patch<BookingDetail>(`/bookings/${encodeURIComponent(uid)}/notes`, { ownerNotes }),
     onSuccess: store,
+  });
+}
+
+/** Phase 9 M3: keep (write the event back to Google), cancel, or dismiss a needs-attention flag. */
+export function useResolveAttention(uid: string) {
+  const queryClient = useQueryClient();
+  const store = useStoreDetail();
+  return useMutation({
+    mutationFn: (action: AttentionAction) =>
+      apiClient.post<BookingDetail>(`/bookings/${encodeURIComponent(uid)}/resolve-attention`, {
+        action,
+      }),
+    onSuccess: (detail) => {
+      store(detail);
+      void queryClient.invalidateQueries({ queryKey: BOOKINGS_KEY });
+    },
   });
 }
