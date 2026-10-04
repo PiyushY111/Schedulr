@@ -8,6 +8,7 @@ import type {
   CalendarProvider,
   ExternalBusyEvent,
   ExternalCalendar,
+  ExternalEventChange,
   ExternalEventRef,
   SelfResponse,
 } from '../types';
@@ -30,6 +31,8 @@ export interface FakeEvent {
   summary: string;
   meetingUrl: string | null;
   contentHash: string | null;
+  /** Booking version we last wrote (events created through the provider). */
+  version?: number | undefined;
 }
 
 export const FAKE_CALENDAR_PREFIX = 'fakecal';
@@ -38,6 +41,8 @@ const eventsKey = (calendarId: string) => `${FAKE_CALENDAR_PREFIX}:events:${cale
 /** Phase 9: open push channels, channelId → { calendarId, resourceId }. */
 const channelsKey = `${FAKE_CALENDAR_PREFIX}:channels`;
 const MS_PER_SECOND = 1000;
+/** The fake has no change log: every delta is the full current state (idempotent to apply). */
+export const FAKE_SYNC_TOKEN = 'fake-sync';
 
 interface FakeChannel {
   calendarId: string;
@@ -89,7 +94,15 @@ const toRef = (event: FakeEvent): ExternalEventRef => ({
   meetingUrl: event.meetingUrl,
   conferenceStatus: event.meetingUrl === null ? 'none' : 'success',
   contentHash: event.contentHash,
+  start: event.isAllDay ? null : event.start,
+  end: event.isAllDay ? null : event.end,
+  bookingVersion: event.version ?? null,
 });
+
+const toChange = (event: FakeEvent): ExternalEventChange =>
+  event.status === 'cancelled'
+    ? { type: 'removed', externalEventId: event.id }
+    : { type: 'upsert', event: toBusy(event), bookingVersion: event.version ?? null };
 
 /**
  * An in-Redis stand-in for Google (`CALENDAR_PROVIDER=fake`, never in production): E2E and dev
@@ -126,7 +139,12 @@ export function createFakeCalendarProvider(
       const events = (await read(calendarId)).filter(
         (event) => event.status === 'confirmed' && event.start < timeMax && event.end > timeMin,
       );
-      return { events: events.map(toBusy), nextPageToken: null, nextSyncToken: null };
+      return { events: events.map(toBusy), nextPageToken: null, nextSyncToken: FAKE_SYNC_TOKEN };
+    },
+
+    async listEventChanges(_auth, calendarId) {
+      const changes = (await read(calendarId)).map(toChange);
+      return { changes, nextPageToken: null, nextSyncToken: FAKE_SYNC_TOKEN };
     },
 
     async freeBusy(_auth, calendarIds, range) {
@@ -159,6 +177,7 @@ export function createFakeCalendarProvider(
         summary: input.summary,
         meetingUrl: input.conference === 'google_meet' ? `https://meet.fake/${id}` : null,
         contentHash: eventContentHash(input),
+        version: input.version,
       });
       return toRef(event);
     },
@@ -177,6 +196,7 @@ export function createFakeCalendarProvider(
         summary: input.summary,
         meetingUrl,
         contentHash: eventContentHash(input),
+        version: input.version,
       });
       return toRef(event);
     },

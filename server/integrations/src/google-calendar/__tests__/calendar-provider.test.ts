@@ -136,7 +136,6 @@ describe('listEventsPage', () => {
     expect(first.events.map((e) => e.externalEventId)).toEqual(['p1']);
     expect(Object.fromEntries(query ?? [])).toMatchObject({
       singleEvents: 'true',
-      orderBy: 'startTime',
       timeMin: '2026-10-01T00:00:00Z',
       timeMax: '2026-12-30T00:00:00Z',
       showDeleted: 'false',

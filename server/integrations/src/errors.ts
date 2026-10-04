@@ -58,8 +58,21 @@ export class ProviderPermissionError extends ProviderError {
 
 /** 404 / 410. */
 export class ProviderNotFoundError extends ProviderError {
-  constructor() {
+  readonly status: 404 | 410;
+
+  constructor(status: 404 | 410 = 404) {
     super('Not found at the provider', { retryable: false });
+    this.status = status;
+  }
+}
+
+/**
+ * Phase 9: Google rejected an incremental sync token (410 Gone on `events.list?syncToken=`). The
+ * client must drop its state and run a full sync without a token.
+ */
+export class ProviderSyncTokenExpiredError extends ProviderError {
+  constructor() {
+    super('The provider rejected the sync token', { retryable: false });
   }
 }
 

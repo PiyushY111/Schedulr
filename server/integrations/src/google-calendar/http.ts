@@ -76,7 +76,7 @@ async function errorFor(response: Response): Promise<ProviderError> {
     }
     case 404:
     case 410:
-      return new ProviderNotFoundError();
+      return new ProviderNotFoundError(response.status);
     case 409:
       return new ProviderConflictError();
     default:

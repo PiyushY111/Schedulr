@@ -7,6 +7,7 @@ import {
   createFakeCalendarProvider,
   createMemoryCalendarStore,
   FAKE_PRIMARY_CALENDAR,
+  FAKE_SYNC_TOKEN,
 } from '../fake-calendar-provider';
 
 const auth = {
@@ -126,5 +127,30 @@ describe('fake OAuth client', () => {
     expect(await client.verifyIdToken('x')).toEqual(FAKE_ACCOUNT);
     expect((await client.refresh('r')).refreshToken).toBeNull();
     await expect(client.revoke('r')).resolves.toBeUndefined();
+  });
+
+  it('serves the whole current state as the delta, so incremental sync works without Google', async () => {
+    const fake = createFakeCalendarProvider(createMemoryCalendarStore(), () => 0);
+    await fake.seedEvents(CAL, [
+      { id: 'a', start: at('2026-10-05T10:00:00Z'), end: at('2026-10-05T11:00:00Z') },
+      { id: 'gone', start: 0, end: 1, status: 'cancelled' },
+    ]);
+    const created = await fake.createEvent(auth, CAL, input({ version: 3 }));
+
+    const page = await fake.listEventChanges(auth, CAL, { syncToken: FAKE_SYNC_TOKEN });
+
+    expect(page.nextSyncToken).toBe(FAKE_SYNC_TOKEN);
+    expect(page.changes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'upsert', bookingVersion: null }),
+        { type: 'removed', externalEventId: 'gone' },
+        expect.objectContaining({ type: 'upsert', bookingVersion: 3 }),
+      ]),
+    );
+    expect(created).toMatchObject({
+      start: at('2026-10-05T10:00:00Z'),
+      end: at('2026-10-05T10:30:00Z'),
+      bookingVersion: 3,
+    });
   });
 });

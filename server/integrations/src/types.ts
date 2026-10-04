@@ -40,6 +40,31 @@ export interface ListEventsPage {
   nextSyncToken: string | null;
 }
 
+/**
+ * Phase 9: one entry of an incremental delta. `removed` covers cancelled events and events that
+ * can never block time (working location, unusable times): any busy block for them goes.
+ */
+export type ExternalEventChange =
+  | {
+      type: 'upsert';
+      event: ExternalBusyEvent;
+      /** `extendedProperties.private.schedulerVersion` on events we wrote, else null. */
+      bookingVersion: number | null;
+    }
+  | { type: 'removed'; externalEventId: string };
+
+export interface ListChangesPage {
+  changes: ExternalEventChange[];
+  nextPageToken: string | null;
+  /** Only on the last page: the token for the next delta. */
+  nextSyncToken: string | null;
+}
+
+export interface ListChangesQuery {
+  syncToken: string;
+  pageToken?: string | undefined;
+}
+
 export interface ListEventsQuery {
   timeMin: EpochMs;
   timeMax: EpochMs;
@@ -75,6 +100,11 @@ export interface ExternalEventRef {
   conferenceStatus: ConferenceStatus;
   /** `extendedProperties.private.schedulerHash`: what we last wrote (skip identical updates). */
   contentHash: string | null;
+  /** Phase 9: the event's timed start/end as Google has it now (null for all-day/unparseable). */
+  start: EpochMs | null;
+  end: EpochMs | null;
+  /** Phase 9: `extendedProperties.private.schedulerVersion`, the booking version last written. */
+  bookingVersion: number | null;
 }
 
 export interface UpdateEventOptions {
@@ -119,6 +149,15 @@ export interface CalendarProvider {
     calendarId: string,
     query: ListEventsQuery,
   ): Promise<ListEventsPage>;
+  /**
+   * Phase 9: one page of the changes since `syncToken` (same expansion parameters as
+   * `listEventsPage`). Throws `ProviderSyncTokenExpiredError` when Google rejects the token.
+   */
+  listEventChanges(
+    auth: AccessTokenSource,
+    calendarId: string,
+    query: ListChangesQuery,
+  ): Promise<ListChangesPage>;
   freeBusy(
     auth: AccessTokenSource,
     calendarIds: readonly string[],

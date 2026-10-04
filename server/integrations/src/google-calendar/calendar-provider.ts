@@ -21,6 +21,7 @@ import type {
 import { googleEventIdFor } from './event-id';
 import { createGoogleFetch } from './http';
 import type { GoogleFetchOptions } from './http';
+import { bookingVersionOf, createListEventChanges } from './list-changes';
 import { mapCalendar } from './map-calendar';
 import { mapEvent } from './map-event';
 import { calendarListSchema, eventsListSchema, freeBusySchema, googleEventSchema } from './schemas';
@@ -73,6 +74,16 @@ function eventBody(input: CalendarEventInput) {
   };
 }
 
+/** A timed start/end (our events are always timed); all-day or unparseable → null. */
+const timedInstant = (time: GoogleEvent['start']): number | null => {
+  if (time?.dateTime === undefined) return null;
+  try {
+    return fromIsoUtc(time.dateTime);
+  } catch {
+    return null;
+  }
+};
+
 export function toEventRef(event: GoogleEvent): ExternalEventRef {
   const conferenceStatus = googleMeet.status(event);
   return {
@@ -82,6 +93,9 @@ export function toEventRef(event: GoogleEvent): ExternalEventRef {
     meetingUrl: conferenceStatus === 'success' ? googleMeet.extractJoinUrl(event) : null,
     conferenceStatus,
     contentHash: event.extendedProperties?.private?.schedulerHash ?? null,
+    start: timedInstant(event.start),
+    end: timedInstant(event.end),
+    bookingVersion: bookingVersionOf(event),
   };
 }
 
@@ -116,6 +130,7 @@ export function createGoogleCalendarProvider(options: GoogleFetchOptions = {}): 
   return {
     watchEvents: watch.watchEvents,
     stopChannel: watch.stopChannel,
+    listEventChanges: createListEventChanges(google),
 
     async listCalendars(auth) {
       const calendars = [];
@@ -146,8 +161,8 @@ export function createGoogleCalendarProvider(options: GoogleFetchOptions = {}): 
         method: 'GET',
         path: `${calendarPath(calendarId)}/events`,
         query: {
+          // No orderBy: Google returns no nextSyncToken with it (Phase 9 incremental sync).
           singleEvents: 'true',
-          orderBy: 'startTime',
           timeMin: toIsoUtc(timeMin),
           timeMax: toIsoUtc(timeMax),
           maxResults: EVENTS_PAGE_SIZE,

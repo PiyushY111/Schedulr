@@ -22,6 +22,7 @@ export {
   createMemoryCalendarStore,
   FAKE_CALENDAR_PREFIX,
   FAKE_PRIMARY_CALENDAR,
+  FAKE_SYNC_TOKEN,
 } from './fake/fake-calendar-provider';
 export type {
   FakeCalendarProvider,
@@ -31,3 +32,11 @@ export type {
 export * from './google-oauth';
 export { createFakeOAuthClient, FAKE_ACCOUNT } from './fake/fake-oauth-client';
 export * from './ical';
+export { createDateHolidaysProvider } from './holidays/date-holidays';
+export type {
+  Holiday,
+  HolidayCountry,
+  HolidayListOptions,
+  HolidayProvider,
+  HolidayType,
+} from './holidays/provider';
