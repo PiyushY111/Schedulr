@@ -13,4 +13,7 @@ export const bookingDedupeKey = {
     `booking:${bookingId}:rescheduled:${String(sequence)}:${audience}`,
   cancelled: (bookingId: string, audience: DedupeAudience) =>
     `booking:${bookingId}:cancelled:${audience}`,
+  /** Phase 9 M3: once per booking per reason (moved / deleted in Google), to the owner. */
+  needsAttention: (bookingId: string, reason: string) =>
+    `booking:${bookingId}:needs-attention:${reason}`,
 };

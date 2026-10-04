@@ -117,6 +117,26 @@ export const bookingReminderSchema = z.discriminatedUnion('audience', [
   meeting({ ...ownerFields, ...reminderFields }),
 ]);
 
+/**
+ * Phase 9 M3: the booking's Google event was moved or deleted outside the app. The meeting fields
+ * are the booking as it stands; a moved event also carries where Google has it now.
+ */
+export const bookingNeedsAttentionSchema = z
+  .strictObject({
+    ...meetingFields,
+    bookingUrl: linkSchema,
+    reason: z.enum(['moved', 'deleted']),
+    googleStartUtc: instantSchema.optional(),
+    googleEndUtc: instantSchema.optional(),
+  })
+  .refine(endsAfterStart, { message: 'endUtc must be after startUtc', path: ['endUtc'] })
+  .refine(
+    (data) =>
+      data.reason === 'deleted' ||
+      (data.googleStartUtc !== undefined && data.googleEndUtc !== undefined),
+    { message: 'A moved event needs its new time', path: ['googleStartUtc'] },
+  );
+
 const actionFields = {
   name: nameSchema,
   link: linkSchema,
@@ -143,6 +163,7 @@ export type BookingConfirmedInviteeData = z.output<typeof bookingConfirmedInvite
 export type BookingConfirmedOwnerData = z.output<typeof bookingConfirmedOwnerSchema>;
 export type BookingRescheduledData = z.output<typeof bookingRescheduledSchema>;
 export type BookingCancelledData = z.output<typeof bookingCancelledSchema>;
+export type BookingNeedsAttentionData = z.output<typeof bookingNeedsAttentionSchema>;
 export type BookingReminderData = z.output<typeof bookingReminderSchema>;
 export type AccountActionData = z.output<typeof accountVerifyEmailSchema>;
 export type AccountEmailChangeData = z.output<typeof accountEmailChangeSchema>;

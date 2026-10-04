@@ -176,6 +176,37 @@ Sent by Scheduler.",
 }
 `;
 
+exports[`every registry key > booking.needs-attention matches its reviewed snapshot 1`] = `
+{
+  "subject": "Moved in Google Calendar: 30-minute intro with Sam Lee",
+  "text": "A BOOKING WAS MOVED IN GOOGLE
+
+The calendar event for 30-minute intro with Sam Lee was moved in your Google Calendar.
+
+Google Calendar now shows: Tue, 6 Oct 2026, 12:00–12:30 (India Standard Time)
+
+The booking:
+
+30-minute intro
+
+When
+
+Tue, 6 Oct 2026, 10:00–10:30 (India Standard Time)
+
+About
+
+A first chat about the project: goals, timeline and next steps.
+
+Sam Lee still has the original time. Keep the booking (the calendar event is put back), cancel it, or dismiss this notice.
+
+Review booking https://scheduler.example.com/bookings/0b8f3c3e-7a52-4f6e-9a1d-2f6c1d5e8a90
+
+You get this email because you host this event.
+
+Sent by Scheduler.",
+}
+`;
+
 exports[`every registry key > booking.reminder matches its reviewed snapshot 1`] = `
 {
   "subject": "Reminder: 30-minute intro in 1 hour",

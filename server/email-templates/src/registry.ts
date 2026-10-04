@@ -12,6 +12,7 @@ import { AccountVerifyEmail } from './templates/account-verify-email';
 import { BookingCancelled } from './templates/booking-cancelled';
 import { BookingConfirmedInvitee } from './templates/booking-confirmed-invitee';
 import { BookingConfirmedOwner } from './templates/booking-confirmed-owner';
+import { BookingNeedsAttention } from './templates/booking-needs-attention';
 import { BookingReminder } from './templates/booking-reminder';
 import { BookingRescheduled } from './templates/booking-rescheduled';
 
@@ -82,6 +83,13 @@ export const registry = {
     schemas.bookingCancelledSchema,
     'TRANSACTIONAL',
     (d) => `Cancelled: ${d.eventTitle} with ${withWhom(d)}`,
+  ),
+  'booking.needs-attention': def(
+    BookingNeedsAttention,
+    schemas.bookingNeedsAttentionSchema,
+    'TRANSACTIONAL',
+    (d) =>
+      `${d.reason === 'moved' ? 'Moved' : 'Deleted'} in Google Calendar: ${d.eventTitle} with ${d.inviteeName}`,
   ),
   'booking.reminder': def(
     BookingReminder,

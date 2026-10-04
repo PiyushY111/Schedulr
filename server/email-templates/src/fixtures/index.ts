@@ -47,6 +47,14 @@ export const fixtures = {
     previousStartUtc: '2026-10-05T04:30:00Z',
     previousEndUtc: '2026-10-05T05:00:00Z',
   } satisfies Input<typeof schemas.bookingRescheduledSchema>,
+  'booking.needs-attention': {
+    ...meeting,
+    recipientTimeZone: 'Asia/Kolkata',
+    bookingUrl,
+    reason: 'moved',
+    googleStartUtc: '2026-10-06T06:30:00Z',
+    googleEndUtc: '2026-10-06T07:00:00Z',
+  } satisfies Input<typeof schemas.bookingNeedsAttentionSchema>,
   'booking.cancelled': {
     ...meeting,
     audience: 'invitee',
