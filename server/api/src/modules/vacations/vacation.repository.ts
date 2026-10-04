@@ -1,4 +1,6 @@
 import { fromIsoDate, toIsoDate } from '@scheduler/db';
+import { fromDbInstant, toDbInstant } from '@scheduler/scheduling';
+import type { Interval } from '@scheduler/scheduling';
 
 import type { Database } from '../../lib/db';
 import { translateDbError } from '../../lib/db-errors';
@@ -61,6 +63,35 @@ export function createVacationRepository(prisma: Database, logger?: Logger) {
           orderBy: { startDate: 'asc' },
         })
       ).map(viewOf),
+
+    /** The period covering `today` (owner-local), if any: the public profile's banner. */
+    current: async (ownerId: string, today: string): Promise<VacationView | null> => {
+      const row = await prisma.vacationPeriod.findFirst({
+        where: { ownerId, startDate: { lte: fromIsoDate(today) }, endDate: { gte: fromIsoDate(today) } },
+        select: VACATION_FIELDS,
+      });
+      return row === null ? null : viewOf(row);
+    },
+
+    /** The owner's active bookings starting inside `range` (kept, but listed as a warning). */
+    activeBookingsIn: async (ownerId: string, range: Interval) =>
+      (
+        await prisma.booking.findMany({
+          where: {
+            hostId: ownerId,
+            status: { in: ['PENDING', 'CONFIRMED'] },
+            startUtc: { gte: toDbInstant(range.start), lt: toDbInstant(range.end) },
+          },
+          select: { uid: true, startUtc: true, title: true },
+          orderBy: { startUtc: 'asc' },
+          take: 100,
+        })
+      ).map((row) => ({ uid: row.uid, start: fromDbInstant(row.startUtc), title: row.title })),
+
+    /** The owner's IANA zone: vacation dates are calendar dates there. */
+    ownerTimeZone: async (ownerId: string): Promise<string | null> =>
+      (await prisma.user.findUnique({ where: { id: ownerId }, select: { timeZone: true } }))
+        ?.timeZone ?? null,
 
     async create(ownerId: string, vacation: NewVacation): Promise<VacationView> {
       try {
