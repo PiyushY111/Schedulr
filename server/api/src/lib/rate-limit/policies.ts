@@ -1,0 +1,68 @@
+import type { RateLimitPolicy } from './limiter';
+
+const SECOND_MS = 1_000;
+const MINUTE_MS = 60 * SECOND_MS;
+const HOUR_MS = 60 * MINUTE_MS;
+
+const policy = (
+  name: string,
+  limit: number,
+  windowMs: number,
+  onRedisError: RateLimitPolicy['onRedisError'],
+): RateLimitPolicy => ({ name, limit, windowMs, onRedisError });
+
+/**
+ * Every request limit (Phase 8 M1). Auth and booking writes fail closed when Redis is down;
+ * read-only public GETs and signed-in owner traffic fail open (decision D5). A policy with two
+ * keys (e.g. IP and email) is two entries, applied as two middlewares.
+ *
+ * The failed-login lockout (5 failures per email → 15 min) is separate: modules/auth/lockout.ts.
+ */
+export const POLICIES = {
+  /** Every anonymous prefix (`/public`, `/auth`, `/email`, `/csp-reports`, OAuth callbacks). */
+  globalIp: policy('global-ip', 600, MINUTE_MS, 'open'),
+
+  authLoginIp: policy('auth-login-ip', 10, 15 * MINUTE_MS, 'closed'),
+  authSignupIp: policy('auth-signup-ip', 5, HOUR_MS, 'closed'),
+  /** Verify resend, forgot password, change email: per address and per IP. */
+  authEmailSendEmail: policy('auth-email-send-email', 3, HOUR_MS, 'closed'),
+  authEmailSendIp: policy('auth-email-send-ip', 10, HOUR_MS, 'closed'),
+  /** Verify resend is signed in: keyed by user. */
+  authEmailSendUser: policy('auth-email-send-user', 3, HOUR_MS, 'closed'),
+  /** Emailed-token submissions (verify / reset): a reset costs an argon2 hash. */
+  authTokenUseIp: policy('auth-token-use-ip', 20, 15 * MINUTE_MS, 'closed'),
+  /** Google sign-in starts: each stores a 10-minute state in Redis. */
+  authGoogleStartIp: policy('auth-google-start-ip', 20, 15 * MINUTE_MS, 'closed'),
+
+  publicProfileIp: policy('public-profile-ip', 120, MINUTE_MS, 'open'),
+  /** The limit comes from PUBLIC_SLOTS_RATE_LIMIT_PER_MIN (Phase 4); 60 by default. */
+  publicSlotsIp: policy('public-slots-ip', 60, MINUTE_MS, 'open'),
+  /** Soft holds: stops one visitor from holding a whole calendar. */
+  publicHoldIp: policy('public-hold-ip', 20, MINUTE_MS, 'closed'),
+  publicBookingCreateIp: policy('public-booking-create-ip', 10, 10 * MINUTE_MS, 'closed'),
+  publicBookingCreateEvent: policy('public-booking-create-event', 100, HOUR_MS, 'closed'),
+  /** Manage page, reschedule, cancel and `.ics`: by token hash and by IP (two counters). */
+  publicManageToken: policy('public-manage-token', 30, 10 * MINUTE_MS, 'closed'),
+  publicManageIp: policy('public-manage-ip', 30, 10 * MINUTE_MS, 'closed'),
+
+  /** Reminder unsubscribe: open so an outage never blocks an opt-out. */
+  emailUnsubscribeIp: policy('email-unsubscribe-ip', 30, 10 * MINUTE_MS, 'open'),
+  cspReportsIp: policy('csp-reports-ip', 30, MINUTE_MS, 'open'),
+  /** Reserved for Phase 9 Google push callbacks (keyed by channel ID). */
+  webhooksIn: policy('webhooks-in', 120, MINUTE_MS, 'closed'),
+
+  ownerApiUser: policy('owner-api-user', 1200, MINUTE_MS, 'open'),
+  ownerUsernameCheckIp: policy('owner-username-check-ip', 60, MINUTE_MS, 'open'),
+  ownerAvatarUser: policy('owner-avatar-user', 10, HOUR_MS, 'open'),
+  ownerCalendarConnectUser: policy('owner-calendar-connect-user', 10, HOUR_MS, 'open'),
+  /** "Refresh now": each enqueues an import per calendar. */
+  ownerCalendarRefreshUser: policy('owner-calendar-refresh-user', 2, MINUTE_MS, 'open'),
+} as const satisfies Record<string, RateLimitPolicy>;
+
+export type PolicyName = keyof typeof POLICIES;
+
+/** GET of a write-protected resource: same counter and limit, but fails open (D5). */
+export const readOnly = (base: RateLimitPolicy): RateLimitPolicy => ({
+  ...base,
+  onRedisError: 'open',
+});

@@ -10,11 +10,17 @@ const UNKNOWN_IP = 'unknown';
 
 const unwrapMapped = (ip: string) => IPV4_MAPPED.exec(ip)?.[1] ?? ip;
 
-type IpSource = Pick<Request, 'ip'> & { socket: { remoteAddress?: string | undefined } };
+type IpSource = Pick<Request, 'ip'> & {
+  clientIp?: string | undefined;
+  socket: { remoteAddress?: string | undefined };
+};
 
-/** The client address. Express resolves X-Forwarded-For per `trust proxy` (TRUST_PROXY env). */
+/**
+ * The client address: `req.clientIp` when the resolver ran (it honours a trusted edge's
+ * CF-Connecting-IP), else Express's `req.ip` (X-Forwarded-For per TRUST_PROXY).
+ */
 export function clientIp(req: IpSource): string | undefined {
-  const ip = req.ip ?? req.socket.remoteAddress;
+  const ip = req.clientIp ?? req.ip ?? req.socket.remoteAddress;
   return ip === undefined ? undefined : unwrapMapped(ip);
 }
 
