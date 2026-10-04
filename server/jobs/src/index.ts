@@ -21,7 +21,9 @@ export type {
   EnsureMeetLinkPayload,
   FullImportPayload,
   FullImportReason,
+  FullResyncPayload,
   IncrementalSyncPayload,
+  ReconcileCalendarPayload,
   SyncCalendarListPayload,
   WatchStartPayload,
   WatchStopPayload,
@@ -35,7 +37,9 @@ export {
 export {
   enqueueCalendarListSync,
   enqueueFullImport,
+  enqueueFullResync,
   enqueueIncrementalSync,
+  enqueueReconcileCalendar,
   enqueueWatchStart,
   enqueueWatchStop,
 } from './producers/calendar-sync';

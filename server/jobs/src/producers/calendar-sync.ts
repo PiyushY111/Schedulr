@@ -81,3 +81,25 @@ export const enqueueIncrementalSync = (queue: CalendarSyncQueue, calendarId: str
       },
     },
   );
+
+/** Phase 9 M2: after a 410, one pending full resync per calendar (later 410s join it). */
+export const enqueueFullResync = (queue: CalendarSyncQueue, calendarId: string) =>
+  enqueue(
+    queue,
+    'full-resync',
+    { calendarId },
+    { ...calendarSyncJobOptions, deduplication: { id: calendarSyncDedupeIds.resync(calendarId) } },
+  );
+
+/** Phase 9 M3: the nightly backstop for one calendar; repeated runs the same day are one job. */
+export const enqueueReconcileCalendar = (
+  queue: CalendarSyncQueue,
+  calendarId: string,
+  now: number,
+) =>
+  enqueue(
+    queue,
+    'reconcile-calendar',
+    { calendarId },
+    { ...calendarSyncJobOptions, jobId: calendarSyncJobIds.reconcile(calendarId, now) },
+  );

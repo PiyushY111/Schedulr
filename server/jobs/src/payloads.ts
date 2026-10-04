@@ -6,8 +6,13 @@ import {
   cancelEventSchema,
   ensureMeetLinkSchema,
   fullImportSchema,
+  fullResyncSchema,
   incrementalSyncSchema,
+  reconcileAllSchema,
+  reconcileCalendarSchema,
   refreshAllSchema,
+  renewChannelsSchema,
+  safetyPollSchema,
   syncCalendarListSchema,
   watchStartSchema,
   watchStopSchema,
@@ -70,6 +75,14 @@ export const jobPayloadSchemas = {
     'watch-start': watchStartSchema,
     'watch-stop': watchStopSchema,
     incremental: incrementalSyncSchema,
+    'full-resync': fullResyncSchema,
+    /** Hourly: replace channels expiring within a day, open missing ones. */
+    'renew-channels': renewChannelsSchema,
+    /** Hourly: an incremental sync for calendars whose channel is healthy (decision D5). */
+    'safety-poll': safetyPollSchema,
+    /** Daily: one `reconcile-calendar` per conflict calendar. */
+    reconcile: reconcileAllSchema,
+    'reconcile-calendar': reconcileCalendarSchema,
   },
   'calendar-write': {
     'upsert-event': calendarWriteSnapshotSchema,

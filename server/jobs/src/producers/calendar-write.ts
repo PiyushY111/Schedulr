@@ -14,10 +14,18 @@ interface CalendarWriteQueue {
  * Puts a booking version on the destination calendar. The job id is per version: enqueuing the
  * same version twice is a no-op, and a newer version gets its own job (Phase 6 outbox, dev CLI).
  */
-export const enqueueCalendarUpsert = (queue: CalendarWriteQueue, snapshot: CalendarWriteSnapshot) =>
+export const enqueueCalendarUpsert = (
+  queue: CalendarWriteQueue,
+  snapshot: CalendarWriteSnapshot,
+  /** Phase 9 M3: an owner-requested re-write of the same version gets its own job. */
+  { restoreRequestedAt }: { restoreRequestedAt?: number | undefined } = {},
+) =>
   enqueue(queue, 'upsert-event', snapshot, {
     ...calendarWriteJobOptions,
-    jobId: calendarWriteJobIds.upsert(snapshot.bookingId, snapshot.version),
+    jobId:
+      restoreRequestedAt === undefined
+        ? calendarWriteJobIds.upsert(snapshot.bookingId, snapshot.version)
+        : calendarWriteJobIds.restore(snapshot.bookingId, snapshot.version, restoreRequestedAt),
   });
 
 export const enqueueCalendarCancel = (queue: CalendarWriteQueue, payload: CancelEventPayload) =>

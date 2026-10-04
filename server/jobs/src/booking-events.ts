@@ -8,6 +8,8 @@ export const BOOKING_EVENT_TYPES = [
   'booking.created',
   'booking.rescheduled',
   'booking.cancelled',
+  /** Phase 9 M3: the owner kept a booking whose Google event was moved/deleted: write it back. */
+  'booking.calendar-restore',
 ] as const;
 export type BookingEventType = (typeof BOOKING_EVENT_TYPES)[number];
 
@@ -38,6 +40,7 @@ export const bookingEventPayloadSchemas = {
     links: encryptedLinksSchema.optional(),
   }),
   'booking.cancelled': z.strictObject({ ...base, cancelledBy: z.enum(['owner', 'invitee']) }),
+  'booking.calendar-restore': z.strictObject({ ...base, requestedAt: z.int().nonnegative() }),
 } as const satisfies Record<BookingEventType, z.ZodType>;
 
 export type BookingEventPayload<T extends BookingEventType> = z.infer<

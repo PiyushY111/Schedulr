@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { bookingEventPayloadSchemas, bookingJobIds, isBookingEventType } from '../booking-events';
+import { calendarWriteJobIds } from '../calendar';
+import { QueueName } from '../names';
 import { parseJobPayload } from '../payloads';
+import { enqueueCalendarUpsert } from '../producers/calendar-write';
 
 const BOOKING = '0b1c8a1e-3f7e-4c1a-9b7a-2a4f8f7b9c10';
 const HOST = '11111111-1111-4111-8111-111111111111';
@@ -72,5 +75,56 @@ describe('booking side-effect jobs', () => {
     expect(parseJobPayload('maintenance', 'purge-domain-events', { olderThanDays: 7 })).toEqual({
       olderThanDays: 7,
     });
+  });
+});
+
+describe('Phase 9 M3: restoring a booking’s Google event', () => {
+  const ID = '0b1c8a1e-3f7e-4c1a-9b7a-2a4f8f7b9c10';
+
+  it('is a booking event that carries when the owner asked (so each request is its own write)', () => {
+    expect(isBookingEventType('booking.calendar-restore')).toBe(true);
+    expect(
+      bookingEventPayloadSchemas['booking.calendar-restore'].parse({
+        bookingId: ID,
+        hostId: ID,
+        version: 2,
+        requestedAt: 1_000,
+      }),
+    ).toMatchObject({ requestedAt: 1_000 });
+    expect(() =>
+      bookingEventPayloadSchemas['booking.calendar-restore'].parse({
+        bookingId: ID,
+        hostId: ID,
+        version: 2,
+      }),
+    ).toThrow();
+  });
+
+  it('writes under a job id of its own, never absorbed by the version’s earlier write', async () => {
+    const queue = { name: QueueName.CALENDAR_WRITE, add: vi.fn(() => Promise.resolve(undefined)) };
+    const snapshot = {
+      bookingId: ID,
+      version: 2,
+      userId: ID,
+      event: {
+        summary: 'Intro',
+        description: '',
+        start: 1_000,
+        end: 2_000,
+        timeZone: 'UTC',
+        attendees: [],
+        location: null,
+        conference: null,
+      },
+    };
+
+    await enqueueCalendarUpsert(queue, snapshot);
+    await enqueueCalendarUpsert(queue, snapshot, { restoreRequestedAt: 5_000 });
+
+    const ids = queue.add.mock.calls.map((call: unknown[]) => (call[2] as { jobId: string }).jobId);
+    expect(ids[0]).toBe(calendarWriteJobIds.upsert(ID, 2));
+    expect(ids[1]).toBe(calendarWriteJobIds.restore(ID, 2, 5_000));
+    expect(ids[1]).not.toBe(ids[0]);
+    expect(ids[1]).not.toContain(':');
   });
 });

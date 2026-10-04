@@ -4,6 +4,7 @@ import { z } from 'zod';
 const jobId = (...parts: (string | number)[]) => parts.join('_');
 
 const MINUTE_MS = 60_000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
 const IMPORT_BUCKET_MS = 10 * MINUTE_MS;
 
 export const FULL_IMPORT_REASONS = ['initial', 'scheduled', 'manual', 'toggle'] as const;
@@ -22,12 +23,21 @@ export const refreshAllSchema = z.strictObject({});
 export const watchStartSchema = z.strictObject({ calendarId: z.uuid() });
 export const watchStopSchema = z.strictObject({ calendarId: z.uuid() });
 export const incrementalSyncSchema = z.strictObject({ calendarId: z.uuid() });
+/** M2: the sync token was rejected (410): re-import the window and take a fresh token. */
+export const fullResyncSchema = z.strictObject({ calendarId: z.uuid() });
+/** M3: scheduler fan-outs (empty payloads) and the per-calendar nightly reconciliation. */
+export const renewChannelsSchema = z.strictObject({});
+export const safetyPollSchema = z.strictObject({});
+export const reconcileAllSchema = z.strictObject({});
+export const reconcileCalendarSchema = z.strictObject({ calendarId: z.uuid() });
 
 export type SyncCalendarListPayload = z.infer<typeof syncCalendarListSchema>;
 export type WatchStartPayload = z.infer<typeof watchStartSchema>;
 export type WatchStopPayload = z.infer<typeof watchStopSchema>;
 export type IncrementalSyncPayload = z.infer<typeof incrementalSyncSchema>;
 export type FullImportPayload = z.infer<typeof fullImportSchema>;
+export type FullResyncPayload = z.infer<typeof fullResyncSchema>;
+export type ReconcileCalendarPayload = z.infer<typeof reconcileCalendarSchema>;
 
 /**
  * A burst of Google notifications for one calendar becomes one sync: the first schedules it
@@ -39,6 +49,7 @@ export const INCREMENTAL_COALESCE_MS = 2000;
 export const calendarSyncDedupeIds = {
   watch: (calendarId: string) => jobId('watch', calendarId),
   incremental: (calendarId: string) => jobId('inc', calendarId),
+  resync: (calendarId: string) => jobId('resync', calendarId),
 };
 
 export const calendarSyncJobIds = {
@@ -50,6 +61,9 @@ export const calendarSyncJobIds = {
     reason === 'manual'
       ? jobId('fi', calendarId, 'm', Math.floor(now / MINUTE_MS))
       : jobId('fi', calendarId, Math.floor(now / IMPORT_BUCKET_MS)),
+  /** Phase 9 M3: one reconciliation per calendar per UTC day. */
+  reconcile: (calendarId: string, now: number) =>
+    jobId('rec', calendarId, Math.floor(now / DAY_MS)),
 };
 
 /**
@@ -117,6 +131,9 @@ export const calendarWriteJobIds = {
     jobId('cw', bookingId, `v${String(version)}`, 'upsert'),
   cancel: (bookingId: string, version: number) =>
     jobId('cw', bookingId, `v${String(version)}`, 'cancel'),
+  /** Phase 9 M3: re-writing the same version on the owner's request (one job per request). */
+  restore: (bookingId: string, version: number, requestedAt: number) =>
+    jobId('cw', bookingId, `v${String(version)}`, 'restore', requestedAt),
   meet: (bookingId: string, version: number) =>
     jobId('cw', bookingId, `v${String(version)}`, 'meet'),
 };

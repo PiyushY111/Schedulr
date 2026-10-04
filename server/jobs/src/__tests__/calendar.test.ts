@@ -4,7 +4,9 @@ import { calendarSyncJobIds, calendarWriteJobIds, INCREMENTAL_COALESCE_MS } from
 import { QueueName } from '../names';
 import { JobPayloadError, parseJobPayload } from '../payloads';
 import {
+  enqueueFullResync,
   enqueueIncrementalSync,
+  enqueueReconcileCalendar,
   enqueueWatchStart,
   enqueueWatchStop,
 } from '../producers/calendar-sync';
@@ -181,6 +183,56 @@ describe('Phase 9 push-sync jobs', () => {
   it('validates payloads', () => {
     expect(() =>
       parseJobPayload(QueueName.CALENDAR_SYNC, 'watch-start', { calendarId: 'x' }),
+    ).toThrow(JobPayloadError);
+  });
+});
+
+describe('Phase 9 M2/M3 sync jobs', () => {
+  const syncQueue = () => ({
+    name: QueueName.CALENDAR_SYNC,
+    add: vi.fn((_name: string, _data: unknown, _opts?: unknown) => Promise.resolve(undefined)),
+  });
+  const DAY = 86_400_000;
+
+  it('keeps one pending full resync per calendar, with the provider retry policy', async () => {
+    const queue = syncQueue();
+
+    await enqueueFullResync(queue, ID);
+
+    expect(queue.add).toHaveBeenCalledWith(
+      'full-resync',
+      { calendarId: ID },
+      expect.objectContaining({
+        attempts: 5,
+        deduplication: { id: `resync_${ID}` },
+      }),
+    );
+  });
+
+  it('reconciles a calendar at most once per UTC day', async () => {
+    const queue = syncQueue();
+    const morning = Date.UTC(2026, 9, 4, 3, 30);
+
+    await enqueueReconcileCalendar(queue, ID, morning);
+    await enqueueReconcileCalendar(queue, ID, morning + 2 * 3_600_000);
+    await enqueueReconcileCalendar(queue, ID, morning + DAY);
+
+    const ids = queue.add.mock.calls.map(([, , opts]) => (opts as { jobId: string }).jobId);
+    expect(ids[0]).toBe(ids[1]);
+    expect(ids[2]).not.toBe(ids[0]);
+    expect(ids.every((id) => !id.includes(':'))).toBe(true);
+    expect(calendarSyncJobIds.reconcile(ID, morning)).toBe(ids[0]);
+  });
+
+  it('accepts the new job payloads and rejects malformed ones', () => {
+    for (const name of ['renew-channels', 'safety-poll', 'reconcile'] as const) {
+      expect(parseJobPayload(QueueName.CALENDAR_SYNC, name, {})).toEqual({});
+    }
+    expect(parseJobPayload(QueueName.CALENDAR_SYNC, 'full-resync', { calendarId: ID })).toEqual({
+      calendarId: ID,
+    });
+    expect(() =>
+      parseJobPayload(QueueName.CALENDAR_SYNC, 'reconcile-calendar', { calendarId: 'nope' }),
     ).toThrow(JobPayloadError);
   });
 });
