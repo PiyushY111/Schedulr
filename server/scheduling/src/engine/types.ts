@@ -1,6 +1,8 @@
 import type { Interval } from '../intervals';
 import type { EpochMs, IanaZone, LocalDate, MinuteOfDay, Weekday } from '../time';
 
+import type { GlobalRulesContext } from './stages/rules/types';
+
 export interface WeeklyRule {
   weekday: Weekday;
   startMinute: MinuteOfDay;
@@ -48,6 +50,8 @@ export interface EngineInput {
   /** Starts of existing bookings, for the daily/weekly limits (Phase 6 fills this). */
   existingBookingStarts: readonly EpochMs[];
   settings: EngineSettings;
+  /** Phase 9: owner-wide rules, vacations and pause, applied last. Absent: none. */
+  globalRules?: GlobalRulesContext | undefined;
 }
 
 export interface Slot {

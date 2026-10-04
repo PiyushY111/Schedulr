@@ -27,6 +27,36 @@ const minuteRange = z
   .object({ startMinute: minute, endMinute: minute })
   .refine((r) => r.endMinute > r.startMinute, 'The range ends before it starts');
 const count = z.number().int().min(0);
+const weekdays = z.array(z.number().int().min(1).max(7));
+
+const globalRule = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('MAX_MEETINGS_PER_DAY'), config: z.object({ limit: count }) }),
+  z.object({ type: z.literal('MAX_MEETINGS_PER_WEEK'), config: z.object({ limit: count }) }),
+  z.object({ type: z.literal('MAX_MEETING_HOURS_PER_DAY'), config: z.object({ minutes: count }) }),
+  z.object({ type: z.literal('MEETING_FREE_WEEKDAYS'), config: z.object({ weekdays }) }),
+  z.object({
+    type: z.literal('FOCUS_BLOCK'),
+    config: z.object({
+      weekdays,
+      startMinute: minute,
+      endMinute: minute,
+      label: z.string().optional(),
+    }),
+  }),
+  z.object({ type: z.literal('MIN_GAP'), config: z.object({ minutes: count }) }),
+]);
+
+const globalRulesContext = z.object({
+  rules: z.array(globalRule),
+  ownerZone: zone,
+  weekStart: z.union([z.literal(1), z.literal(7)]),
+  existingBookings: z.array(interval),
+  vacations: z.array(z.object({ startDate: localDate, endDate: localDate })),
+  pausedAt: epochMs.nullable(),
+  bypassFocusBlocks: z.boolean(),
+  bufferBeforeMin: count,
+  bufferAfterMin: count,
+});
 
 export const engineInputSchema = z.object({
   now: epochMs,
@@ -65,4 +95,5 @@ export const engineInputSchema = z.object({
     weeklyLimit: count.nullable(),
     weekStart: z.union([z.literal(1), z.literal(7)]),
   }),
+  globalRules: globalRulesContext.optional(),
 }) satisfies z.ZodType<EngineInput>;

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { computeSlots } from '../compute-slots';
 
-import { BENCH_INPUT } from './fixtures/bench-input';
+import { BENCH_INPUT, BENCH_INPUT_WITH_RULES } from './fixtures/bench-input';
 
 /** 50 ms locally; CI sets BENCH_BUDGET_MS=100 for noisy runners. */
 // Test-only knob (the package source never reads env).
@@ -27,6 +27,19 @@ describe('computeSlots performance', () => {
     });
 
     expect(computeSlots(BENCH_INPUT).length).toBeGreaterThan(500);
+    expect(median(times)).toBeLessThan(BUDGET_MS);
+  });
+
+  it('stays under the budget with every global rule active (Phase 9)', () => {
+    for (let i = 0; i < WARM_UP; i += 1) computeSlots(BENCH_INPUT_WITH_RULES);
+
+    const times = Array.from({ length: RUNS }, () => {
+      const started = performance.now();
+      computeSlots(BENCH_INPUT_WITH_RULES);
+      return performance.now() - started;
+    });
+
+    expect(computeSlots(BENCH_INPUT_WITH_RULES).length).toBeGreaterThan(100);
     expect(median(times)).toBeLessThan(BUDGET_MS);
   });
 });

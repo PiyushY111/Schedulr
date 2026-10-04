@@ -1,6 +1,7 @@
 import { DAY_MS } from '../time';
 
 import { EngineInputError } from './errors';
+import { applyGlobalRules } from './stages/apply-global-rules';
 import { applyLimits } from './stages/apply-limits';
 import { applyNoticeAndWindow } from './stages/apply-notice-and-window';
 import { applyOverrides } from './stages/apply-overrides';
@@ -48,5 +49,6 @@ export function computeSlots(input: EngineInput): Slot[] {
     range,
   );
   const slots = chopIntoSlots(bookable, settings.durationMin, settings.slotStepMin, zone);
-  return applyLimits(slots, input.existingBookingStarts, settings, zone);
+  const limited = applyLimits(slots, input.existingBookingStarts, settings, zone);
+  return input.globalRules === undefined ? limited : applyGlobalRules(limited, input.globalRules);
 }

@@ -9,3 +9,13 @@ export { subtractBusy } from './stages/subtract-busy';
 export { applyNoticeAndWindow, windowBounds } from './stages/apply-notice-and-window';
 export { chopIntoSlots } from './stages/chop-into-slots';
 export { applyLimits } from './stages/apply-limits';
+export { applyGlobalRules } from './stages/apply-global-rules';
+export { checkBookingRules } from './check-booking-rules';
+export { focusIntervalOn } from './stages/rules/focus-blocks';
+export type {
+  EngineGlobalRule,
+  EngineGlobalRuleType,
+  GlobalRulesContext,
+  RuleViolation,
+  VacationRange,
+} from './stages/rules/types';
