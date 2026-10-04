@@ -1,18 +1,27 @@
 import { zodResolver } from '@hookform/resolvers/zod';
+import { useQueryClient } from '@tanstack/react-query';
 import * as React from 'react';
 import { useForm } from 'react-hook-form';
 import type { FieldPath, Resolver } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
 
-import type { BookingConfirmation, BookingRequest, PublicEventPage } from '@scheduler/shared';
+import type {
+  BookingConfirmation,
+  BookingRequest,
+  BotCheck,
+  PublicEventPage,
+} from '@scheduler/shared';
 import { Button, Label, Textarea } from '@scheduler/ui';
 
 import { FormAlert, TextField } from '../../../components/form-field.tsx';
 import { ApiError } from '../../../lib/api-client.ts';
+import { now } from '../../../lib/clock.ts';
 import { formErrorMessage, serverFieldErrors } from '../../../lib/form-errors.ts';
 import type { IanaZone } from '../../../lib/time.ts';
+import { useSecondsUntil } from '../../../lib/use-seconds-until.ts';
 import { nextSlotsOf, useCreateBooking } from '../api/bookings.ts';
 import type { NextSlot } from '../api/bookings.ts';
+import { publicEventQuery } from '../api/queries.ts';
 import { redirectTarget } from '../lib/calendar-links.ts';
 import { saveConfirmation } from '../lib/confirmation-store.ts';
 import type { ConfirmedBooking } from '../lib/confirmation-store.ts';
@@ -25,8 +34,10 @@ import { AttemptKey } from '../lib/idempotency.ts';
 import { leavePage } from '../lib/leave-page.ts';
 
 import { GuestEmailsField } from './guest-emails-field.tsx';
+import { HoneypotField } from './honeypot-field.tsx';
 import { QuestionField } from './question-field.tsx';
 import { SlotTakenDialog } from './slot-taken-dialog.tsx';
+import { TurnstileWidget } from './turnstile-widget.tsx';
 
 interface BookingFormProps {
   page: PublicEventPage;
@@ -44,6 +55,9 @@ interface BookingFormProps {
 
 /** Codes meaning "this time is gone" without alternatives to offer. */
 const GONE = new Set(['SLOT_UNAVAILABLE', 'SLOT_HELD', 'BOOKING_LIMIT_REACHED']);
+const MS_PER_SECOND = 1000;
+/** Retry-After was missing: wait this long before allowing another attempt. */
+const DEFAULT_RETRY_SEC = 30;
 
 interface ServerIssue {
   path: (string | number)[];
@@ -58,6 +72,16 @@ function issuesOf(error: ApiError): ServerIssue[] {
       Array.isArray((issue as ServerIssue).path) &&
       typeof (issue as ServerIssue).message === 'string',
   );
+}
+
+function hasFieldIssues(error: ApiError): boolean {
+  return issuesOf(error).length > 0 || Object.keys(serverFieldErrors(error)).length > 0;
+}
+
+function submitLabel(pending: boolean, retrySeconds: number): string {
+  if (pending) return 'Booking…';
+  if (retrySeconds > 0) return `Try again in ${String(retrySeconds)}s`;
+  return 'Book';
 }
 
 /**
@@ -76,11 +100,20 @@ export function BookingForm({
   onSlotChange,
 }: BookingFormProps) {
   const { host, event } = page;
+  const botCheck = page.botCheck ?? null;
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const create = useCreateBooking();
   const attempt = React.useRef(new AttemptKey());
+  const honeypot = React.useRef<HTMLInputElement>(null);
   const [formError, setFormError] = React.useState<string>();
   const [taken, setTaken] = React.useState<NextSlot[]>();
+  const [turnstileToken, setTurnstileToken] = React.useState<string | null>(null);
+  const [turnstileReset, setTurnstileReset] = React.useState(0);
+  const [retryAt, setRetryAt] = React.useState<number>();
+  const retrySeconds = useSecondsUntil(retryAt);
+  const turnstileSiteKey = botCheck?.turnstileSiteKey ?? null;
+  const needsTurnstile = turnstileSiteKey !== null;
   const schema = React.useMemo(() => bookingFormSchema(page), [page]);
   const form = useForm<BookingFormValues, unknown, BookingFormOutput>({
     // The schema's input type is looser (unknown answers); the values fed to it are these.
@@ -127,6 +160,24 @@ export function BookingForm({
     if (first) document.getElementById(fieldDomId(fieldNameOf(first.path)))?.focus();
   };
 
+  /** The bot fields for this submit (Phase 8 M2); undefined when the API wants none. */
+  const botFields = (): BotCheck | undefined => {
+    if (botCheck === null) return undefined;
+    const website = honeypot.current?.value ?? '';
+    return {
+      formToken: botCheck.formToken,
+      ...(turnstileToken === null ? {} : { turnstileToken }),
+      ...(website === '' ? {} : { website }),
+    };
+  };
+
+  /** A Turnstile token is single-use: after any failed submit, solve a fresh one. */
+  const resetBotCheck = () => {
+    if (!needsTurnstile) return;
+    setTurnstileToken(null);
+    setTurnstileReset((count) => count + 1);
+  };
+
   const book = async (values: BookingFormOutput, start: string, holdId: string | undefined) => {
     setFormError(undefined);
     const body: BookingRequest = {
@@ -144,11 +195,13 @@ export function BookingForm({
         username: host.username,
         slug: event.slug,
         body,
+        bot: botFields(),
         idempotencyKey,
       });
       attempt.current.settle();
       succeed(confirmation, values.form.name);
     } catch (error) {
+      resetBotCheck();
       // No answer (network) or a server fault: the same attempt may have gone through, so a
       // retry keeps the key and gets that booking back instead of making a second one.
       if (!(error instanceof ApiError) || error.status === 0 || error.status >= 500) {
@@ -158,7 +211,17 @@ export function BookingForm({
       attempt.current.settle();
       if (error.code === 'SLOT_TAKEN') setTaken(nextSlotsOf(error.details));
       else if (GONE.has(error.code)) setFormError(`${error.message} Please pick another time.`);
-      else if (error.code === 'VALIDATION_FAILED') {
+      else if (error.code === 'RATE_LIMITED') {
+        const seconds = error.retryAfterSec ?? DEFAULT_RETRY_SEC;
+        setRetryAt(now() + seconds * MS_PER_SECOND);
+        setFormError('Too many booking attempts from your connection. Please wait a moment.');
+      } else if (error.code === 'VALIDATION_FAILED' && !hasFieldIssues(error)) {
+        // The bot guard never says which check failed. A fresh page token covers an expired form.
+        setFormError('Please try again.');
+        void queryClient.invalidateQueries({
+          queryKey: publicEventQuery(host.username, event.slug).queryKey,
+        });
+      } else if (error.code === 'VALIDATION_FAILED') {
         setFormError('Please check the highlighted fields.');
         applyServerIssues(error);
       } else setFormError(formErrorMessage(error));
@@ -168,7 +231,7 @@ export function BookingForm({
   const submit = form.handleSubmit((values) => book(values, startUtc, hold?.holdId));
 
   return (
-    <form noValidate className="space-y-5" onSubmit={(e) => void submit(e)}>
+    <form noValidate className="relative space-y-5" onSubmit={(e) => void submit(e)}>
       <FormAlert message={formError} />
       <TextField
         id={fieldDomId('form.name')}
@@ -244,8 +307,23 @@ export function BookingForm({
           <p className="text-sm text-destructive">{formState.errors.form.notes.message}</p>
         )}
       </div>
-      <Button type="submit" className="w-full" disabled={create.isPending}>
-        {create.isPending ? 'Booking…' : 'Book'}
+      {botCheck !== null && <HoneypotField ref={honeypot} />}
+      {turnstileSiteKey !== null && (
+        <TurnstileWidget
+          siteKey={turnstileSiteKey}
+          cData={event.slug}
+          resetKey={turnstileReset}
+          onToken={setTurnstileToken}
+        />
+      )}
+      <Button
+        type="submit"
+        className="w-full"
+        disabled={
+          create.isPending || retrySeconds > 0 || (needsTurnstile && turnstileToken === null)
+        }
+      >
+        {submitLabel(create.isPending, retrySeconds)}
       </Button>
       <SlotTakenDialog
         open={taken !== undefined}

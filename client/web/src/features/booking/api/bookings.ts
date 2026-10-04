@@ -1,7 +1,7 @@
 import { useMutation } from '@tanstack/react-query';
 
 import { HOLD_SESSION_HEADER, IDEMPOTENCY_KEY_HEADER } from '@scheduler/shared';
-import type { BookingConfirmation, BookingRequest } from '@scheduler/shared';
+import type { BookingConfirmation, BookingRequest, BotCheck } from '@scheduler/shared';
 
 import { apiClient } from '../../../lib/api-client.ts';
 import { useHoldSession } from '../hooks/use-hold-session.ts';
@@ -10,16 +10,20 @@ export interface CreateBookingInput {
   username: string;
   slug: string;
   body: BookingRequest;
+  /** Phase 8 M2: sent beside the booking, outside the Idempotency-Key's request hash. */
+  bot?: BotCheck | undefined;
   idempotencyKey: string;
 }
 
 export function useCreateBooking() {
   const session = useHoldSession();
   return useMutation({
-    mutationFn: ({ username, slug, body, idempotencyKey }: CreateBookingInput) =>
+    // The form shows its own Retry-After countdown: no global toast.
+    meta: { handlesRateLimit: true },
+    mutationFn: ({ username, slug, body, bot, idempotencyKey }: CreateBookingInput) =>
       apiClient.post<BookingConfirmation>(
         `/public/bookings/${encodeURIComponent(username)}/${encodeURIComponent(slug)}`,
-        body,
+        bot === undefined ? body : { ...body, bot },
         { headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey, [HOLD_SESSION_HEADER]: session } },
       ),
   });
