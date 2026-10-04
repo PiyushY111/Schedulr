@@ -23,6 +23,7 @@
   },
   "dependencies": {
     "@scheduler/scheduling": "workspace:*",
+    "date-holidays": "3.37.0",
     "jose": "6.2.12",
     "msw": "2.15.0",
     "openid-client": "6.8.8",

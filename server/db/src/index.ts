@@ -1,6 +1,8 @@
 export { createPrismaClient } from './client';
 export type { PrismaClientOptions } from './client';
 export { ensureDefaultSchedule } from './default-schedule';
+export { holidayKeyPrefix, upsertHolidayOverrides } from './holiday-overrides';
+export type { HolidayOverrideRow } from './holiday-overrides';
 export { fromIsoDate, toIsoDate } from './iso-date';
 export { hasSchemaDrift, runMigrations } from './migrate';
 export {
