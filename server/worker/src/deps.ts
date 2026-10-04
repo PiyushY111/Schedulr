@@ -4,10 +4,13 @@ import type { Redis } from 'ioredis';
 import {
   createEmailQueue,
   createOutboxSweeper,
+  createReminderQueue,
+  createReminderScheduler,
   createSendEmail,
   createSendLockProbe,
   templateRenderer,
 } from '@scheduler/email-engine';
+import { createPrismaReminderStore } from '@scheduler/email-engine/reminder-store';
 import { createPrismaEmailStore } from '@scheduler/email-engine/store';
 import {
   createQueue,
@@ -22,7 +25,7 @@ import {
   waitForRedis,
   WORKER_QUEUE_NAMES,
 } from '@scheduler/jobs';
-import type { EmailQueueLike } from '@scheduler/jobs';
+import type { EmailQueueLike, RemindersQueueLike } from '@scheduler/jobs';
 import { createTokenCipher, parseKeyring } from '@scheduler/shared/crypto';
 import type { WorkerEnv } from '@scheduler/shared/env';
 
@@ -30,7 +33,11 @@ import { createWorkerCalendarBackend } from './calendar-backend';
 import { systemClock } from './lib/clock';
 import { createDatabase, type Database } from './lib/db';
 import { createLogger, type Logger } from './logger';
-import { createMaintenanceProcessor, createEmailProcessor, remindersProcessor } from './processors';
+import {
+  createEmailProcessor,
+  createMaintenanceProcessor,
+  createRemindersProcessor,
+} from './processors';
 import { createBookingEffectsRepository } from './processors/booking-effects/repository';
 import { createBookingWriteSink } from './processors/booking-effects/sink';
 import { createBookingEmailHandler } from './processors/booking-email';
@@ -44,6 +51,7 @@ import { createOutboxRelayProcessor } from './processors/outbox-relay';
 import {
   registerCalendarSchedulers,
   registerEmailSweeper,
+  registerReminderRecovery,
   registerOutboxRelay,
   registerSchedulers,
 } from './schedulers/register';
@@ -133,6 +141,13 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
       domain: env.EMAIL_DEFAULT_DOMAIN,
     },
   });
+  const reminderStore = createPrismaReminderStore(prisma);
+  const reminderScheduler = createReminderScheduler({
+    store: reminderStore,
+    queue: createReminderQueue(queueFor(QueueName.REMINDERS) as unknown as RemindersQueueLike),
+    clock,
+    logger,
+  });
   const sweepOutbox = createOutboxSweeper({
     store: emailStore,
     queue: deliveryQueue,
@@ -169,7 +184,18 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
       }),
       sweepOutbox,
     }),
-    [QueueName.REMINDERS]: remindersProcessor,
+    [QueueName.REMINDERS]: createRemindersProcessor({
+      repository: bookingEffects,
+      sendEmail,
+      store: reminderStore,
+      scheduler: reminderScheduler,
+      clock,
+      settings: {
+        webUrl: env.WEB_PUBLIC_URL,
+        senderName: env.EMAIL_FROM_NAME,
+        unsubscribeSecret: env.EMAIL_UNSUBSCRIBE_SECRET,
+      },
+    }),
     [QueueName.CALENDAR_SYNC]: createCalendarSyncProcessor({
       repository: calendarSyncRepository,
       provider: calendar.provider,
@@ -190,6 +216,16 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
         email: (payload) => enqueueBookingEmail(queueFor(QueueName.EMAIL), payload),
         invalidate: (hostId, eventId) =>
           enqueueAvailabilityInvalidate(queueFor(QueueName.MAINTENANCE), hostId, eventId),
+        reminders: (effect) => {
+          switch (effect.action) {
+            case 'schedule':
+              return reminderScheduler.schedule(effect.bookingId);
+            case 'reschedule':
+              return reminderScheduler.reschedule(effect.previousBookingId, effect.bookingId);
+            case 'cancel':
+              return reminderScheduler.cancel(effect.bookingId);
+          }
+        },
       },
     }),
   };
@@ -222,6 +258,7 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
     await registerSchedulers(maintenanceQueue, logger);
     await registerOutboxRelay(queueFor(QueueName.DOMAIN_EVENTS) as unknown as Queue, logger);
     await registerEmailSweeper(queueFor(QueueName.EMAIL) as unknown as Queue, logger);
+    await registerReminderRecovery(queueFor(QueueName.REMINDERS) as unknown as Queue, logger);
     await registerCalendarSchedulers(
       calendarSyncQueue as unknown as Queue,
       env.BUSY_REFRESH_INTERVAL_MIN,

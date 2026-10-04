@@ -16,6 +16,25 @@ export interface EffectSinks {
   cancelCalendar(payload: CancelEventPayload): Promise<unknown>;
   email(payload: BookingEmailPayload): Promise<unknown>;
   invalidate(hostId: string, eventId: string): Promise<unknown>;
+  /** Phase 7 M7: schedule, move or remove the booking's reminders. */
+  reminders(effect: ReminderEffect): Promise<unknown>;
+}
+
+export type ReminderEffect =
+  | { action: 'schedule'; bookingId: string }
+  | { action: 'reschedule'; previousBookingId: string; bookingId: string }
+  | { action: 'cancel'; bookingId: string };
+
+function reminderEffectOf(
+  type: BookingEventType,
+  bookingId: string,
+  previousBookingId: string | undefined,
+): ReminderEffect {
+  if (type === 'booking.cancelled') return { action: 'cancel', bookingId };
+  if (type === 'booking.rescheduled' && previousBookingId !== undefined) {
+    return { action: 'reschedule', previousBookingId, bookingId };
+  }
+  return { action: 'schedule', bookingId };
 }
 
 const EMAIL_KIND: Record<BookingEventType, BookingEmailKind> = {
@@ -99,5 +118,10 @@ export async function fanOut(row: OutboxRow, view: EffectsView, sinks: EffectSin
   for (const guest of rest.filter((attendee) => attendee.isGuest)) {
     await sinks.email({ ...base, audience: 'guest', to: guest.email });
   }
+  const previousBookingId =
+    'previousBookingId' in parsed.data && typeof parsed.data.previousBookingId === 'string'
+      ? parsed.data.previousBookingId
+      : undefined;
+  await sinks.reminders(reminderEffectOf(row.type, view.id, previousBookingId));
   await sinks.invalidate(view.hostId, row.id);
 }

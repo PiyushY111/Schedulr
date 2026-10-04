@@ -1,3 +1,3 @@
 export { createEmailProcessor } from './email';
 export { createMaintenanceProcessor, HEARTBEAT_KEY, HEARTBEAT_TTL_SECONDS } from './maintenance';
-export { remindersProcessor } from './reminders';
+export { createRemindersProcessor } from './reminders';

@@ -113,3 +113,29 @@ export async function registerEmailSweeper(emailQueue: Queue, logger: Logger): P
     'Registered the email outbox sweeper',
   );
 }
+
+export const REMINDER_RECOVERY_SCHEDULER_ID = 'reminders:recover';
+/** Phase 7 M7: reminders Redis lost are back within 15 minutes. */
+export const REMINDER_RECOVERY_EVERY_MS = 15 * 60_000;
+/** The run on worker boot (a fixed id: concurrent boots queue it once). */
+export const REMINDER_RECOVERY_BOOT_JOB_ID = 'recover-boot';
+
+export async function registerReminderRecovery(
+  remindersQueue: Queue,
+  logger: Logger,
+): Promise<void> {
+  await remindersQueue.upsertJobScheduler(
+    REMINDER_RECOVERY_SCHEDULER_ID,
+    { every: REMINDER_RECOVERY_EVERY_MS },
+    { name: 'recover', data: {}, opts: { removeOnComplete: true, removeOnFail: 100 } },
+  );
+  await remindersQueue.add(
+    'recover',
+    {},
+    { jobId: REMINDER_RECOVERY_BOOT_JOB_ID, removeOnComplete: true, removeOnFail: true },
+  );
+  logger.info(
+    { scheduler: REMINDER_RECOVERY_SCHEDULER_ID, everyMs: REMINDER_RECOVERY_EVERY_MS },
+    'Registered reminder recovery (and queued a run for this boot)',
+  );
+}

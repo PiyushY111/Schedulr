@@ -32,7 +32,7 @@ import { getTestPrisma, getTestRedis, silentLogger } from '../../../__tests__/he
 import { fixedClock } from '../../../lib/clock';
 import { createBookingEmailHandler, WaitingForMeetLinkError } from '../../booking-email';
 import { createOutboxRelayProcessor } from '../../outbox-relay';
-import type { EffectSinks } from '../fan-out';
+import type { EffectSinks, ReminderEffect } from '../fan-out';
 import { createBookingEffectsRepository } from '../repository';
 import { createBookingWriteSink } from '../sink';
 
@@ -59,6 +59,7 @@ function recorder() {
     cancels: [] as CancelEventPayload[],
     emails: [] as BookingEmailPayload[],
     invalidations: [] as string[],
+    reminders: [] as ReminderEffect[],
   };
   const sinks: EffectSinks = {
     upsertCalendar: (s) => Promise.resolve(calls.upserts.push(s)),
@@ -66,6 +67,7 @@ function recorder() {
     email: (p) => Promise.resolve(calls.emails.push(p)),
     invalidate: (hostId, eventId) =>
       Promise.resolve(calls.invalidations.push(`${hostId}:${eventId}`)),
+    reminders: (effect) => Promise.resolve(calls.reminders.push(effect)),
   };
   return { calls, sinks };
 }
@@ -184,6 +186,7 @@ describe('outbox relay', () => {
     expect(calls.emails[0]?.links).toEqual({ manage: 'v1.x.y.z', ics: 'v1.a.b.c' });
     expect(calls.emails[1]?.links).toBeUndefined();
     expect(calls.invalidations).toEqual([`${ownerId}:${event.id}`]);
+    expect(calls.reminders).toEqual([{ action: 'schedule', bookingId: row.id }]);
     expect(
       (await prisma.domainEvent.findUniqueOrThrow({ where: { id: event.id } })).publishedAt,
     ).not.toBeNull();
@@ -263,6 +266,24 @@ describe('outbox relay', () => {
     expect(await prisma.domainEvent.findUniqueOrThrow({ where: { id: failing.id } })).toMatchObject(
       { publishedAt: null, attempts: 1 },
     );
+  });
+});
+
+describe('reminder effects (Phase 7 M7)', () => {
+  it('a reschedule moves the reminders from the old booking to the new one; a cancel removes them', async () => {
+    const repository = createBookingEffectsRepository(prisma);
+    const old = await booking();
+    const moved = await booking();
+    await outbox(moved.id, 'booking.rescheduled', { previousBookingId: old.id });
+    await outbox(moved.id, 'booking.cancelled', { cancelledBy: 'invitee' });
+    const { calls, sinks } = recorder();
+
+    await createOutboxRelayProcessor({ repository, sinks })(relayJob, context());
+
+    expect(calls.reminders).toEqual([
+      { action: 'reschedule', previousBookingId: old.id, bookingId: moved.id },
+      { action: 'cancel', bookingId: moved.id },
+    ]);
   });
 });
 

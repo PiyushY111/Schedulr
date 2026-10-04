@@ -30,16 +30,11 @@ export const STALE_ON_CANCEL = [
 
 const isWebLink = (href: string | null) => href !== null && /^https?:\/\//.test(href);
 
-/** The template, data and envelope for one booking email (all values resolved for the reader). */
-export function bookingEmailInput({
-  payload,
-  view,
-  manageUrl,
-  calendar,
-  settings,
-}: BookingEmailContext): SendEmailInput<TemplateKey> {
-  const forOwner = payload.audience === 'owner';
-  const invitee = view.attendees.find((attendee) => !attendee.isGuest) ?? view.attendees[0];
+export const inviteeOf = (view: EffectsView) =>
+  view.attendees.find((attendee) => !attendee.isGuest) ?? view.attendees[0];
+
+/** The fields every booking email shares, resolved for the reader (owner or invitee side). */
+export function meetingOf(view: EffectsView, forOwner: boolean) {
   const where = resolveLocation(
     view.location.location,
     {
@@ -49,10 +44,10 @@ export function bookingEmailInput({
     },
     forOwner ? 'host' : 'invitee',
   );
-  const meeting = {
+  return {
     eventTitle: view.title,
     hostName: view.hostName,
-    inviteeName: invitee?.name ?? 'Invitee',
+    inviteeName: inviteeOf(view)?.name ?? 'Invitee',
     startUtc: toIsoUtc(view.start),
     endUtc: toIsoUtc(view.end),
     recipientTimeZone: forOwner ? view.hostTimeZone : view.inviteeTimeZone,
@@ -63,6 +58,26 @@ export function bookingEmailInput({
         : { text: where.text, url: isWebLink(where.href) ? where.href : null },
     linkPending: view.location.location?.kind === 'google_meet' && view.meetingUrl === null,
   } as const;
+}
+
+/** Invitee mail is "<host> via <sender>" and replies go to the host; owner mail replies go to the invitee. */
+export function senderOf(view: EffectsView, forOwner: boolean, senderName: string) {
+  return forOwner
+    ? { replyTo: inviteeOf(view)?.email }
+    : { fromName: `${view.hostName} via ${senderName}`, replyTo: view.hostEmail };
+}
+
+/** The template, data and envelope for one booking email (all values resolved for the reader). */
+export function bookingEmailInput({
+  payload,
+  view,
+  manageUrl,
+  calendar,
+  settings,
+}: BookingEmailContext): SendEmailInput<TemplateKey> {
+  const forOwner = payload.audience === 'owner';
+  const invitee = inviteeOf(view);
+  const meeting = meetingOf(view, forOwner);
   const owner = {
     audience: 'owner',
     bookingUrl: `${settings.webUrl}/app/bookings?booking=${view.uid}`,
@@ -72,13 +87,11 @@ export function bookingEmailInput({
   const audienceKey: DedupeAudience =
     payload.audience === 'guest' ? `guest:${payload.to.toLowerCase()}` : payload.audience;
   const envelope = {
+    ...senderOf(view, forOwner, settings.senderName),
     to: { email: payload.to, ...(forOwner ? { name: view.hostName } : {}) },
     category: 'TRANSACTIONAL',
     bookingId: view.id,
     calendar,
-    ...(forOwner
-      ? { replyTo: invitee?.email }
-      : { fromName: `${view.hostName} via ${settings.senderName}`, replyTo: view.hostEmail }),
   } as const;
   const previous = view.previous ?? { start: view.start, end: view.end };
   const cancel = {

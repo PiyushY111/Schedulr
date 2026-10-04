@@ -13,6 +13,10 @@ import {
   registerCalendarSchedulers,
   registerEmailSweeper,
   registerOutboxRelay,
+  registerReminderRecovery,
+  REMINDER_RECOVERY_BOOT_JOB_ID,
+  REMINDER_RECOVERY_EVERY_MS,
+  REMINDER_RECOVERY_SCHEDULER_ID,
   registerSchedulers,
   SCHEDULER_IDS,
 } from '../schedulers/register';
@@ -180,5 +184,38 @@ describe('registerEmailSweeper', () => {
     expect(schedulers.map((s) => [s.key, s.name, Number(s.every)])).toEqual([
       [EMAIL_SWEEP_SCHEDULER_ID, 'sweep-outbox', EMAIL_SWEEP_EVERY_MS],
     ]);
+  });
+});
+
+describe('registerReminderRecovery', () => {
+  let redis: Redis;
+  let queue: Queue;
+
+  beforeAll(() => {
+    redis = getTestRedis();
+  });
+
+  afterAll(async () => {
+    await redis.quit();
+  });
+
+  beforeEach(async () => {
+    await flushTestRedis(redis);
+    queue = createTestQueue('reminders', redis);
+  });
+
+  afterEach(async () => {
+    await queue.close();
+  });
+
+  it('recovers every 15 minutes and once at boot, however often the worker restarts', async () => {
+    await registerReminderRecovery(queue, silentLogger);
+    await registerReminderRecovery(queue, silentLogger);
+
+    const schedulers = await queue.getJobSchedulers();
+    expect(schedulers.map((s) => [s.key, s.name, Number(s.every)])).toEqual([
+      [REMINDER_RECOVERY_SCHEDULER_ID, 'recover', REMINDER_RECOVERY_EVERY_MS],
+    ]);
+    expect((await queue.getJob(REMINDER_RECOVERY_BOOT_JOB_ID))?.name).toBe('recover');
   });
 });
