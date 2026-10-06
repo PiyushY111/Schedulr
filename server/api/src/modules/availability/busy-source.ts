@@ -107,8 +107,16 @@ export function createCalendarBusySource(deps: CalendarBusySourceDeps): BusySour
 
   return {
     async listBusy(ownerId, range) {
-      const calendars = await repository.conflictCalendars(ownerId);
-      if (calendars.length === 0) return [];
+      // Owner blocks (Phase 9 M7) count even on a calendar that does not check conflicts.
+      const [calendars, ownerBlocks] = await Promise.all([
+        repository.conflictCalendars(ownerId),
+        repository.ownerBlocksIn(ownerId, range),
+      ]);
+      const blocked = ownerBlocks.map((block) => ({
+        start: fromDbInstant(block.startUtc),
+        end: fromDbInstant(block.endUtc),
+      }));
+      if (calendars.length === 0) return normalize(blocked);
       const staleBefore = deps.clock.now() - deps.staleAfterMin * MINUTE_MS;
       const stale = calendars.filter(
         (c) => c.lastSyncedAt === null || fromDbInstant(c.lastSyncedAt) < staleBefore,
@@ -139,7 +147,7 @@ export function createCalendarBusySource(deps: CalendarBusySourceDeps): BusySour
           start: fromDbInstant(block.startUtc),
           end: fromDbInstant(block.endUtc),
         }));
-      return normalize([...fromBlocks, ...[...replaced.values()].flat()]);
+      return normalize([...fromBlocks, ...blocked, ...[...replaced.values()].flat()]);
     },
   };
 }

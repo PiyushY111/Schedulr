@@ -41,6 +41,8 @@ import { holidaysRoutes } from './modules/holidays/holidays.routes';
 import { devFakeCalendarRoutes } from './modules/integrations/dev-fake.routes';
 import { integrationsCallbackRoutes, integrationsRoutes } from './modules/integrations/routes';
 import { metaRoutes } from './modules/meta/routes';
+import { createOwnerCalendarController } from './modules/owner-calendar/controller';
+import { ownerCalendarRoutes } from './modules/owner-calendar/routes';
 import { profileRoutes } from './modules/profile/profile.routes';
 import { publicRoutes } from './modules/public/routes';
 import { publicProfileRoutes } from './modules/public-profile/public-profile.routes';
@@ -186,6 +188,11 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
   );
   mount(owner, '/holidays', holidaysRoutes(createHolidaysController(services.holidays)));
   mount(owner, '/vacations', vacationsRoutes(createVacationsController(services.vacations)));
+  mount(
+    owner,
+    '/calendar',
+    ownerCalendarRoutes(createOwnerCalendarController(services.ownerCalendar)),
+  );
   mount(
     owner,
     '/bookings',

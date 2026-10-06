@@ -40,6 +40,19 @@ export const blocksInQuery = (
     AND tstzrange(start_utc, end_utc, '[)')
         && tstzrange(${toDbInstant(range.start)}::timestamptz, ${toDbInstant(range.end)}::timestamptz, '[)')`;
 
+/**
+ * Phase 9 M7: time the owner blocked from the calendar, on any of their calendars. The block lives
+ * on the destination calendar, which need not check conflicts, so it is read on its own.
+ */
+export const ownerBlocksInQuery = (ownerId: string, range: Interval): Prisma.Sql => Prisma.sql`
+  SELECT b.start_utc AS "startUtc", b.end_utc AS "endUtc"
+  FROM busy_blocks b
+  JOIN calendars c ON c.id = b.calendar_id
+  WHERE c.user_id = ${ownerId}::uuid
+    AND b.block_id IS NOT NULL
+    AND tstzrange(b.start_utc, b.end_utc, '[)')
+        && tstzrange(${toDbInstant(range.start)}::timestamptz, ${toDbInstant(range.end)}::timestamptz, '[)')`;
+
 /** Imported Google busy time (Phase 5 M4): the slots endpoint reads it, the worker writes it. */
 export function createBusyRepository(prisma: Database) {
   return {
@@ -63,6 +76,13 @@ export function createBusyRepository(prisma: Database) {
       calendarIds.length === 0
         ? Promise.resolve([])
         : prisma.$queryRaw<BusyBlockRow[]>(blocksInQuery(calendarIds, range)),
+
+    /** Phase 9 M7: the owner's blocks overlapping `range`, whatever the calendar's toggles. */
+    ownerBlocksIn: (
+      ownerId: string,
+      range: Interval,
+    ): Promise<{ startUtc: Date; endUtc: Date }[]> =>
+      prisma.$queryRaw<{ startUtc: Date; endUtc: Date }[]>(ownerBlocksInQuery(ownerId, range)),
   };
 }
 

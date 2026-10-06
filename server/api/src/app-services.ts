@@ -88,6 +88,9 @@ import { createCalendarOAuthStateStore } from './modules/integrations/oauth-stat
 import type { CalendarSyncQueue, OAuthService } from './modules/integrations/oauth.service';
 import { createOAuthService } from './modules/integrations/oauth.service';
 import { createIntegrationsRepository } from './modules/integrations/repository';
+import { createOwnerCalendarRepository } from './modules/owner-calendar/repository';
+import { createOwnerCalendarService } from './modules/owner-calendar/service';
+import type { OwnerCalendarService } from './modules/owner-calendar/service';
 import { createProfileRepository } from './modules/profile/profile.repository';
 import { createProfileService } from './modules/profile/profile.service';
 import type { ProfileService } from './modules/profile/profile.service';
@@ -139,6 +142,8 @@ export interface AppServices {
   /** Phase 9 M6: public holiday import and vacation periods. */
   holidays: HolidayService;
   vacations: VacationService;
+  /** Phase 9 M7: the owner calendar, blocks and quick toggles. */
+  ownerCalendar: OwnerCalendarService;
   questions: QuestionService;
   publicPages: PublicService;
   holds: HoldService;
@@ -364,6 +369,7 @@ export function buildServices(deps: AppDeps): AppServices {
   };
 
   const manage = createManageService(bookingDeps);
+  const holidayProvider = createDateHolidaysProvider();
   const vacations = createVacationService({
     vacations: createVacationRepository(prisma, logger),
     clock,
@@ -395,11 +401,19 @@ export function buildServices(deps: AppDeps): AppServices {
     }),
     holidays: createHolidayService({
       holidays: createHolidayRepository(prisma, logger),
-      provider: createDateHolidaysProvider(),
+      provider: holidayProvider,
       clock,
       onAvailabilityChange,
     }),
     vacations,
+    ownerCalendar: createOwnerCalendarService({
+      calendar: createOwnerCalendarRepository(prisma, logger),
+      provider: calendarBackend.provider,
+      tokens: calendarBackend.tokens,
+      holidays: holidayProvider,
+      clock,
+      onAvailabilityChange,
+    }),
     holds: createHoldService({
       holds: holdRepository,
       availability,
