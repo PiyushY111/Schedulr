@@ -51,6 +51,17 @@ export const holidayImportSchema = z.strictObject({
 export type HolidayQuery = z.infer<typeof holidayQuerySchema>;
 export type HolidayImport = z.infer<typeof holidayImportSchema>;
 
+/** `GET /holidays/country`: the last imported country (`User.holidayCountry`). */
+export interface HolidayCountryChoice {
+  country: string | null;
+}
+
+/** `GET /holidays/countries`: one entry per country with holiday data. */
+export interface HolidayCountryOption {
+  code: string;
+  name: string;
+}
+
 export interface HolidayPreviewItem {
   key: string;
   date: string;

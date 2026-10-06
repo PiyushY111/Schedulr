@@ -166,6 +166,7 @@ export type {
   GlobalRuleConfig,
   GlobalRuleCreate,
   GlobalRulePatch,
+  GlobalRulePreview,
   GlobalRuleType,
   GlobalRuleView,
 } from './rules/global-rule.schema';
@@ -180,6 +181,8 @@ export {
   MAX_HOLIDAY_KEYS,
 } from './schemas/holidays';
 export type {
+  HolidayCountryChoice,
+  HolidayCountryOption,
   HolidayImport,
   HolidayImportResult,
   HolidayPreviewItem,
@@ -193,3 +196,30 @@ export type {
   VacationCreated,
   VacationView,
 } from './schemas/vacations';
+export {
+  BLOCK_TITLE_MAX,
+  calendarBlockCreateSchema,
+  calendarQuerySchema,
+  externalEventIdSchema,
+  MAX_BLOCK_DAYS,
+  MAX_CALENDAR_RANGE_DAYS,
+} from './calendar/calendar-item.schema';
+export type {
+  CalendarBlockCreate,
+  CalendarBlockCreated,
+  CalendarBlockItem,
+  CalendarBookingItem,
+  CalendarBusyItem,
+  CalendarFocusItem,
+  CalendarHolidayItem,
+  CalendarItem,
+  CalendarItemKind,
+  CalendarMeta,
+  CalendarQuery,
+  CalendarResponse,
+  CalendarSyncView,
+  CalendarToday,
+  CalendarVacationItem,
+  PauseState,
+  QuickBlockResult,
+} from './calendar/calendar-item.schema';

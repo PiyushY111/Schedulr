@@ -110,3 +110,29 @@ export interface BookingDetail extends BookingListItem {
   /** Emails about any booking of the chain, newest first. */
   emails: BookingEmailView[];
 }
+
+/**
+ * Phase 9 M9 `POST /bookings`: the owner books someone from the calendar. The rest of the body
+ * is the public booking body (`bookingRequestSchemaFor` of that event type).
+ */
+export const ownerBookingMetaSchema = z.object({
+  eventTypeId: z.uuid('Choose an event type'),
+  /** The owner confirmed "Book anyway": rules, hours and busy time do not refuse. */
+  override: z.boolean().optional(),
+});
+
+/** Why an owner booking needs "Book anyway" (409 `SLOT_UNAVAILABLE`, `details.overridable`). */
+export const OWNER_BOOKING_REFUSALS = [
+  'GLOBAL_RULE',
+  'OUTSIDE_AVAILABILITY',
+  'EVENT_LIMIT',
+  'BUSY',
+] as const;
+export type OwnerBookingRefusal = (typeof OWNER_BOOKING_REFUSALS)[number];
+
+export interface OwnerBookingRefusalDetails {
+  overridable: true;
+  reason: OwnerBookingRefusal;
+  /** The rule that refused, for `GLOBAL_RULE` (or `VACATION` / `PAUSED`). */
+  rule?: string;
+}

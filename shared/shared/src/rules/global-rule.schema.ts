@@ -146,6 +146,15 @@ export type GlobalRulePatch = z.infer<typeof globalRulePatchSchema>;
 /** What the API returns for one stored rule. */
 export type GlobalRuleView = GlobalRule & { id: string; active: boolean; position: number };
 
+/** `POST /global-rules/preview`: slots the rule would remove over the next 14 days. */
+export interface GlobalRulePreview {
+  /** The sample event the preview ran on (the owner's first active one); null when none. */
+  eventTypeId: string | null;
+  removed: number;
+  /** Owner-local dates that lose slots. */
+  days: { date: string; removed: number }[];
+}
+
 /** Parses a stored `(type, config)` pair; `null` when the JSON no longer matches the schema. */
 export function parseStoredRule(type: string, config: unknown): GlobalRule | null {
   const parsed = globalRuleSchema.safeParse({ type, config });
