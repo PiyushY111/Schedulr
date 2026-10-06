@@ -51,6 +51,14 @@ const settingsRoutes: RouteObject = {
       }),
     },
     {
+      // Phase 9 M8: owner-wide limits, protected time and public holidays.
+      path: 'scheduling-rules',
+      lazy: async () => ({
+        Component: (await import('../routes/owner/settings/scheduling-rules.tsx'))
+          .SchedulingRulesSettings,
+      }),
+    },
+    {
       path: 'confirm-email',
       lazy: async () => ({
         Component: (await import('../routes/owner/settings/confirm-email.tsx')).ConfirmEmail,

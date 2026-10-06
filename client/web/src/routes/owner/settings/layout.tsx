@@ -6,6 +6,7 @@ import { cn, Skeleton } from '@scheduler/ui';
 const SECTIONS = [
   { to: 'profile', label: 'Profile' },
   { to: 'preferences', label: 'Preferences' },
+  { to: 'scheduling-rules', label: 'Scheduling rules' },
   { to: 'security', label: 'Security' },
 ];
 
@@ -15,7 +16,7 @@ export function SettingsLayout() {
       <div>
         <h1 className="text-3xl font-bold tracking-tight">Settings</h1>
         <p className="text-muted-foreground">
-          Your public profile, preferences and account security.
+          Your public profile, preferences, scheduling rules and account security.
         </p>
       </div>
       <div className="flex flex-col gap-6 md:flex-row">
