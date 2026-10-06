@@ -36,6 +36,7 @@ interface Setup {
 
 function setup({ now = '2026-10-06T12:00:00Z', stored = [], schedule = SCHEDULE }: Setup = {}) {
   const holidays = {
+    country: vi.fn(() => Promise.resolve<string | null>('IN')),
     schedule: vi.fn(() => Promise.resolve(schedule)),
     overridesIn: vi.fn(() => Promise.resolve(stored)),
     importRows: vi.fn(
@@ -172,5 +173,9 @@ describe('removing imported holidays', () => {
 describe('countries', () => {
   it('lists the provider countries', () => {
     expect(setup().service.countries()).toEqual([{ code: 'IN', name: 'India' }]);
+  });
+
+  it("answers the owner's last imported country", async () => {
+    expect(await setup().service.country(OWNER)).toEqual({ country: 'IN' });
   });
 });

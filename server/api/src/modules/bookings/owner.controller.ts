@@ -5,11 +5,25 @@ import type { AttentionAction, OwnerBookingsQuery } from '@scheduler/shared';
 
 import { authOf } from '../../lib/request';
 
+import type { BookingService } from './booking.service';
 import type { OwnerBookingService } from './owner.service';
 
 const uidOf = (value: unknown) => (typeof value === 'string' ? value : '');
 
-export function createOwnerBookingsController(bookings: OwnerBookingService) {
+export function createOwnerBookingsController(
+  bookings: OwnerBookingService,
+  booker: Pick<BookingService, 'createForOwner'>,
+) {
+  /** Phase 9 M9: the owner books someone (the body is validated against the event's form). */
+  const create: RequestHandler = async (req, res) => {
+    const confirmation = await booker.createForOwner({
+      ownerId: authOf(req).userId,
+      body: req.body as unknown,
+      idempotencyKey: req.get('Idempotency-Key'),
+    });
+    res.status(201).json(apiSuccess(confirmation));
+  };
+
   const list: RequestHandler = async (req, res) => {
     const { items, nextCursor, counts, attention } = await bookings.list(
       authOf(req).userId,
@@ -46,7 +60,7 @@ export function createOwnerBookingsController(bookings: OwnerBookingService) {
     );
   };
 
-  return { list, detail, cancel, notes, resolveAttention };
+  return { list, create, detail, cancel, notes, resolveAttention };
 }
 
 export type OwnerBookingsController = ReturnType<typeof createOwnerBookingsController>;

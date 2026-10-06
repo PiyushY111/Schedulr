@@ -67,7 +67,11 @@ export function createVacationRepository(prisma: Database, logger?: Logger) {
     /** The period covering `today` (owner-local), if any: the public profile's banner. */
     current: async (ownerId: string, today: string): Promise<VacationView | null> => {
       const row = await prisma.vacationPeriod.findFirst({
-        where: { ownerId, startDate: { lte: fromIsoDate(today) }, endDate: { gte: fromIsoDate(today) } },
+        where: {
+          ownerId,
+          startDate: { lte: fromIsoDate(today) },
+          endDate: { gte: fromIsoDate(today) },
+        },
         select: VACATION_FIELDS,
       });
       return row === null ? null : viewOf(row);

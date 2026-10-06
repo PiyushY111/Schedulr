@@ -15,6 +15,8 @@ import type { OwnerBookingsController } from './owner.controller';
 export function ownerBookingRoutes(controller: OwnerBookingsController): Router {
   const router = Router();
   router.get('/', validate({ query: ownerBookingsQuerySchema }), controller.list);
+  // Phase 9 M9: booking someone from the owner calendar (Idempotency-Key required).
+  router.post('/', controller.create);
   router.get('/:uid', controller.detail);
   router.post('/:uid/cancel', validate({ body: ownerCancelSchema }), controller.cancel);
   router.patch('/:uid/notes', validate({ body: bookingNotesSchema }), controller.notes);

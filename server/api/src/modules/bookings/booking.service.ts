@@ -1,12 +1,16 @@
 import type { EncryptedLinks } from '@scheduler/jobs';
 import { DAY_MS, fromIsoUtc, MINUTE_MS, toIsoUtc } from '@scheduler/scheduling';
 import type { EpochMs } from '@scheduler/scheduling';
-import { bookingRequestSchemaFor, idempotencyKeySchema } from '@scheduler/shared';
+import {
+  bookingRequestSchemaFor,
+  idempotencyKeySchema,
+  ownerBookingMetaSchema,
+} from '@scheduler/shared';
 import type { BookingConfirmation, BookingRequest, PublicQuestion } from '@scheduler/shared';
 import type { TokenCipher } from '@scheduler/shared/crypto';
 
 import type { Clock } from '../../lib/clock';
-import { fieldError, ValidationError } from '../../lib/errors';
+import { fieldError, NotFoundError, ValidationError } from '../../lib/errors';
 import { generateToken, hashToken } from '../../lib/tokens';
 import { validationDetails } from '../../middleware/validate';
 import type { AvailabilityInvalidator } from '../availability/invalidation';
@@ -26,6 +30,7 @@ import { confirmationOf, icsUrlOf, manageUrlOf } from './confirmation';
 import type { BookingLinks } from './confirmation';
 import {
   keyReused,
+  ownerOverridable,
   refusalFor,
   requestInProgress,
   ruleRefused,
@@ -41,7 +46,10 @@ export const TOKEN_GRACE_MS = 30 * DAY_MS;
 
 export interface BookingServiceDeps {
   bookings: BookingRepository;
-  availability: Pick<AvailabilityService, 'publicEventType' | 'check' | 'nextSlots' | 'busyAround'>;
+  availability: Pick<
+    AvailabilityService,
+    'publicEventType' | 'check' | 'nextSlots' | 'busyAround' | 'eventTypeFor'
+  >;
   questions: { publicFor(eventTypeId: string): Promise<PublicQuestion[]> };
   /** Releases the booker's soft hold (never fails the booking). */
   releaseHold: (holdId: string, sessionId: string) => Promise<void>;
@@ -60,6 +68,14 @@ export interface BookingServiceDeps {
    * POSTs cannot use up an event's bookings for real visitors. Throws when over the limit.
    */
   eventLimit?: (username: string, slug: string) => Promise<void>;
+}
+
+/** Phase 9 M9: the owner books someone from the calendar. */
+export interface OwnerBookingCommand {
+  ownerId: string;
+  /** `{ eventTypeId, override?, ...public booking body }`. */
+  body: unknown;
+  idempotencyKey: string | undefined;
 }
 
 export interface CreateBookingCommand {
@@ -287,6 +303,96 @@ export function createBookingService(deps: BookingServiceDeps) {
       });
       await idempotency.remember(key.data, confirmation);
       await afterCommit(eventType.ownerId, request, holdSession);
+      return confirmation;
+    },
+
+    /**
+     * `POST /bookings` (owner, Phase 9 M9). The same body, checks and transaction as an invitee
+     * booking, on any of the owner's event types; whatever the checks refuse (a rule, hours,
+     * limits, busy time) comes back overridable, and `override: true` books it anyway. Another
+     * booking at the same time is still refused by the exclusion constraint.
+     */
+    async createForOwner({
+      ownerId,
+      body,
+      idempotencyKey,
+    }: OwnerBookingCommand): Promise<BookingConfirmation> {
+      const key = idempotencyKeySchema.safeParse(idempotencyKey);
+      if (!key.success)
+        throw fieldError(['Idempotency-Key'], key.error.issues[0]?.message ?? 'Invalid key');
+      const meta = ownerBookingMetaSchema.safeParse(body);
+      if (!meta.success) {
+        throw new ValidationError('Invalid request', {
+          details: { body: validationDetails(meta.error) },
+        });
+      }
+      const { eventTypeId, override = false } = meta.data;
+      const { eventTypeId: _id, override: _override, ...rest } = body as Record<string, unknown>;
+      const eventType = await availability.eventTypeFor(ownerId, eventTypeId);
+      if (eventType === null) throw new NotFoundError('Event type not found');
+      const [event, questions] = await Promise.all([
+        bookings.findBookableEvent(ownerId, eventType.id),
+        deps.questions.publicFor(eventType.id),
+      ]);
+      if (event === null) throw new NotFoundError('Event type not found');
+      const { request, location } = parse(rest, eventType, event, questions);
+      const hash = requestHashOf({ eventTypeId, owner: true, body: rest });
+
+      const existing = await bookings.findByIdempotencyKey(key.data);
+      if (existing !== null) return replayOrRefuse(key.data, hash, existing);
+      if (!(await idempotency.acquire(key.data))) {
+        const settled = await idempotency.waitFor(() => bookings.findByIdempotencyKey(key.data));
+        if (settled === null) throw requestInProgress();
+        return replayOrRefuse(key.data, hash, settled);
+      }
+
+      const start = fromIsoUtc(request.startUtc);
+      const tokens = newTokens(start + request.durationMin * MINUTE_MS);
+      const uid = newBookingUid();
+      try {
+        const google = await availability.busyAround(eventType, start, request.durationMin);
+        await bookings.withHostLock(ownerId, async (tx) => {
+          if (!override) {
+            const outcome = await availability.check(eventType, start, request.durationMin, {
+              repository: tx.slots,
+              google,
+            });
+            if (outcome !== 'ok') throw ownerOverridable(outcome);
+          }
+          const { id } = await tx.insert(
+            newBooking(
+              request,
+              { eventType, event, questions, location },
+              { uid, key: key.data, hash, tokens: tokens.rows },
+            ),
+          );
+          await tx.outbox('booking.created', {
+            bookingId: id,
+            hostId: ownerId,
+            version: 1,
+            links: encryptLinks(deps.cipher, id, tokens.raw),
+          });
+        });
+      } catch (error) {
+        if (error instanceof SlotTakenError)
+          throw slotTaken(await alternatives(eventType, start, request.durationMin));
+        if (error instanceof IdempotencyConflictError) {
+          const winner = await bookings.findByIdempotencyKey(key.data);
+          if (winner !== null) return await replayOrRefuse(key.data, hash, winner);
+        }
+        throw error;
+      } finally {
+        await idempotency.release(key.data);
+      }
+
+      const stored = await bookings.findByIdempotencyKey(key.data);
+      if (stored === null) throw new Error('A committed booking was not found by its key');
+      const confirmation = confirmationOf(stored, {
+        manageUrl: manageUrlOf(deps.links, tokens.raw.manage),
+        icsUrl: icsUrlOf(deps.links, uid, tokens.raw.ics),
+      });
+      await idempotency.remember(key.data, confirmation);
+      await afterCommit(ownerId, request, null);
       return confirmation;
     },
   };

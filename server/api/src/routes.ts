@@ -196,7 +196,7 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
   mount(
     owner,
     '/bookings',
-    ownerBookingRoutes(createOwnerBookingsController(services.ownerBookings)),
+    ownerBookingRoutes(createOwnerBookingsController(services.ownerBookings, services.bookings)),
   );
   mount(
     owner,

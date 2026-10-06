@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { attentionOf, createOwnerBookingService } from '../owner.service';
 import type { OwnerBookingRepository, OwnerBookingRow } from '../owner.repository';
+import { attentionOf, createOwnerBookingService } from '../owner.service';
 
 /** Phase 9 M3: needs-attention in the owner's bookings, and the three ways to resolve it. */
 const NOW = Date.UTC(2026, 9, 4, 12);

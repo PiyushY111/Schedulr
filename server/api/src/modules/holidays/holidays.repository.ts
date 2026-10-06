@@ -18,6 +18,8 @@ export interface StoredOverride {
 
 /** Holiday closures (Phase 9 M6): unavailable DateOverrides with `source = HOLIDAY`. */
 export interface HolidayRepository {
+  /** `User.holidayCountry`: the country of the last import (the yearly job re-imports it). */
+  country(ownerId: string): Promise<string | null>;
   /** The owner's chosen schedule, or their default one; null when there is none (or not theirs). */
   schedule(ownerId: string, scheduleId?: string): Promise<HolidaySchedule | null>;
   /** Every override on `scheduleId` from `from` to `to` (inclusive dates). */
@@ -46,6 +48,14 @@ export interface HolidayRepository {
 
 export function createHolidayRepository(prisma: Database, logger?: Logger): HolidayRepository {
   return {
+    async country(ownerId) {
+      const row = await prisma.user.findUnique({
+        where: { id: ownerId },
+        select: { holidayCountry: true },
+      });
+      return row?.holidayCountry ?? null;
+    },
+
     async schedule(ownerId, scheduleId) {
       return prisma.schedule.findFirst({
         where:

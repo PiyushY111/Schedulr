@@ -12,6 +12,10 @@ export function createHolidaysController(holidays: HolidayService) {
     res.json(apiSuccess(holidays.countries()));
   };
 
+  const country: RequestHandler = async (req, res) => {
+    res.json(apiSuccess(await holidays.country(authOf(req).userId)));
+  };
+
   const preview: RequestHandler = async (req, res) => {
     const query = req.valid.query as HolidayQuery;
     res.json(apiSuccess(await holidays.preview(authOf(req).userId, query)));
@@ -27,7 +31,7 @@ export function createHolidaysController(holidays: HolidayService) {
     res.json(apiSuccess(await holidays.remove(authOf(req).userId, query)));
   };
 
-  return { countries, preview, importHolidays, remove };
+  return { countries, country, preview, importHolidays, remove };
 }
 
 export type HolidaysController = ReturnType<typeof createHolidaysController>;

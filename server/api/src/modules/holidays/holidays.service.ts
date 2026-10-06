@@ -3,6 +3,7 @@ import { localDateOf, parseZone } from '@scheduler/scheduling';
 import { holidayKeyPrefix, holidayOverrideKey } from '@scheduler/shared';
 import type {
   HolidayImport,
+  HolidayCountryChoice,
   HolidayImportResult,
   HolidayPreviewItem,
   HolidayQuery,
@@ -51,6 +52,11 @@ export function createHolidayService({
 
   return {
     countries: (): HolidayCountry[] => provider.countries(),
+
+    /** The country the owner last imported (the import dialog's default), if any. */
+    country: async (ownerId: string): Promise<HolidayCountryChoice> => ({
+      country: await holidays.country(ownerId),
+    }),
 
     async preview(ownerId: string, query: HolidayQuery): Promise<HolidayPreviewItem[]> {
       const list = holidaysOf(query.country, query.year, 'query');

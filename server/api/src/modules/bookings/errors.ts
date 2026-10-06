@@ -1,5 +1,6 @@
 import type { RuleViolation } from '@scheduler/scheduling';
 import { ErrorCode } from '@scheduler/shared';
+import type { OwnerBookingRefusalDetails } from '@scheduler/shared';
 
 import { AppError } from '../../lib/errors';
 import type { SlotCheck } from '../availability/service';
@@ -46,6 +47,35 @@ export function refusalFor(outcome: Exclude<SlotCheck, 'ok'>): Error {
     case 'unavailable':
       return slotUnavailable();
   }
+}
+
+const OWNER_REFUSAL_MESSAGES: Record<OwnerBookingRefusalDetails['reason'], string> = {
+  GLOBAL_RULE: 'This time breaks one of your scheduling rules',
+  OUTSIDE_AVAILABILITY: 'This time is outside your availability for this event',
+  EVENT_LIMIT: 'This event has reached its booking limit for that day',
+  BUSY: 'You are busy at this time',
+};
+
+/**
+ * Phase 9 M9: an owner booking the checks would refuse. The owner may confirm "Book anyway"
+ * (`override: true`); another booking at the same time is never overridable (SLOT_TAKEN).
+ */
+export function ownerOverridable(outcome: Exclude<SlotCheck, 'ok'>): AppError {
+  const details: OwnerBookingRefusalDetails =
+    typeof outcome === 'object'
+      ? { overridable: true, reason: 'GLOBAL_RULE', rule: outcome.rule }
+      : {
+          overridable: true,
+          reason:
+            outcome === 'taken'
+              ? 'BUSY'
+              : outcome === 'limit'
+                ? 'EVENT_LIMIT'
+                : 'OUTSIDE_AVAILABILITY',
+        };
+  return new AppError(ErrorCode.SLOT_UNAVAILABLE, 409, OWNER_REFUSAL_MESSAGES[details.reason], {
+    details,
+  });
 }
 
 export const keyReused = () =>
