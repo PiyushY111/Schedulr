@@ -141,6 +141,13 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
             { index: true, element: <Dashboard /> },
             eventTypeRoutes,
             {
+              // Phase 9 M9: day/week/month owner calendar.
+              path: 'calendar',
+              lazy: async () => ({
+                Component: (await import('../routes/owner/calendar.tsx')).CalendarRoute,
+              }),
+            },
+            {
               path: 'bookings',
               lazy: async () => ({
                 Component: (await import('../routes/owner/bookings.tsx')).BookingsPage,

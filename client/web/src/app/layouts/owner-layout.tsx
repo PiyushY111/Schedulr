@@ -3,6 +3,7 @@ import {
   Calendar,
   CalendarCheck,
   CalendarClock,
+  CalendarDays,
   Clock,
   LayoutDashboard,
   LogOut,
@@ -85,6 +86,7 @@ function LogoutButton() {
 
 const navItems = [
   { label: 'Dashboard', href: '/app', icon: LayoutDashboard },
+  { label: 'Calendar', href: '/app/calendar', icon: CalendarDays },
   { label: 'Event types', href: '/app/event-types', icon: CalendarClock },
   { label: 'Bookings', href: '/app/bookings', icon: CalendarCheck },
   { label: 'Availability', href: '/app/availability', icon: Clock },

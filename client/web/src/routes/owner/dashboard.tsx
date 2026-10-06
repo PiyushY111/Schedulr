@@ -3,6 +3,10 @@ import { Activity, Calendar, Clock, Users } from 'lucide-react';
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, Skeleton } from '@scheduler/ui';
 
+import { meQueryOptions } from '../../features/auth/api.ts';
+import { QuickToggles } from '../../features/dashboard/components/quick-toggles.tsx';
+import { TodayWidget } from '../../features/dashboard/components/today-widget.tsx';
+import { VacationCard } from '../../features/vacations/components/vacation-card.tsx';
 import { apiClient } from '../../lib/api-client.ts';
 
 interface HealthData {
@@ -19,6 +23,7 @@ export function Dashboard() {
     queryKey: ['health'],
     queryFn: () => apiClient.get<HealthData>('/health'),
   });
+  const { data: me } = useQuery(meQueryOptions);
 
   return (
     <div className="space-y-6">
@@ -78,6 +83,16 @@ export function Dashboard() {
           </CardContent>
         </Card>
       </div>
+
+      {me && (
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+          <TodayWidget me={me} />
+          <div className="space-y-4">
+            <QuickToggles me={me} />
+            <VacationCard me={me} />
+          </div>
+        </div>
+      )}
 
       <Card>
         <CardHeader>
