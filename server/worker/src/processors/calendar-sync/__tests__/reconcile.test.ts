@@ -1,11 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type {
-  ExternalBusyEvent,
-  ExternalEventRef,
-  ListEventsPage,
-  TokenManager,
-} from '@scheduler/integrations';
+import type { ExternalBusyEvent, ExternalEventRef, ListEventsPage } from '@scheduler/integrations';
 import { DAY_MS, fromIsoUtc } from '@scheduler/scheduling';
 
 import { fixedClock } from '../../../lib/clock';
@@ -28,6 +23,7 @@ const busy = (id: string, overrides: Partial<ExternalBusyEvent> = {}): ExternalB
   isAllDay: false,
   selfResponse: null,
   bookingId: null,
+  blockId: null,
   ...overrides,
 });
 
@@ -133,7 +129,7 @@ function setup(
     repository,
     syncState,
     provider,
-    tokens: { forConnection: () => auth } as unknown as TokenManager,
+    tokens: { forConnection: () => auth },
     queue,
     redis,
     clock: fixedClock(NOW),

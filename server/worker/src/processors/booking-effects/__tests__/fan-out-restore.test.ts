@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { fanOut } from '../fan-out';
-import type { EffectSinks } from '../fan-out';
 import type { EffectsView, OutboxRow } from '../repository';
 
 /** Phase 9 M3: "keep" re-writes the booking's Google event and does nothing else. */
@@ -59,7 +58,7 @@ describe('fan-out of booking.calendar-restore', () => {
   it('only re-writes the calendar event, under a write of its own', async () => {
     const recorded = sinks();
 
-    await fanOut(row, view(), recorded as unknown as EffectSinks);
+    await fanOut(row, view(), recorded);
 
     expect(recorded.upsertCalendar).toHaveBeenCalledWith(
       expect.objectContaining({ bookingId: BOOKING, version: 2 }),
@@ -73,7 +72,7 @@ describe('fan-out of booking.calendar-restore', () => {
   it('does nothing without a destination calendar', async () => {
     const recorded = sinks();
 
-    await fanOut(row, view({ hasDestination: false }), recorded as unknown as EffectSinks);
+    await fanOut(row, view({ hasDestination: false }), recorded);
 
     expect(recorded.upsertCalendar).not.toHaveBeenCalled();
   });

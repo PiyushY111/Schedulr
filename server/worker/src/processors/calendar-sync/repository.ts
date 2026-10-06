@@ -50,6 +50,7 @@ const busyBlockRow = (calendarId: string, event: ExternalBusyEvent) => ({
   isAllDay: event.isAllDay,
   selfResponse: event.selfResponse,
   bookingId: event.bookingId,
+  blockId: event.blockId,
 });
 
 export interface CalendarListResult {
@@ -312,6 +313,7 @@ export function createCalendarSyncRepository(prisma: Database, clock: Clock) {
           isAllDay: true,
           selfResponse: true,
           bookingId: true,
+          blockId: true,
         },
       });
       return rows.map((row) => ({
@@ -322,6 +324,7 @@ export function createCalendarSyncRepository(prisma: Database, clock: Clock) {
         isAllDay: row.isAllDay,
         selfResponse: row.selfResponse as ExternalBusyEvent['selfResponse'],
         bookingId: row.bookingId,
+        blockId: row.blockId,
       }));
     },
 

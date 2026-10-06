@@ -23,7 +23,10 @@ const expiring = (calendarId: string): ExpiringWatch => ({
   expiresAt: NOW + 3_600_000,
 });
 
-function setup({ enabled = true, url = 'https://hooks.example.com' as string | null } = {}) {
+function setup({
+  enabled = true,
+  url = 'https://hooks.example.com',
+}: { enabled?: boolean; url?: string | null } = {}) {
   const syncState = {
     watchesExpiringBefore: vi.fn(() => Promise.resolve([expiring(A), expiring(B)])),
     unwatchedCalendars: vi.fn(() => Promise.resolve([B, C])),

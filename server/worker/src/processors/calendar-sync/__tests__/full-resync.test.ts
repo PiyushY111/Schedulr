@@ -19,6 +19,7 @@ const busy = (id: string): ExternalBusyEvent => ({
   isAllDay: false,
   selfResponse: null,
   bookingId: null,
+  blockId: null,
 });
 
 function setup(pages: ListEventsPage[], maxEvents = 100) {

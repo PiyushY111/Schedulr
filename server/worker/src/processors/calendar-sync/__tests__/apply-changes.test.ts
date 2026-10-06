@@ -17,6 +17,7 @@ const busy = (id: string, overrides: Partial<ExternalBusyEvent> = {}): ExternalB
   isAllDay: false,
   selfResponse: null,
   bookingId: null,
+  blockId: null,
   ...overrides,
 });
 

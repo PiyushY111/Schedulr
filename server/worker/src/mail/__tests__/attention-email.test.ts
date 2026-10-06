@@ -51,7 +51,7 @@ const moved = {
 };
 
 const validData = (input: SendEmailInput<TemplateKey>) =>
-  templateRenderer.parse(input.template, input.data as never);
+  templateRenderer.parse(input.template, input.data);
 
 describe('attentionEmailInput', () => {
   it('goes to the owner, links the booking, and carries Google’s new time', () => {
@@ -130,7 +130,7 @@ describe('createAttentionNotifier', () => {
   it('never fails the sync because an email could not be stored (the badge still shows)', async () => {
     const notify = createAttentionNotifier({
       load: () => Promise.resolve(view()),
-      sendEmail: vi.fn(() => Promise.reject(new Error('db down'))) as never,
+      sendEmail: vi.fn(() => Promise.reject(new Error('db down'))),
       settings,
       logger,
     });

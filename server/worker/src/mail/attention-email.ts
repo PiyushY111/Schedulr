@@ -1,6 +1,7 @@
+import type { Logger } from 'pino';
+
 import { bookingDedupeKey } from '@scheduler/email-engine';
 import type { SendEmail, SendEmailInput } from '@scheduler/email-engine';
-import type { Logger } from 'pino';
 
 import type { EffectsView } from '../processors/booking-effects/repository';
 import type { AttentionNotice } from '../processors/calendar-sync/booking-drift';

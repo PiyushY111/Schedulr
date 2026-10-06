@@ -6,8 +6,6 @@ import type { EpochMs } from '@scheduler/scheduling';
 import type { Clock } from '../../lib/clock';
 import type { Database } from '../../lib/db';
 
-import type { DriftBooking } from './booking-drift';
-
 /** A Google push channel as stored (the raw channel token is never kept, only its sha256). */
 export interface CalendarWatch {
   channelId: string;
@@ -63,6 +61,18 @@ const toDriftBooking = (row: {
           needsAttention: row.needsAttention,
         },
       ];
+
+export type { NeedsAttentionReason };
+
+/** An active booking whose Google event we can compare (Phase 9 M3 drift check). */
+export interface DriftBooking {
+  id: string;
+  externalEventId: string;
+  start: EpochMs;
+  end: EpochMs;
+  version: number;
+  needsAttention: NeedsAttentionReason | null;
+}
 
 export interface AttentionDetail {
   googleStartUtc: string | null;

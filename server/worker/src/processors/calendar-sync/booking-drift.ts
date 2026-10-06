@@ -1,23 +1,19 @@
-import type { NeedsAttentionReason } from '@scheduler/db';
 import { toIsoUtc } from '@scheduler/scheduling';
 import type { EpochMs } from '@scheduler/scheduling';
 
-import type { AttentionDetail, SyncStateRepository } from './sync-state.repository';
+import type {
+  AttentionDetail,
+  DriftBooking,
+  NeedsAttentionReason,
+  SyncStateRepository,
+} from './sync-state.repository';
+
+export type { DriftBooking } from './sync-state.repository';
 
 /** What Google says about a booking's event right now. */
 export type GoogleObservation =
   | { kind: 'gone' }
   | { kind: 'present'; start: EpochMs; end: EpochMs; bookingVersion: number | null };
-
-/** An active booking whose Google event we can compare. */
-export interface DriftBooking {
-  id: string;
-  externalEventId: string;
-  start: EpochMs;
-  end: EpochMs;
-  version: number;
-  needsAttention: NeedsAttentionReason | null;
-}
 
 export type DriftVerdict =
   | { action: 'flag'; reason: NeedsAttentionReason; detail: AttentionDetail }

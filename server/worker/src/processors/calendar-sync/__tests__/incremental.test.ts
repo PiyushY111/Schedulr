@@ -9,7 +9,6 @@ import type {
   ExternalBusyEvent,
   ExternalEventChange,
   ListChangesPage,
-  TokenManager,
 } from '@scheduler/integrations';
 import { fromIsoUtc } from '@scheduler/scheduling';
 
@@ -34,6 +33,7 @@ const busy = (id: string, overrides: Partial<ExternalBusyEvent> = {}): ExternalB
   isAllDay: false,
   selfResponse: null,
   bookingId: null,
+  blockId: null,
   ...overrides,
 });
 
@@ -106,7 +106,7 @@ function setup(
     repository,
     syncState,
     provider,
-    tokens: { forConnection: () => auth } as unknown as TokenManager,
+    tokens: { forConnection: () => auth },
     queue,
     redis,
     clock: fixedClock(NOW),

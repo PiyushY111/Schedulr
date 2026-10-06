@@ -161,6 +161,7 @@ describe('incremental sync writes (M2)', () => {
     isAllDay: false,
     selfResponse: null,
     bookingId: null,
+    blockId: null,
   });
   const window = { start: Date.UTC(2026, 9, 3), end: Date.UTC(2027, 0, 2) };
 

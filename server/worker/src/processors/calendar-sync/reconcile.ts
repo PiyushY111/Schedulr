@@ -68,7 +68,8 @@ const sameBlock = (a: ExternalBusyEvent, b: ExternalBusyEvent) =>
   a.transparency === b.transparency &&
   a.isAllDay === b.isAllDay &&
   a.selfResponse === b.selfResponse &&
-  a.bookingId === b.bookingId;
+  a.bookingId === b.bookingId &&
+  a.blockId === b.blockId;
 
 /** Stored blocks vs a fresh full list of the same window. */
 export function diffBlocks(
