@@ -14,6 +14,8 @@ import { OverridesPanel } from '../../../features/availability/components/overri
 import { ScheduleHeader } from '../../../features/availability/components/schedule-header.tsx';
 import { WeeklyEditor } from '../../../features/availability/components/weekly-editor.tsx';
 import { orderedWeekdays } from '../../../features/availability/lib/rules-form.ts';
+import { HolidayImportDialog } from '../../../features/holidays/components/holiday-import-dialog.tsx';
+import { VacationCard } from '../../../features/vacations/components/vacation-card.tsx';
 import { ApiError } from '../../../lib/api-client.ts';
 import { formErrorMessage } from '../../../lib/form-errors.ts';
 
@@ -84,11 +86,15 @@ export function SchedulePage() {
         </CardContent>
       </Card>
       <Card>
-        <CardHeader>
-          <CardTitle>Date overrides</CardTitle>
-          <CardDescription>
-            Pick dates to make them unavailable or give them other hours.
-          </CardDescription>
+        <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 space-y-0">
+          <div className="space-y-1.5">
+            <CardTitle>Date overrides</CardTitle>
+            <CardDescription>
+              Pick dates to make them unavailable or give them other hours.
+            </CardDescription>
+          </div>
+          {/* Holidays are imported onto the default schedule (Phase 9 M6). */}
+          {data.isDefault && <HolidayImportDialog timeZone={me.timeZone} locale={locale} />}
         </CardHeader>
         <CardContent>
           <OverridesPanel
@@ -101,6 +107,7 @@ export function SchedulePage() {
           />
         </CardContent>
       </Card>
+      <VacationCard me={me} />
     </div>
   );
 }

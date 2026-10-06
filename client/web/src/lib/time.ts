@@ -5,6 +5,7 @@
  */
 export {
   addDays,
+  daysBetween,
   detectBrowserZone,
   formatDayHeading,
   formatSlotTime,
@@ -12,11 +13,14 @@ export {
   isValidZone,
   listZones,
   localDateOf,
+  MINUTE_MS,
   offsetAt,
   parseLocalDate,
   parseZone,
+  startOfLocalDay,
   startOfLocalWeek,
   toIsoUtc,
+  weekdayOf,
   zoneOffsetLabel,
 } from '@scheduler/scheduling/time';
 export type { IanaZone, LocalDate, ZoneOption } from '@scheduler/scheduling/time';

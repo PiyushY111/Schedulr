@@ -50,3 +50,8 @@ if (!('ResizeObserver' in globalThis)) {
 
 // jsdom has no layout: scrolling an option into view (the time zone picker) is a no-op here.
 Element.prototype.scrollIntoView = () => undefined;
+
+// jsdom has no pointer capture; Radix (Select, Slider) and the calendar's drag-to-extend call it.
+Element.prototype.setPointerCapture = () => undefined;
+Element.prototype.releasePointerCapture = () => undefined;
+Element.prototype.hasPointerCapture = () => false;

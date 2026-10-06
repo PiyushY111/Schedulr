@@ -17,6 +17,22 @@ export const defaultHandlers = [
   ),
   http.get(`${API}/health`, () => HttpResponse.json({ status: 'ok', uptime: 1 })),
   http.get(`${API}/integrations`, () => HttpResponse.json({ success: true, data: noIntegrations })),
+  // Phase 9 M8: the vacation card on the dashboard and Availability page.
+  http.get(`${API}/vacations`, () => HttpResponse.json({ success: true, data: [] })),
+  // Phase 9 M9: the dashboard's today widget and quick toggles.
+  http.get(`${API}/calendar/today`, () =>
+    HttpResponse.json({
+      success: true,
+      data: {
+        date: '2026-10-06',
+        timeZone: 'Asia/Kolkata',
+        pausedAt: null,
+        items: [],
+        nextMeeting: null,
+      },
+    }),
+  ),
+  http.get(`${API}/schedules`, () => HttpResponse.json({ success: true, data: [] })),
   http.get(`${API}/public/users/:username`, ({ params }) =>
     params.username === 'jane'
       ? HttpResponse.json({ success: true, data: janePublic })

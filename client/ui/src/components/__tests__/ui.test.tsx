@@ -86,6 +86,16 @@ describe('UI package components', () => {
     expect(skeleton).toHaveClass('animate-pulse');
   });
 
+  it('announces a labelled Skeleton as a status region', () => {
+    render(<Skeleton aria-label="Loading today" />);
+    expect(screen.getByRole('status', { name: 'Loading today' })).toBeInTheDocument();
+  });
+
+  it('keeps an unlabelled Skeleton out of the accessibility tree roles', () => {
+    const { container } = render(<Skeleton />);
+    expect(container.firstElementChild).not.toHaveAttribute('role');
+  });
+
   it('renders Toaster without crashing', () => {
     const { container } = render(<Toaster />);
     expect(container).toBeInTheDocument();
