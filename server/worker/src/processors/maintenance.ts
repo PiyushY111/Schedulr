@@ -9,7 +9,12 @@ export const HEARTBEAT_KEY = 'worker:heartbeat';
 export const HEARTBEAT_TTL_SECONDS = 600; // 10 minutes
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export function createMaintenanceProcessor(redis: Redis): JobProcessor {
+export interface MaintenanceJobs {
+  /** Phase 9 M6: next year's public holidays for owners with a country. */
+  holidaysYearly?: () => Promise<unknown>;
+}
+
+export function createMaintenanceProcessor(redis: Redis, jobs: MaintenanceJobs = {}): JobProcessor {
   return async (job: Job, context: WorkerContext) => {
     if (job.name === 'heartbeat') {
       const timestamp = new Date().toISOString();
@@ -85,6 +90,10 @@ export function createMaintenanceProcessor(redis: Redis): JobProcessor {
         'Purged published domain events',
       );
       return { purgedCount: result.count };
+    }
+
+    if (job.name === 'holidays-yearly' && jobs.holidaysYearly !== undefined) {
+      return jobs.holidaysYearly();
     }
 
     context.logger.warn({ jobName: job.name }, 'Unknown maintenance job name received');

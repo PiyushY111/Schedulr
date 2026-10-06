@@ -259,6 +259,28 @@ describe('event page /:username/:eventSlug', () => {
     ).toBeInTheDocument();
   });
 
+  it('during a vacation shows the banner and opens the month after it', async () => {
+    serve({
+      page: { ...publicEventFixture(), vacation: { until: '2026-10-31', message: null } },
+    });
+    renderRoute('/jane/intro?tz=Asia/Kolkata');
+
+    const banner = await screen.findByRole('status');
+    expect(banner).toHaveTextContent('Jane Doe is away until Saturday, October 31, 2026.');
+    expect(banner).toHaveTextContent('Bookings open again from Sunday, November 1, 2026.');
+    expect(await screen.findByRole('grid', { name: 'November 2026' })).toBeInTheDocument();
+    expect(slotRequests[0]?.get('from')).toBe('2026-11-01');
+  });
+
+  it('keeps an explicit month during a vacation', async () => {
+    serve({
+      page: { ...publicEventFixture(), vacation: { until: '2026-11-03', message: null } },
+    });
+    renderRoute('/jane/intro?tz=Asia/Kolkata&month=2026-12');
+
+    expect(await screen.findByRole('grid', { name: 'December 2026' })).toBeInTheDocument();
+  });
+
   it('holds the time, then opens the form step', async () => {
     const { user, router } = renderRoute(
       '/jane/intro?tz=Asia/Kolkata&date=2026-10-09&fmt=24&name=Ann',

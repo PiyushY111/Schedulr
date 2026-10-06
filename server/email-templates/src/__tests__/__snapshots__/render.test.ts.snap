@@ -34,6 +34,25 @@ Sent by Scheduler.",
 }
 `;
 
+exports[`every registry key > account.holidays-review matches its reviewed snapshot 1`] = `
+{
+  "subject": "Review your 2027 holidays",
+  "text": "REVIEW YOUR 2027 HOLIDAYS
+
+Hi Asha Rao,
+
+We closed 14 public holidays in India for 2027 on your availability.
+
+Dates you had already changed yourself were left alone. Remove any holiday you want to work on, or close more days.
+
+Review holidays https://scheduler.example.com/app/availability?holidays=IN&year=2027
+
+You get this email because you imported public holidays for India.
+
+Sent by Scheduler.",
+}
+`;
+
 exports[`every registry key > account.password-changed matches its reviewed snapshot 1`] = `
 {
   "subject": "Your password was changed",

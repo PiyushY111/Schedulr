@@ -4,8 +4,9 @@ import { Redis } from 'ioredis';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, inject } from 'vitest';
 
-import { createPrismaClient } from '@scheduler/db';
+import { createPrismaClient, fromIsoDate } from '@scheduler/db';
 import type { PrismaClient } from '@scheduler/db';
+import { addDays, localDateOf, parseLocalDate, parseZone } from '@scheduler/scheduling';
 import {
   createEventType,
   createOwner,
@@ -119,6 +120,22 @@ describe('GET /public/:username', () => {
   it('resolves the username case-insensitively', async () => {
     expect((await get('Alice')).body.data.username).toBe('alice');
   });
+
+  it('shows the vacation only while today (owner-local) is inside it', async () => {
+    const today = localDateOf(Date.now(), parseZone('Europe/London'));
+    const day = (offset: number) => fromIsoDate(addDays(parseLocalDate(today), offset));
+    expect((await get('alice')).body.data.vacation).toBeNull();
+
+    await prisma.vacationPeriod.create({
+      data: { ownerId, startDate: day(2), endDate: day(4), message: 'Later' },
+    });
+    expect((await get('alice')).body.data.vacation).toBeNull();
+
+    await prisma.vacationPeriod.create({
+      data: { ownerId, startDate: day(-1), endDate: day(0), message: 'Hiking' },
+    });
+    expect((await get('alice')).body.data.vacation).toEqual({ until: today, message: 'Hiking' });
+  });
 });
 
 describe('GET /public/:username/:eventSlug', () => {
@@ -149,6 +166,7 @@ describe('GET /public/:username/:eventSlug', () => {
     const res = await get('alice/intro');
 
     expect(res.body.data).toEqual({
+      vacation: null,
       host: {
         username: 'alice',
         name: 'Alice Doe',

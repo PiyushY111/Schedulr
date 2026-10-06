@@ -7,6 +7,17 @@ export const countryCodeSchema = z
   .toUpperCase()
   .regex(/^[A-Z]{2}$/, 'Choose a country');
 
+/**
+ * A holiday's DateOverride key: the country plus the provider's `YYYY-MM-DD:<slug>` key, e.g.
+ * `IN:2027-01-26:republic-day`. Marks rows the import owns (and only those).
+ */
+export const holidayOverrideKey = (country: string, key: string): string =>
+  `${country.toUpperCase()}:${key}`;
+
+/** The key prefix of one country's holidays in one year (`IN:2027-`). */
+export const holidayKeyPrefix = (country: string, year: number): string =>
+  `${country.toUpperCase()}:${String(year)}-`;
+
 export const HOLIDAY_YEAR_MIN = 2000;
 export const HOLIDAY_YEAR_MAX = 2100;
 /** One import covers a country's year: well under this many holidays. */

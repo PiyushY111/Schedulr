@@ -7,6 +7,7 @@ import type { PublicEventSummary } from '@scheduler/shared';
 import { Avatar, Card, CardContent, CardHeader, Skeleton } from '@scheduler/ui';
 
 import { publicProfileQuery } from '../../features/booking/api/queries.ts';
+import { VacationBanner } from '../../features/booking/components/vacation-banner.tsx';
 import { durationsLabel, locationLabels } from '../../features/booking/lib/format.ts';
 import { ApiError } from '../../lib/api-client.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
@@ -87,6 +88,7 @@ export function Profile() {
       <CardContent className="space-y-6">
         {/* Plain text only: React escapes it, and newlines are kept by CSS. */}
         {profile.bio && <p className="whitespace-pre-line text-center">{profile.bio}</p>}
+        {profile.vacation && <VacationBanner name={profile.name} vacation={profile.vacation} />}
         {profile.events.length === 0 ? (
           <div className="flex items-center justify-center gap-2 rounded-lg border border-dashed p-6 text-sm text-muted-foreground">
             <CalendarDays className="h-4 w-4" aria-hidden="true" />

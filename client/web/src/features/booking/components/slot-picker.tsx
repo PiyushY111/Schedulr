@@ -45,6 +45,8 @@ interface SlotPickerProps {
   fixedZone?: string | undefined;
   /** Zone to start in when the URL names none (a reschedule starts in the booking's zone). */
   defaultZone?: string | undefined;
+  /** Open on this date's month when the URL names none (the day after the host's vacation). */
+  startDate?: string | undefined;
   search: BookingSearch;
   update: (patch: BookingSearchPatch) => void;
   pending: boolean;
@@ -61,6 +63,7 @@ export function SlotPicker({
   duration,
   fixedZone,
   defaultZone,
+  startDate,
   search,
   update,
   pending,
@@ -78,7 +81,8 @@ export function SlotPicker({
   const currentMonth = monthOf(localDateOf(now(), zone));
   const slotDate = search.slot ? localDateOf(fromIsoUtc(search.slot), zone) : undefined;
   const selectedDate = search.date ?? slotDate;
-  const wanted = search.month ?? (selectedDate ? monthOf(selectedDate) : currentMonth);
+  const shownDate = selectedDate ?? startDate;
+  const wanted = search.month ?? (shownDate ? monthOf(shownDate) : currentMonth);
   const month = wanted < currentMonth ? currentMonth : wanted;
 
   const paramsFor = (target: string): SlotsParams => ({

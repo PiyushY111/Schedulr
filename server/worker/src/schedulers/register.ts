@@ -7,6 +7,7 @@ export const SCHEDULER_IDS = {
   PURGE_EXPIRED_SESSIONS: 'maintenance:purge-expired-sessions',
   PURGE_VERIFICATION_TOKENS: 'maintenance:purge-verification-tokens',
   PURGE_DOMAIN_EVENTS: 'maintenance:purge-domain-events',
+  HOLIDAYS_YEARLY: 'maintenance:holidays-yearly',
 } as const;
 
 export async function registerSchedulers(maintenanceQueue: Queue, logger: Logger): Promise<void> {
@@ -55,6 +56,13 @@ export async function registerSchedulers(maintenanceQueue: Queue, logger: Logger
     SCHEDULER_IDS.PURGE_DOMAIN_EVENTS,
     { pattern: '0 4 * * *', tz: 'UTC' },
     { name: 'purge-domain-events', data: { olderThanDays: 7 } },
+  );
+
+  // 6. 1 December at 04:00 UTC: import next year's public holidays (Phase 9 M6)
+  await maintenanceQueue.upsertJobScheduler(
+    SCHEDULER_IDS.HOLIDAYS_YEARLY,
+    { pattern: '0 4 1 12 *', tz: 'UTC' },
+    { name: 'holidays-yearly', data: {} },
   );
 
   logger.info(

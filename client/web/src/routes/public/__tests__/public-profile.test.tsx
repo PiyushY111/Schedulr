@@ -46,6 +46,31 @@ describe('public profile /:username', () => {
     ).toBeInTheDocument();
   });
 
+  it('shows a vacation banner with the message while the owner is away', async () => {
+    server.use(
+      http.get(`${API}/public/jane`, () =>
+        HttpResponse.json(
+          ok({ ...janeProfilePage, vacation: { until: '2026-10-20', message: 'Hiking!' } }),
+        ),
+      ),
+    );
+    renderRoute('/jane');
+
+    const banner = await screen.findByRole('status');
+    expect(banner).toHaveTextContent('Jane Doe is away until Tuesday, October 20, 2026.');
+    expect(banner).toHaveTextContent('Hiking!');
+    expect(banner).toHaveTextContent('Bookings open again from Wednesday, October 21, 2026.');
+    // The events stay listed: their pages show the first dates after the break.
+    expect(screen.getByRole('list', { name: 'Event types' })).toBeInTheDocument();
+  });
+
+  it('shows no vacation banner otherwise', async () => {
+    renderRoute('/jane');
+
+    await screen.findByRole('list', { name: 'Event types' });
+    expect(screen.queryByText(/is away until/)).not.toBeInTheDocument();
+  });
+
   it('shows markup in the bio as text, never as HTML', async () => {
     server.use(
       http.get(`${API}/public/jane`, () =>

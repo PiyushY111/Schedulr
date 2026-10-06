@@ -92,6 +92,13 @@ export const fixtures = {
     name: 'Asha Rao',
     newEmail: 'asha@new.example.com',
   } satisfies Input<typeof schemas.accountEmailChangedNoticeSchema>,
+  'account.holidays-review': {
+    name: 'Asha Rao',
+    countryName: 'India',
+    year: 2027,
+    imported: 14,
+    reviewUrl: 'https://scheduler.example.com/app/availability?holidays=IN&year=2027',
+  } satisfies Input<typeof schemas.accountHolidaysReviewSchema>,
   raw: {
     subject: 'A pre-rendered message',
     html: '<p>Rendered elsewhere and passed through unchanged.</p>',

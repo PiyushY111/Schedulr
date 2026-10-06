@@ -174,6 +174,8 @@ export {
   HOLIDAY_YEAR_MAX,
   HOLIDAY_YEAR_MIN,
   holidayImportSchema,
+  holidayKeyPrefix,
+  holidayOverrideKey,
   holidayQuerySchema,
   MAX_HOLIDAY_KEYS,
 } from './schemas/holidays';

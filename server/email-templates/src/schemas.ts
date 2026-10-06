@@ -151,6 +151,14 @@ export const accountEmailChangedNoticeSchema = z.strictObject({
   name: nameSchema,
   newEmail: z.email(),
 });
+/** Phase 9 M6: the yearly job closed next year's public holidays; the owner reviews them. */
+export const accountHolidaysReviewSchema = z.strictObject({
+  name: nameSchema,
+  countryName: z.string().trim().min(1).max(100),
+  year: z.int().min(2000).max(2100),
+  imported: z.int().nonnegative(),
+  reviewUrl: linkSchema,
+});
 
 /** Pre-rendered mail submitted through MailerPort.send() (M6 engine adapter). */
 export const rawSchema = z.strictObject({
@@ -169,3 +177,4 @@ export type AccountActionData = z.output<typeof accountVerifyEmailSchema>;
 export type AccountEmailChangeData = z.output<typeof accountEmailChangeSchema>;
 export type AccountNoticeData = z.output<typeof accountPasswordChangedSchema>;
 export type AccountEmailChangedNoticeData = z.output<typeof accountEmailChangedNoticeSchema>;
+export type AccountHolidaysReviewData = z.output<typeof accountHolidaysReviewSchema>;

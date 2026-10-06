@@ -6,6 +6,7 @@ import type { z } from 'zod';
 import * as schemas from './schemas';
 import { AccountEmailChange } from './templates/account-email-change';
 import { AccountEmailChangedNotice } from './templates/account-email-changed-notice';
+import { AccountHolidaysReview } from './templates/account-holidays-review';
 import { AccountPasswordChanged } from './templates/account-password-changed';
 import { AccountResetPassword } from './templates/account-reset-password';
 import { AccountVerifyEmail } from './templates/account-verify-email';
@@ -127,6 +128,12 @@ export const registry = {
     schemas.accountEmailChangedNoticeSchema,
     'ACCOUNT',
     () => 'Your email was changed',
+  ),
+  'account.holidays-review': def(
+    AccountHolidaysReview,
+    schemas.accountHolidaysReviewSchema,
+    'ACCOUNT',
+    (d) => `Review your ${String(d.year)} holidays`,
   ),
   // Pre-rendered mail submitted through MailerPort.send() (M6 engine adapter): passed through.
   raw: {

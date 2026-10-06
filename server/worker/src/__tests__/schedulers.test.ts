@@ -51,7 +51,7 @@ describe('registerSchedulers', () => {
 
     const schedulers = await queue.getJobSchedulers();
 
-    expect(schedulers).toHaveLength(5);
+    expect(schedulers).toHaveLength(6);
     const keys = schedulers.map((s) => s.key).sort();
     expect(keys).toEqual(
       [
@@ -60,8 +60,15 @@ describe('registerSchedulers', () => {
         SCHEDULER_IDS.PURGE_EXPIRED_SESSIONS,
         SCHEDULER_IDS.PURGE_VERIFICATION_TOKENS,
         SCHEDULER_IDS.PURGE_DOMAIN_EVENTS,
+        SCHEDULER_IDS.HOLIDAYS_YEARLY,
       ].sort(),
     );
+    const holidays = schedulers.find((s) => s.key === SCHEDULER_IDS.HOLIDAYS_YEARLY);
+    expect([holidays?.pattern, holidays?.tz, holidays?.name]).toEqual([
+      '0 4 1 12 *',
+      'UTC',
+      'holidays-yearly',
+    ]);
     const outbox = schedulers.find((s) => s.key === SCHEDULER_IDS.PURGE_DOMAIN_EVENTS);
     expect([outbox?.pattern, outbox?.name]).toEqual(['0 4 * * *', 'purge-domain-events']);
 

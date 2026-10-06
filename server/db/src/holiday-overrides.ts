@@ -5,13 +5,9 @@ type Client = PrismaClient | Prisma.TransactionClient;
 export interface HolidayOverrideRow {
   /** Calendar date `YYYY-MM-DD` in the schedule's zone. */
   date: string;
-  /** `{country}:{date}:{slug}`, e.g. `IN:2027-01-26:republic-day`. */
+  /** `{country}:{date}:{slug}`, e.g. `IN:2027-01-26:republic-day` (`holidayOverrideKey`). */
   holidayKey: string;
 }
-
-/** The key prefix of one country's holidays in one year (`IN:2027-`). */
-export const holidayKeyPrefix = (country: string, year: number): string =>
-  `${country.toUpperCase()}:${String(year)}-`;
 
 /**
  * Phase 9 M6: writes holiday closures as unavailable DateOverrides. Idempotent (one row per

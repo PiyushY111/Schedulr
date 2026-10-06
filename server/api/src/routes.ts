@@ -36,6 +36,8 @@ import { createGlobalRulesController } from './modules/global-rules/global-rules
 import { globalRulesRoutes } from './modules/global-rules/global-rules.routes';
 import { createHoldsController } from './modules/holds/controller';
 import { holdsRoutes } from './modules/holds/routes';
+import { createHolidaysController } from './modules/holidays/holidays.controller';
+import { holidaysRoutes } from './modules/holidays/holidays.routes';
 import { devFakeCalendarRoutes } from './modules/integrations/dev-fake.routes';
 import { integrationsCallbackRoutes, integrationsRoutes } from './modules/integrations/routes';
 import { metaRoutes } from './modules/meta/routes';
@@ -47,6 +49,8 @@ import { questionsRoutes } from './modules/questions/routes';
 import { createOverridesController } from './modules/schedules/overrides.controller';
 import { createSchedulesController } from './modules/schedules/schedules.controller';
 import { schedulesRoutes } from './modules/schedules/schedules.routes';
+import { createVacationsController } from './modules/vacations/vacations.controller';
+import { vacationsRoutes } from './modules/vacations/vacations.routes';
 
 /** Anonymous prefixes: all of them share the coarse per-IP ceiling (Phase 8 M1 `global-ip`). */
 export const ANONYMOUS_PREFIXES = [
@@ -175,7 +179,13 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
     ),
   );
   mount(owner, '/availability', availabilityRoutes(availability));
-  mount(owner, '/global-rules', globalRulesRoutes(createGlobalRulesController(services.globalRules)));
+  mount(
+    owner,
+    '/global-rules',
+    globalRulesRoutes(createGlobalRulesController(services.globalRules)),
+  );
+  mount(owner, '/holidays', holidaysRoutes(createHolidaysController(services.holidays)));
+  mount(owner, '/vacations', vacationsRoutes(createVacationsController(services.vacations)));
   mount(
     owner,
     '/bookings',

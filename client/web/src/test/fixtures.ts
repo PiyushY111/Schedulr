@@ -60,6 +60,7 @@ export const janeProfilePage: PublicProfilePage = {
       locationKinds: ['in_person', 'phone_invitee_calls'],
     },
   ],
+  vacation: null,
 };
 
 /** `GET /public/jane/intro`: what the booking page needs. */
@@ -70,6 +71,7 @@ export function publicEventFixture(
   if (!intro) throw new Error('fixture');
   return {
     host: janePublic,
+    vacation: null,
     event: {
       ...intro,
       questions: [],

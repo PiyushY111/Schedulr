@@ -1,6 +1,17 @@
-import { addDays, parseLocalDate, parseZone, startOfLocalDay, toIsoUtc } from '@scheduler/scheduling';
-import { todayIn } from '@scheduler/shared';
-import type { PublicVacation, VacationCreate, VacationCreated, VacationView } from '@scheduler/shared';
+import {
+  addDays,
+  localDateOf,
+  parseLocalDate,
+  parseZone,
+  startOfLocalDay,
+  toIsoUtc,
+} from '@scheduler/scheduling';
+import type {
+  PublicVacation,
+  VacationCreate,
+  VacationCreated,
+  VacationView,
+} from '@scheduler/shared';
 
 import type { Clock } from '../../lib/clock';
 import { ConflictError, fieldError, NotFoundError } from '../../lib/errors';
@@ -33,7 +44,7 @@ export function createVacationService({
 
     async create(ownerId: string, input: VacationCreate): Promise<VacationCreated> {
       const zone = await zoneOf(ownerId);
-      const today = todayIn(zone, new Date(clock.now()));
+      const today = localDateOf(clock.now(), zone);
       // A period that is already over changes nothing; one that started earlier is fine.
       if (input.endDate < today) throw fieldError(['endDate'], 'This period is already over');
       let vacation;
@@ -72,7 +83,7 @@ export function createVacationService({
 
     /** For the public profile: the vacation covering today in the owner's zone, if any. */
     async publicFor(ownerId: string, timeZone: string): Promise<PublicVacation | null> {
-      const today = todayIn(timeZone, new Date(clock.now()));
+      const today = localDateOf(clock.now(), parseZone(timeZone));
       const current = await vacations.current(ownerId, today);
       return current === null ? null : { until: current.endDate, message: current.message };
     },

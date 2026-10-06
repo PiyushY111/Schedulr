@@ -1,4 +1,4 @@
-import { createGoogleIdentityClient } from '@scheduler/integrations';
+import { createDateHolidaysProvider, createGoogleIdentityClient } from '@scheduler/integrations';
 import type { GoogleIdentityClient } from '@scheduler/integrations';
 import { nudgeRelay, QueueName } from '@scheduler/jobs';
 import { createTokenCipher, parseKeyring } from '@scheduler/shared/crypto';
@@ -77,6 +77,9 @@ import type { GlobalRuleService } from './modules/global-rules/global-rules.serv
 import { createHoldRepository } from './modules/holds/repository';
 import { createHoldService } from './modules/holds/service';
 import type { HoldService } from './modules/holds/service';
+import { createHolidayRepository } from './modules/holidays/holidays.repository';
+import { createHolidayService } from './modules/holidays/holidays.service';
+import type { HolidayService } from './modules/holidays/holidays.service';
 import type { CalendarBackend } from './modules/integrations/calendar-backend';
 import { createCalendarBackend } from './modules/integrations/calendar-backend';
 import type { CalendarsService } from './modules/integrations/calendars.service';
@@ -107,6 +110,9 @@ import { createSessionCache } from './modules/sessions/session.cache';
 import { createSessionRepository } from './modules/sessions/session.repository';
 import { createSessionService } from './modules/sessions/session.service';
 import type { SessionService } from './modules/sessions/session.service';
+import { createVacationRepository } from './modules/vacations/vacation.repository';
+import type { VacationService } from './modules/vacations/vacations.service';
+import { createVacationService } from './modules/vacations/vacations.service';
 import { createVerificationTokenRepository } from './modules/verification/verification-token.repository';
 import { createVerificationService } from './modules/verification/verification.service';
 import { createCalendarWebhookRepository } from './webhooks-in/google-calendar/repository';
@@ -130,6 +136,9 @@ export interface AppServices {
   availability: AvailabilityService;
   /** Phase 9 M4: owner-wide scheduling rules. */
   globalRules: GlobalRuleService;
+  /** Phase 9 M6: public holiday import and vacation periods. */
+  holidays: HolidayService;
+  vacations: VacationService;
   questions: QuestionService;
   publicPages: PublicService;
   holds: HoldService;
@@ -355,6 +364,11 @@ export function buildServices(deps: AppDeps): AppServices {
   };
 
   const manage = createManageService(bookingDeps);
+  const vacations = createVacationService({
+    vacations: createVacationRepository(prisma, logger),
+    clock,
+    onAvailabilityChange,
+  });
 
   return {
     sessions,
@@ -379,6 +393,13 @@ export function buildServices(deps: AppDeps): AppServices {
       preview: (ownerId, rule) => availability.previewRule(ownerId, rule),
       onAvailabilityChange,
     }),
+    holidays: createHolidayService({
+      holidays: createHolidayRepository(prisma, logger),
+      provider: createDateHolidaysProvider(),
+      clock,
+      onAvailabilityChange,
+    }),
+    vacations,
     holds: createHoldService({
       holds: holdRepository,
       availability,
@@ -413,6 +434,7 @@ export function buildServices(deps: AppDeps): AppServices {
       events: createPublicRepository(prisma),
       questions: questionRepository,
       views,
+      vacationOf: (ownerId, timeZone) => vacations.publicFor(ownerId, timeZone),
     }),
     questionRepository,
     calendarOAuth,

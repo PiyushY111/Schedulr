@@ -1,6 +1,7 @@
 import type { Queue, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
 
+import { invalidateAvailability } from '@scheduler/cache';
 import {
   createEmailQueue,
   createOutboxSweeper,
@@ -12,6 +13,7 @@ import {
 } from '@scheduler/email-engine';
 import { createPrismaReminderStore } from '@scheduler/email-engine/reminder-store';
 import { createPrismaEmailStore } from '@scheduler/email-engine/store';
+import { createDateHolidaysProvider } from '@scheduler/integrations';
 import {
   createQueue,
   createRedisConnection,
@@ -43,13 +45,15 @@ import { createBookingEffectsRepository } from './processors/booking-effects/rep
 import { createBookingWriteSink } from './processors/booking-effects/sink';
 import { createBookingEmailHandler } from './processors/booking-email';
 import { createCalendarSyncProcessor } from './processors/calendar-sync/processor';
-import { createSyncLock } from './processors/calendar-sync/sync-lock';
-import { createSyncStateRepository } from './processors/calendar-sync/sync-state.repository';
 import type { CalendarSyncQueue } from './processors/calendar-sync/queue';
 import { createCalendarSyncRepository } from './processors/calendar-sync/repository';
+import { createSyncLock } from './processors/calendar-sync/sync-lock';
+import { createSyncStateRepository } from './processors/calendar-sync/sync-state.repository';
 import { createCalendarWriter } from './processors/calendar-write/calendar-writer';
 import { createCalendarWriteProcessor } from './processors/calendar-write/processor';
 import { createDestinationRepository } from './processors/calendar-write/repository';
+import { createHolidaysYearly } from './processors/maintenance/holidays-yearly';
+import { createHolidaysYearlyRepository } from './processors/maintenance/holidays-yearly.repository';
 import { createOutboxRelayProcessor } from './processors/outbox-relay';
 import {
   registerCalendarSchedulers,
@@ -166,6 +170,8 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
     pollMeet: (payload) => enqueueEnsureMeetLink(calendarWriteQueue, payload),
   });
 
+  const holidaysRepository = createHolidaysYearlyRepository(prisma);
+
   /** server/mailer consumes the rest (MAILER_QUEUE_NAMES). */
   type WorkerQueueName = Exclude<QueueName, typeof QueueName.EMAIL_DELIVERY>;
   const processorMap: Record<WorkerQueueName, JobProcessor> = {
@@ -222,7 +228,17 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
       }),
     }),
     [QueueName.CALENDAR_WRITE]: createCalendarWriteProcessor(calendarWriter),
-    [QueueName.MAINTENANCE]: createMaintenanceProcessor(redisProducer),
+    [QueueName.MAINTENANCE]: createMaintenanceProcessor(redisProducer, {
+      holidaysYearly: createHolidaysYearly({
+        ...holidaysRepository,
+        provider: createDateHolidaysProvider(),
+        invalidate: (ownerId) => invalidateAvailability(redisProducer, ownerId),
+        sendEmail,
+        clock,
+        webUrl: env.WEB_PUBLIC_URL,
+        logger,
+      }),
+    }),
     [QueueName.DOMAIN_EVENTS]: createOutboxRelayProcessor({
       repository: bookingEffects,
       sinks: {

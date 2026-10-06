@@ -2,6 +2,7 @@ import type { PublicBotCheck } from '../booking/bot-check';
 import type { PublicQuestion } from '../booking/question-types';
 
 import type { EventSettings } from './event-settings';
+import type { PublicVacation } from './vacations';
 
 /** Only what visitors may see; mappers build these field by field (never spread rows). */
 export interface PublicHost {
@@ -26,6 +27,8 @@ export interface PublicEventSummary {
 /** `GET /public/:username` */
 export interface PublicProfilePage extends PublicHost {
   events: PublicEventSummary[];
+  /** Phase 9 M6: set while today (owner-local) is inside a vacation; the page shows a banner. */
+  vacation: PublicVacation | null;
 }
 
 /** `GET /public/:username/:eventSlug`: everything the booking page needs. */
@@ -40,6 +43,8 @@ export interface PublicEventPage {
     window: EventSettings['window'];
     redirectUrl: string | null;
   };
+  /** Phase 9 M6: set while today (owner-local) is inside a vacation; the page shows a banner. */
+  vacation: PublicVacation | null;
   /** Phase 8 M2: present (non-null) when the API wants the booking form's bot checks. */
   botCheck?: PublicBotCheck | null;
 }

@@ -9,6 +9,7 @@ import type {
   PublicEventSummary,
   PublicHost,
   PublicProfilePage,
+  PublicVacation,
 } from '@scheduler/shared';
 
 import { NotFoundError } from '../../lib/errors';
@@ -40,9 +41,19 @@ export interface PublicServiceDeps {
   events: PublicRepository;
   questions: Pick<QuestionRepository, 'publicFor'>;
   views: UserViews;
+  /** Phase 9 M6: the vacation covering today in the owner's zone (`timeZone`), if any. */
+  vacationOf?: (ownerId: string, timeZone: string) => Promise<PublicVacation | null>;
 }
 
-export function createPublicService({ profiles, events, questions, views }: PublicServiceDeps) {
+const noVacation = () => Promise.resolve(null);
+
+export function createPublicService({
+  profiles,
+  events,
+  questions,
+  views,
+  vacationOf = noVacation,
+}: PublicServiceDeps) {
   async function host(username: string): Promise<{ id: string; host: PublicHost }> {
     if (usernameIssue(username) !== undefined) throw notFound();
     const user = await profiles.findByUsername(normaliseUsername(username));
@@ -63,9 +74,12 @@ export function createPublicService({ profiles, events, questions, views }: Publ
   return {
     async profile(username: string): Promise<PublicProfilePage> {
       const owner = await host(username);
-      // Phase 9: hide events (or the page) while the owner is on vacation.
-      const listed = await events.listedEvents(owner.id);
-      return { ...owner.host, events: listed.map(toPublicEvent) };
+      // Events stay listed during a vacation: their slots are empty and the page shows a banner.
+      const [listed, vacation] = await Promise.all([
+        events.listedEvents(owner.id),
+        vacationOf(owner.id, owner.host.timeZone),
+      ]);
+      return { ...owner.host, events: listed.map(toPublicEvent), vacation };
     },
 
     async event(username: string, slug: string): Promise<PublicEventPage> {
@@ -74,8 +88,10 @@ export function createPublicService({ profiles, events, questions, views }: Publ
       const stored = row?.settings;
       if (row === null || stored === null || stored === undefined) throw notFound();
       const settings = fromSettingsRow(settingsRowOf(stored));
+      const vacation = await vacationOf(owner.id, owner.host.timeZone);
       return {
         host: owner.host,
+        vacation,
         event: {
           ...toPublicEvent(row),
           questions: await questions.publicFor(row.id).then((list) =>
