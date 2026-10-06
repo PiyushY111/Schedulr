@@ -106,9 +106,7 @@ describe('stopChannel', () => {
 
   it.each([404, 410])('treats %i (already gone) as stopped', async (status) => {
     server.use(
-      http.post(`${GOOGLE_CALENDAR_BASE}/channels/stop`, () =>
-        HttpResponse.json({}, { status }),
-      ),
+      http.post(`${GOOGLE_CALENDAR_BASE}/channels/stop`, () => HttpResponse.json({}, { status })),
     );
 
     await expect(

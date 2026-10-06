@@ -233,6 +233,36 @@ describe('writing events (against the in-memory Google mock)', () => {
     });
   });
 
+  it('creates a block as a private, opaque event tagged schedulerBlock, without notifications', async () => {
+    const state = createGoogleMockState();
+    server.use(...googleHandlers(state));
+    const block = {
+      blockId: '4E2A9C7D-1B3F-4A5E-8C6D-9F0A1B2C3D4E'.toLowerCase(),
+      summary: 'Blocked',
+      start: fromIsoUtc('2026-10-05T14:00:00Z'),
+      end: fromIsoUtc('2026-10-05T15:00:00Z'),
+      timeZone: parseZone('Europe/London'),
+    };
+
+    const ref = await provider.createBlockEvent(auth, 'jane@example.com', block);
+
+    const [insert] = state.inserts;
+    expect(insert?.query).toMatchObject({ sendUpdates: 'none' });
+    expect(insert?.body).toMatchObject({
+      id: 'blk4e2a9c7d1b3f4a5e8c6d9f0a1b2c3d4e',
+      transparency: 'opaque',
+      visibility: 'private',
+      extendedProperties: {
+        private: { schedulerBlock: 'true', schedulerBlockId: block.blockId },
+      },
+    });
+    expect(insert?.body).not.toHaveProperty('attendees');
+    expect(ref.externalEventId).toBe('blk4e2a9c7d1b3f4a5e8c6d9f0a1b2c3d4e');
+    await expect(provider.createBlockEvent(auth, 'jane@example.com', block)).rejects.toMatchObject({
+      name: 'ProviderConflictError',
+    });
+  });
+
   it('gets, updates, finds by booking id and cancels', async () => {
     const state = createGoogleMockState();
     server.use(...googleHandlers(state));

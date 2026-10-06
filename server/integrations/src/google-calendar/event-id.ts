@@ -5,3 +5,7 @@
  */
 export const googleEventIdFor = (bookingId: string): string =>
   `sch${bookingId.replaceAll('-', '').toLowerCase()}`;
+
+/** Phase 9 M7: the same scheme for owner blocks (`blk` + the block id's hex). */
+export const googleBlockEventIdFor = (blockId: string): string =>
+  `blk${blockId.replaceAll('-', '').toLowerCase()}`;

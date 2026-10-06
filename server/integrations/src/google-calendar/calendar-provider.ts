@@ -12,13 +12,14 @@ import {
 import { googleMeet } from '../google-meet/conferencing-provider';
 import type {
   AccessTokenSource,
+  CalendarBlockInput,
   CalendarEventInput,
   CalendarProvider,
   ExternalEventRef,
   FreeBusyResult,
 } from '../types';
 
-import { googleEventIdFor } from './event-id';
+import { googleBlockEventIdFor, googleEventIdFor } from './event-id';
 import { createGoogleFetch } from './http';
 import type { GoogleFetchOptions } from './http';
 import { bookingVersionOf, createListEventChanges } from './list-changes';
@@ -70,6 +71,25 @@ function eventBody(input: CalendarEventInput) {
         schedulerVersion: String(input.version),
         schedulerHash: eventContentHash(input),
       },
+    },
+  };
+}
+
+/**
+ * Phase 9 M7 (decision D3): owner-blocked time. Private and opaque, with no attendees, so it
+ * blocks slots like any busy event and nobody is notified; the tags let sync recognise it.
+ */
+function blockBody(input: CalendarBlockInput) {
+  return {
+    id: googleBlockEventIdFor(input.blockId),
+    summary: input.summary,
+    start: { dateTime: toIsoUtc(input.start), timeZone: input.timeZone },
+    end: { dateTime: toIsoUtc(input.end), timeZone: input.timeZone },
+    transparency: 'opaque',
+    visibility: 'private',
+    reminders: { useDefault: false },
+    extendedProperties: {
+      private: { schedulerBlock: 'true', schedulerBlockId: input.blockId },
     },
   };
 }
@@ -236,6 +256,14 @@ export function createGoogleCalendarProvider(options: GoogleFetchOptions = {}): 
             ? { conferenceData: googleMeet.createRequest(input.bookingId, input.version) }
             : {}),
         },
+      });
+      return toEventRef(event);
+    },
+
+    async createBlockEvent(auth, calendarId, input) {
+      const event = await eventRequest(auth, 'POST', `${calendarPath(calendarId)}/events`, {
+        query: { sendUpdates: 'none' },
+        body: blockBody(input),
       });
       return toEventRef(event);
     },

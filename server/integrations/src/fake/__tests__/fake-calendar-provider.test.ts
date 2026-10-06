@@ -153,4 +153,29 @@ describe('fake OAuth client', () => {
       bookingVersion: 3,
     });
   });
+
+  it('writes a block that syncs back with its block id, and refuses the same block twice', async () => {
+    const fake = createFakeCalendarProvider(createMemoryCalendarStore(), () => 0);
+    const block = {
+      blockId: '4e2a9c7d-1b3f-4a5e-8c6d-9f0a1b2c3d4e',
+      summary: 'Blocked',
+      start: at('2026-10-05T14:00:00Z'),
+      end: at('2026-10-05T15:00:00Z'),
+      timeZone: parseZone('UTC'),
+    };
+
+    const ref = await fake.createBlockEvent(auth, CAL, block);
+    const page = await fake.listEventsPage(auth, CAL, {
+      timeMin: at('2026-10-05T00:00:00Z'),
+      timeMax: at('2026-10-06T00:00:00Z'),
+    });
+
+    expect(ref.externalEventId).toBe('blk4e2a9c7d1b3f4a5e8c6d9f0a1b2c3d4e');
+    expect(page.events).toEqual([
+      expect.objectContaining({ externalEventId: ref.externalEventId, blockId: block.blockId }),
+    ]);
+    await expect(fake.createBlockEvent(auth, CAL, block)).rejects.toMatchObject({
+      name: 'ProviderConflictError',
+    });
+  });
 });

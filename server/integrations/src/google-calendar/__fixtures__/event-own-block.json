@@ -1,0 +1,21 @@
+{
+  "kind": "calendar#event",
+  "status": "confirmed",
+  "htmlLink": "https://www.google.com/calendar/event?eid=y",
+  "id": "blk4e2a9c7d1b3f4a5e8c6d9f0a1b2c3d4e",
+  "summary": "Blocked",
+  "transparency": "opaque",
+  "visibility": "private",
+  "start": {
+    "dateTime": "2026-10-05T14:00:00Z"
+  },
+  "end": {
+    "dateTime": "2026-10-05T15:00:00Z"
+  },
+  "extendedProperties": {
+    "private": {
+      "schedulerBlock": "true",
+      "schedulerBlockId": "4e2a9c7d-1b3f-4a5e-8c6d-9f0a1b2c3d4e"
+    }
+  }
+}

@@ -23,6 +23,7 @@ describe('mapEvent', () => {
         isAllDay: false,
         selfResponse: null,
         bookingId: null,
+        blockId: null,
       },
     ],
     [
@@ -35,6 +36,7 @@ describe('mapEvent', () => {
         isAllDay: false,
         selfResponse: null,
         bookingId: null,
+        blockId: null,
       },
     ],
     [
@@ -47,6 +49,7 @@ describe('mapEvent', () => {
         isAllDay: false,
         selfResponse: 'declined',
         bookingId: null,
+        blockId: null,
       },
     ],
     [
@@ -59,6 +62,7 @@ describe('mapEvent', () => {
         isAllDay: false,
         selfResponse: null,
         bookingId: null,
+        blockId: null,
       },
     ],
     [
@@ -71,6 +75,7 @@ describe('mapEvent', () => {
         isAllDay: false,
         selfResponse: null,
         bookingId: '0b1c8a1e-3f7e-4c1a-9b7a-2a4f8f7b9c10',
+        blockId: null,
       },
     ],
   ])('maps %s', (name, expected) => {
@@ -108,6 +113,34 @@ describe('mapEvent', () => {
       start: at('2026-10-05T04:00:00Z'),
       end: at('2026-10-06T04:00:00Z'),
     });
+  });
+
+  it('recognises time the owner blocked from the calendar (schedulerBlock tag)', () => {
+    expect(map('event-own-block')).toEqual({
+      externalEventId: 'blk4e2a9c7d1b3f4a5e8c6d9f0a1b2c3d4e',
+      start: at('2026-10-05T14:00:00Z'),
+      end: at('2026-10-05T15:00:00Z'),
+      transparency: 'opaque',
+      isAllDay: false,
+      selfResponse: null,
+      bookingId: null,
+      blockId: '4e2a9c7d-1b3f-4a5e-8c6d-9f0a1b2c3d4e',
+    });
+  });
+
+  it('ignores a block id without the schedulerBlock tag, or one that is not a uuid', () => {
+    const base = fixture('event-own-block') as { extendedProperties: object };
+    const untagged = googleEventSchema.parse({
+      ...base,
+      extendedProperties: { private: { schedulerBlockId: '4e2a9c7d-1b3f-4a5e-8c6d-9f0a1b2c3d4e' } },
+    });
+    const garbled = googleEventSchema.parse({
+      ...base,
+      extendedProperties: { private: { schedulerBlock: 'true', schedulerBlockId: 'nope' } },
+    });
+
+    expect(mapEvent(untagged, LONDON)?.blockId).toBeNull();
+    expect(mapEvent(garbled, LONDON)?.blockId).toBeNull();
   });
 
   it('drops an event without usable times', () => {

@@ -421,6 +421,8 @@ model BusyBlock {
   selfResponse    String?  @map("self_response")
   /// Set when we wrote the event (a booking): never counted as busy again.
   bookingId       String?  @map("booking_id") @db.Uuid
+  /// Phase 9 M7: set when the owner blocked this time from the calendar (`schedulerBlockId`).
+  blockId         String?  @map("block_id") @db.Uuid
   updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   calendar Calendar @relation(fields: [calendarId], references: [id], onDelete: Cascade)

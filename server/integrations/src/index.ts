@@ -6,7 +6,7 @@ export {
   eventContentHash,
   toEventRef,
 } from './google-calendar/calendar-provider';
-export { googleEventIdFor } from './google-calendar/event-id';
+export { googleBlockEventIdFor, googleEventIdFor } from './google-calendar/event-id';
 export { createGoogleFetch, GOOGLE_CALENDAR_BASE } from './google-calendar/http';
 export type { GoogleFetch, GoogleFetchOptions, GoogleRequest } from './google-calendar/http';
 export { mapEvent } from './google-calendar/map-event';

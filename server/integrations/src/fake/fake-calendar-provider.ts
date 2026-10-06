@@ -3,7 +3,7 @@ import type { EpochMs, Interval } from '@scheduler/scheduling';
 
 import { ProviderConflictError, ProviderNotFoundError } from '../errors';
 import { eventContentHash } from '../google-calendar/calendar-provider';
-import { googleEventIdFor } from '../google-calendar/event-id';
+import { googleBlockEventIdFor, googleEventIdFor } from '../google-calendar/event-id';
 import type {
   CalendarProvider,
   ExternalBusyEvent,
@@ -28,6 +28,8 @@ export interface FakeEvent {
   isAllDay: boolean;
   selfResponse: SelfResponse | null;
   bookingId: string | null;
+  /** Phase 9 M7: owner-blocked time (`createBlockEvent`). */
+  blockId?: string | null | undefined;
   summary: string;
   meetingUrl: string | null;
   contentHash: string | null;
@@ -77,6 +79,7 @@ const toBusy = ({
   isAllDay,
   selfResponse,
   bookingId,
+  blockId,
 }: FakeEvent): ExternalBusyEvent => ({
   externalEventId: id,
   start,
@@ -85,6 +88,7 @@ const toBusy = ({
   isAllDay,
   selfResponse,
   bookingId,
+  blockId: blockId ?? null,
 });
 
 const toRef = (event: FakeEvent): ExternalEventRef => ({
@@ -197,6 +201,26 @@ export function createFakeCalendarProvider(
         meetingUrl,
         contentHash: eventContentHash(input),
         version: input.version,
+      });
+      return toRef(event);
+    },
+
+    async createBlockEvent(_auth, calendarId, input) {
+      const id = googleBlockEventIdFor(input.blockId);
+      if ((await find(calendarId, id)) !== undefined) throw new ProviderConflictError();
+      const event = await upsert(calendarId, {
+        id,
+        start: input.start,
+        end: input.end,
+        status: 'confirmed',
+        transparency: 'opaque',
+        isAllDay: false,
+        selfResponse: null,
+        bookingId: null,
+        blockId: input.blockId,
+        summary: input.summary,
+        meetingUrl: null,
+        contentHash: null,
       });
       return toRef(event);
     },

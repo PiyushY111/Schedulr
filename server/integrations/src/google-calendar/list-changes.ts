@@ -2,7 +2,12 @@ import { isValidZone, parseZone } from '@scheduler/scheduling';
 import type { IanaZone } from '@scheduler/scheduling';
 
 import { ProviderNotFoundError, ProviderSyncTokenExpiredError } from '../errors';
-import type { ExternalEventChange, ListChangesPage, ListChangesQuery, AccessTokenSource  } from '../types';
+import type {
+  ExternalEventChange,
+  ListChangesPage,
+  ListChangesQuery,
+  AccessTokenSource,
+} from '../types';
 
 import type { GoogleFetch } from './http';
 import { mapEvent } from './map-event';

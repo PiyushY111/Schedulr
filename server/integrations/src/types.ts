@@ -31,6 +31,8 @@ export interface ExternalBusyEvent {
   selfResponse: SelfResponse | null;
   /** Set on events we wrote (`extendedProperties.private.schedulerBookingId`). */
   bookingId: string | null;
+  /** Phase 9 M7: set on time the owner blocked (`extendedProperties.private.schedulerBlockId`). */
+  blockId: string | null;
 }
 
 export interface ListEventsPage {
@@ -88,6 +90,16 @@ export interface CalendarEventInput {
   location: string | null;
   conference: 'google_meet' | null;
   sendUpdates: SendUpdates;
+}
+
+/** Phase 9 M7 (decision D3): owner-blocked time, written as a busy event on the destination. */
+export interface CalendarBlockInput {
+  /** Our id for the block; the Google event id derives from it (a retry cannot duplicate it). */
+  blockId: string;
+  summary: string;
+  start: EpochMs;
+  end: EpochMs;
+  timeZone: IanaZone;
 }
 
 export type ConferenceStatus = 'none' | 'pending' | 'success' | 'failure';
@@ -174,6 +186,15 @@ export interface CalendarProvider {
     externalEventId: string,
     input: CalendarEventInput,
     options?: UpdateEventOptions,
+  ): Promise<ExternalEventRef>;
+  /**
+   * Phase 9 M7: an opaque, private, attendee-free event tagged `schedulerBlock=true`. Throws
+   * `ProviderConflictError` when the block's event already exists (a retried request).
+   */
+  createBlockEvent(
+    auth: AccessTokenSource,
+    calendarId: string,
+    input: CalendarBlockInput,
   ): Promise<ExternalEventRef>;
   getEvent(
     auth: AccessTokenSource,

@@ -11,6 +11,17 @@ const NOT_BUSY_TYPES = new Set(['workingLocation']);
 
 type EventTime = NonNullable<GoogleEvent['start']>;
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Phase 9 M7: our block id, only on events tagged `schedulerBlock=true` (decision D3). */
+function blockIdOf(event: GoogleEvent): string | null {
+  const props = event.extendedProperties?.private;
+  if (props?.schedulerBlock !== 'true') return null;
+  const id = props.schedulerBlockId;
+  // The column is a uuid: anything else (an edited property) is plain busy time.
+  return id !== undefined && UUID.test(id) ? id.toLowerCase() : null;
+}
+
 function instant(
   time: EventTime | undefined,
   zone: IanaZone,
@@ -49,5 +60,6 @@ export function mapEvent(event: GoogleEvent, calendarZone: IanaZone): ExternalBu
     isAllDay: start.allDay,
     selfResponse: self !== undefined && SELF_RESPONSES.has(self) ? (self as SelfResponse) : null,
     bookingId: event.extendedProperties?.private?.schedulerBookingId ?? null,
+    blockId: blockIdOf(event),
   };
 }
