@@ -88,8 +88,10 @@ export type {
   EventTypeView,
 } from './schemas/event-type';
 export {
+  DEFAULT_FOLLOW_UP,
   DEFAULT_REMINDERS,
   eventSettingsSchema,
+  FOLLOW_UP_LIMITS,
   fromSettingsRow,
   REMINDER_LIMITS,
   SLOT_STEPS,
@@ -223,3 +225,4 @@ export type {
   PauseState,
   QuickBlockResult,
 } from './calendar/calendar-item.schema';
+export * from './notifications';

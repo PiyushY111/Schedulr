@@ -19,6 +19,7 @@ export const DEFAULT_EVENT_SETTINGS: EventSettings = {
     maxReschedules: null,
   },
   reminders: { offsetsMin: [1440, 60], invitee: true, owner: true },
+  followUp: { enabled: false, offsetMin: 60, feedback: { mode: 'BUILTIN' } },
 };
 
 const settings = (patch: Partial<EventSettings>): EventSettings => ({
@@ -88,6 +89,20 @@ export const EVENT_SETTINGS_ROUND_TRIP: readonly (readonly [string, EventSetting
     'five reminders at the bounds, owner only',
     settings({
       reminders: { offsetsMin: [10_080, 1440, 120, 15, 5], invitee: false, owner: true },
+    }),
+  ],
+  [
+    'a follow-up with built-in feedback',
+    settings({ followUp: { enabled: true, offsetMin: 0, feedback: { mode: 'BUILTIN' } } }),
+  ],
+  [
+    'a follow-up a week later with an external form',
+    settings({
+      followUp: {
+        enabled: true,
+        offsetMin: 10_080,
+        feedback: { mode: 'EXTERNAL', url: 'https://forms.example.com/feedback' },
+      },
     }),
   ],
   [

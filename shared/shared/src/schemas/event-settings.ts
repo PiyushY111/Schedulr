@@ -87,6 +87,32 @@ const reminders = z.strictObject({
   owner: z.boolean(),
 });
 
+/** Phase 10 M3: the post-meeting follow-up email (decision D3 for the feedback target). */
+export const FOLLOW_UP_LIMITS = { maxOffsetMin: SEVEN_DAYS_MIN } as const;
+export const DEFAULT_FOLLOW_UP = {
+  enabled: false,
+  offsetMin: 60,
+  feedback: { mode: 'BUILTIN' as const },
+};
+
+const followUp = z.strictObject({
+  enabled: z.boolean(),
+  offsetMin: whole()
+    .min(0, 'Use 0 or more minutes')
+    .max(FOLLOW_UP_LIMITS.maxOffsetMin, 'Send it at most 7 days after the meeting'),
+  feedback: z.discriminatedUnion(
+    'mode',
+    [
+      z.strictObject({ mode: z.literal('BUILTIN') }),
+      z.strictObject({
+        mode: z.literal('EXTERNAL'),
+        url: z.string({ error: 'Add the feedback page’s https link' }).pipe(httpsUrl),
+      }),
+    ],
+    { error: 'Choose where feedback goes' },
+  ),
+});
+
 /**
  * The full settings object (PUT semantics). Nested unions make invalid combinations
  * unrepresentable; `toSettingsRow` / `fromSettingsRow` flatten to and from the table columns.
@@ -116,6 +142,8 @@ export const eventSettingsSchema = z
       }),
       /** Phase 7 M7: affects bookings made after the change. */
       reminders,
+      /** Phase 10 M3: the post-meeting follow-up email (DEFAULT_FOLLOW_UP for new event types). */
+      followUp,
     },
     unknownKeys(UNKNOWN_SETTING),
   )
@@ -161,6 +189,10 @@ export interface SettingsRow {
   reminderOffsetsMin: number[];
   remindInvitee: boolean;
   remindOwner: boolean;
+  followUpEnabled: boolean;
+  followUpOffsetMin: number;
+  feedbackMode: 'BUILTIN' | 'EXTERNAL';
+  feedbackUrl: string | null;
 }
 
 function windowColumns(settingsWindow: EventSettings['window']) {
@@ -212,6 +244,11 @@ export function toSettingsRow(settings: EventSettings): SettingsRow {
     reminderOffsetsMin: [...settings.reminders.offsetsMin].sort((a, b) => b - a),
     remindInvitee: settings.reminders.invitee,
     remindOwner: settings.reminders.owner,
+    followUpEnabled: settings.followUp.enabled,
+    followUpOffsetMin: settings.followUp.offsetMin,
+    feedbackMode: settings.followUp.feedback.mode,
+    feedbackUrl:
+      settings.followUp.feedback.mode === 'EXTERNAL' ? settings.followUp.feedback.url : null,
   };
 }
 
@@ -250,6 +287,14 @@ export function fromSettingsRow(row: SettingsRow): EventSettings {
       offsetsMin: row.reminderOffsetsMin,
       invitee: row.remindInvitee,
       owner: row.remindOwner,
+    },
+    followUp: {
+      enabled: row.followUpEnabled,
+      offsetMin: row.followUpOffsetMin,
+      feedback:
+        row.feedbackMode === 'EXTERNAL' && row.feedbackUrl !== null
+          ? { mode: 'EXTERNAL', url: row.feedbackUrl }
+          : { mode: 'BUILTIN' },
     },
   };
 }

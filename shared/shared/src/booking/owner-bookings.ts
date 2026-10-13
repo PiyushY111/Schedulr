@@ -98,7 +98,8 @@ export interface BookingEmailView {
 }
 
 export interface BookingDetail extends BookingListItem {
-  attendees: { name: string; email: string; isGuest: boolean }[];
+  /** `id`, `noShow`: Phase 10 M3 (mark no-show per attendee after the start). */
+  attendees: { id: string; name: string; email: string; isGuest: boolean; noShow: boolean }[];
   answers: { label: string; value: unknown }[];
   meetingUrl: string | null;
   ownerNotes: string | null;

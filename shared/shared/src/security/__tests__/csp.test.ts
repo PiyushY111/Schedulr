@@ -27,6 +27,8 @@ describe('buildWebCsp', () => {
 
     expect(directives.get('script-src')).toContain('https://challenges.cloudflare.com');
     expect(directives.get('frame-src')).toEqual(['https://challenges.cloudflare.com']);
+    // Phase 10 M4: the push service worker (/push-sw.js) cannot carry a nonce.
+    expect(directives.get('worker-src')).toEqual(["'self'"]);
   });
 
   it('lets the app call its API and Cloudinary', () => {

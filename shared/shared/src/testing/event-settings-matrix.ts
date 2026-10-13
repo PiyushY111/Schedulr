@@ -18,6 +18,7 @@ export const VALID_EVENT_SETTINGS: EventSettingsInput = {
     maxReschedules: null,
   },
   reminders: { offsetsMin: [1440, 60], invitee: true, owner: true },
+  followUp: { enabled: false, offsetMin: 60, feedback: { mode: 'BUILTIN' } },
 };
 
 export const MATRIX_SCHEDULE_ID = '0b1c8a1e-3f7e-4c1a-9b7a-2a4f8f7b9c10';
@@ -260,6 +261,51 @@ export const EVENT_SETTINGS_MATRIX: EventSettingsMatrixRow[] = [
     input: { reminders: { offsetsMin: [60, 60], invitee: true, owner: true } },
     valid: false,
     path: ['reminders', 'offsetsMin'],
+  },
+  {
+    name: 'a follow-up an hour after, built-in feedback',
+    input: { followUp: { enabled: true, offsetMin: 60, feedback: { mode: 'BUILTIN' } } },
+    valid: true,
+  },
+  {
+    name: 'a follow-up right at the end, external feedback',
+    input: {
+      followUp: {
+        enabled: true,
+        offsetMin: 0,
+        feedback: { mode: 'EXTERNAL', url: 'https://forms.example.com/meeting' },
+      },
+    },
+    valid: true,
+  },
+  {
+    name: 'a follow-up a week after (the maximum)',
+    input: { followUp: { enabled: true, offsetMin: 10_080, feedback: { mode: 'BUILTIN' } } },
+    valid: true,
+  },
+  {
+    name: 'a follow-up more than a week after',
+    input: { followUp: { enabled: true, offsetMin: 10_081, feedback: { mode: 'BUILTIN' } } },
+    valid: false,
+    path: ['followUp', 'offsetMin'],
+  },
+  {
+    name: 'external feedback over plain http',
+    input: {
+      followUp: {
+        enabled: false,
+        offsetMin: 60,
+        feedback: { mode: 'EXTERNAL', url: 'http://forms.example.com' },
+      },
+    },
+    valid: false,
+    path: ['followUp', 'feedback', 'url'],
+  },
+  {
+    name: 'external feedback without a link',
+    input: { followUp: { enabled: true, offsetMin: 60, feedback: { mode: 'EXTERNAL' } } },
+    valid: false,
+    path: ['followUp', 'feedback', 'url'],
   },
   { name: 'an unknown key', input: { surprise: true }, valid: false },
 ];

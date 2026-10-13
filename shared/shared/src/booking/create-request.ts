@@ -47,6 +47,8 @@ export function bookingRequestSchemaFor(input: BookingRequestInput) {
       .optional(),
     /** The soft hold taken when the slot was picked; released once booked. */
     holdId: z.uuid('Send the hold id you were given').optional(),
+    /** Phase 10 M3 (D2): booked from the owner's "please pick a new time" email. */
+    rescheduleRequestToken: z.string().min(20).max(100).optional(),
     form: buildBookingSchema(input),
   });
 }

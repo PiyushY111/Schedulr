@@ -75,3 +75,40 @@ describe('row mappers', () => {
     });
   });
 });
+
+describe('follow-up settings (Phase 10 M3)', () => {
+  it('is required (PUT replaces every setting)', () => {
+    const { followUp: _omitted, ...withoutFollowUp } = valid;
+
+    expect(eventSettingsSchema.safeParse(withoutFollowUp).success).toBe(false);
+  });
+
+  it('maps to and from the follow-up columns', () => {
+    const settings = eventSettingsSchema.parse({
+      ...valid,
+      followUp: {
+        enabled: true,
+        offsetMin: 30,
+        feedback: { mode: 'EXTERNAL', url: 'https://forms.example.com/x' },
+      },
+    });
+
+    expect(toSettingsRow(settings)).toMatchObject({
+      followUpEnabled: true,
+      followUpOffsetMin: 30,
+      feedbackMode: 'EXTERNAL',
+      feedbackUrl: 'https://forms.example.com/x',
+    });
+    expect(fromSettingsRow(toSettingsRow(settings))).toEqual(settings);
+  });
+
+  it('reads a built-in row as built-in, ignoring a leftover URL', () => {
+    const row = toSettingsRow(eventSettingsSchema.parse(valid));
+
+    expect(fromSettingsRow({ ...row, feedbackUrl: 'https://old.example.com' }).followUp).toEqual({
+      enabled: false,
+      offsetMin: 60,
+      feedback: { mode: 'BUILTIN' },
+    });
+  });
+});

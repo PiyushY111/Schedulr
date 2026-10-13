@@ -51,6 +51,8 @@ export function buildWebCsp({ nonce, apiOrigin, allowFraming = false }: WebCspOp
     ['font-src', "'self'"],
     ['connect-src', "'self'", api, CLOUDINARY_UPLOADS],
     ['frame-src', TURNSTILE_ORIGIN],
+    // Phase 10 M4: the push service worker; `'strict-dynamic'` would otherwise block it.
+    ['worker-src', "'self'"],
     ['frame-ancestors', allowFraming ? '*' : "'none'"],
     ['form-action', "'self'"],
     ['base-uri', "'none'"],

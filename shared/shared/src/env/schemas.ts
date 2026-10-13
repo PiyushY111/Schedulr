@@ -26,6 +26,7 @@ import {
   postgresUrl,
   redisUrl,
 } from './parsers';
+import { apiPushShape, refineWorkerPush, workerPushShape } from './push';
 import { refineTokenKeys, tokenKeysShape, withTokenKeyDefaults } from './token-keys';
 
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -62,6 +63,7 @@ const CLOUDINARY_CREDENTIALS = [
 
 const apiEnvObject = baseEnvSchema.extend({
   ...unsubscribeShape,
+  ...apiPushShape,
   API_PORT: port.default(3100),
   API_PUBLIC_URL: httpUrl,
   WEB_PUBLIC_URL: httpUrl,
@@ -242,8 +244,12 @@ export const workerEnvSchema = baseEnvSchema
     // Links in booking emails (Phase 6): the same public URLs as the API's
     WEB_PUBLIC_URL: httpUrl.default('http://localhost:5173'),
     API_PUBLIC_URL: httpUrl.default('http://localhost:3100'),
+
+    // Phase 10 M4: browser notifications (Web Push, VAPID).
+    ...workerPushShape,
   })
   .superRefine(refineTokenKeys)
+  .superRefine(refineWorkerPush)
   .superRefine(refineCalendar)
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production') {
