@@ -14,7 +14,8 @@ import { base64UrlToBytes } from '../lib/browser-push.ts';
 
 /** Phase 10 M4: Settings → Notifications → Browser notifications. */
 const PATH = '/app/settings/notifications';
-const KEY = 'BHPn9-XjDujDUA_s-IJ0-qNPNzJGZ1_W2ngIPfybLBw8zkfCrX4uK48dDCaB2jzTBhrYnZSA79CfcWuHshiZadI';
+const KEY =
+  'BHPn9-XjDujDUA_s-IJ0-qNPNzJGZ1_W2ngIPfybLBw8zkfCrX4uK48dDCaB2jzTBhrYnZSA79CfcWuHshiZadI';
 const ENDPOINT = 'https://fcm.googleapis.com/fcm/send/this-device';
 const JSON_SUBSCRIPTION = {
   endpoint: ENDPOINT,
@@ -32,7 +33,11 @@ const device = (id: string, endpoint: string): PushDeviceView => ({
 
 interface FakeBrowser {
   permission: NotificationPermission;
-  subscription: { endpoint: string; toJSON: () => unknown; unsubscribe: () => Promise<boolean> } | null;
+  subscription: {
+    endpoint: string;
+    toJSON: () => unknown;
+    unsubscribe: () => Promise<boolean>;
+  } | null;
   register: Mock<() => Promise<unknown>>;
   subscribe: Mock<() => Promise<unknown>>;
   requestPermission: Mock<() => Promise<NotificationPermission>>;
@@ -106,7 +111,12 @@ function serve({
     http.get(`${API}/notification-templates`, () =>
       HttpResponse.json(
         ok({
-          items: TEMPLATE_SLOTS.map((slot) => ({ ...slot, global: null, eventOverrides: 0, lastFallbackAt: null })),
+          items: TEMPLATE_SLOTS.map((slot) => ({
+            ...slot,
+            global: null,
+            eventOverrides: 0,
+            lastFallbackAt: null,
+          })),
           eventTemplates: [],
         }),
       ),
@@ -160,7 +170,9 @@ describe('browser notifications', () => {
   it('explains when the browser cannot show notifications', async () => {
     renderRoute(PATH);
 
-    expect(await within(await section()).findByText(/this browser can’t show notifications/i)).toBeInTheDocument();
+    expect(
+      await within(await section()).findByText(/this browser can’t show notifications/i),
+    ).toBeInTheDocument();
   });
 
   it('explains when the server has no push keys', async () => {
@@ -168,7 +180,9 @@ describe('browser notifications', () => {
     serve({ publicKey: null });
     renderRoute(PATH);
 
-    expect(await within(await section()).findByText(/aren’t set up on this server/i)).toBeInTheDocument();
+    expect(
+      await within(await section()).findByText(/aren’t set up on this server/i),
+    ).toBeInTheDocument();
   });
 
   it('asks for permission on click, subscribes with the server key under /app/ and saves it', async () => {
@@ -176,7 +190,9 @@ describe('browser notifications', () => {
     const { user } = renderRoute(PATH);
     const region = await section();
 
-    await user.click(await within(region).findByRole('button', { name: 'Enable browser notifications' }));
+    await user.click(
+      await within(region).findByRole('button', { name: 'Enable browser notifications' }),
+    );
 
     expect(browser.requestPermission).toHaveBeenCalled();
     expect(browser.register).toHaveBeenCalledWith('/push-sw.js', { scope: '/app/' });
@@ -194,7 +210,9 @@ describe('browser notifications', () => {
     installPushApi({ permission: 'denied' });
     renderRoute(PATH);
 
-    expect(await within(await section()).findByText(/blocked in this browser’s site settings/i)).toBeInTheDocument();
+    expect(
+      await within(await section()).findByText(/blocked in this browser’s site settings/i),
+    ).toBeInTheDocument();
   });
 
   it('sends a test push and turns notifications off again', async () => {
@@ -221,7 +239,9 @@ describe('browser notifications', () => {
       ]);
     });
     expect(sent[1]?.body).toEqual({ endpoint: ENDPOINT });
-    expect(await within(region).findByRole('button', { name: 'Enable browser notifications' })).toBeInTheDocument();
+    expect(
+      await within(region).findByRole('button', { name: 'Enable browser notifications' }),
+    ).toBeInTheDocument();
   });
 
   it('lists devices and removes another one', async () => {

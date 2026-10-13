@@ -1,8 +1,13 @@
 import { Router } from 'express';
 import type { Request, RequestHandler } from 'express';
 
-import { apiSuccess, mtaStsUpdateSchema } from '@scheduler/shared';
-import type { MtaStsUpdate } from '@scheduler/shared';
+import {
+  apiSuccess,
+  dmarcSummaryQuerySchema,
+  mtaStsUpdateSchema,
+  warmupUpdateSchema,
+} from '@scheduler/shared';
+import type { MtaStsUpdate, WarmupUpdate } from '@scheduler/shared';
 
 import { ipKey } from '../../lib/ip';
 import { idParam } from '../../lib/request';
@@ -25,7 +30,10 @@ const userKey = (req: { auth?: { userId: string } }) => req.auth?.userId ?? 'ano
 const userDomainKey = (req: Request) =>
   `${userKey(req)}:${typeof req.params.id === 'string' ? req.params.id : ''}`;
 
-/** Owner-only `/email/domains` (Phase 10 M9): records, checks, DKIM rotation, MTA-STS. */
+/**
+ * Owner-only `/email/domains` (Phase 10 M9/M10): records, checks, DKIM rotation, MTA-STS, DMARC
+ * summary and warm-up.
+ */
 export function emailDomainsRoutes(deps: EmailDomainsRoutesDeps): Router {
   const { domains } = deps;
 
@@ -53,6 +61,17 @@ export function emailDomainsRoutes(deps: EmailDomainsRoutesDeps): Router {
     res.json(apiSuccess(await domains.setMtaSts(idParam(req), req.valid.body as MtaStsUpdate)));
   };
 
+  const dmarc: RequestHandler = async (req, res) => {
+    const { days } = req.valid.query as { days: number };
+    res.json(apiSuccess(await domains.dmarc(idParam(req), days)));
+  };
+  const warmup: RequestHandler = async (req, res) => {
+    res.json(apiSuccess(await domains.warmup(idParam(req))));
+  };
+  const setWarmup: RequestHandler = async (req, res) => {
+    res.json(apiSuccess(await domains.setWarmup(idParam(req), req.valid.body as WarmupUpdate)));
+  };
+
   const router = Router();
   router.get('/', list);
   router.get('/:id/records', records);
@@ -61,6 +80,10 @@ export function emailDomainsRoutes(deps: EmailDomainsRoutesDeps): Router {
   router.post('/:id/dkim/rotate', deps.recentAuth, rateLimit(deps.rotateLimiter, userKey), rotate);
   router.post('/:id/dkim/rotate/cancel', cancelRotation);
   router.post('/:id/mta-sts', validate({ body: mtaStsUpdateSchema }), setMtaSts);
+  // Phase 10 M10: DMARC aggregate summary and the warm-up schedule.
+  router.get('/:id/dmarc', validate({ query: dmarcSummaryQuerySchema }), dmarc);
+  router.get('/:id/warmup', warmup);
+  router.put('/:id/warmup', validate({ body: warmupUpdateSchema }), setWarmup);
   return router;
 }
 

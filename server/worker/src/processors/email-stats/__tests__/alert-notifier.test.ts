@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 
-
 import { createAlertNotifier } from '../alert-notifier';
 
 const OWNER = '11111111-1111-4111-8111-111111111111';

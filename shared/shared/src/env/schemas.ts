@@ -258,6 +258,8 @@ export const workerEnvSchema = baseEnvSchema
     // Phase 10 M8: open/click tracking (signs the tokens) and email body retention.
     ...trackingShape,
     ...retentionShape,
+    // Phase 10 M10: the sending IP; DMARC rows from other sources do not count as our DKIM failing.
+    MAILER_PUBLIC_IP: optional(z.ipv4()),
   })
   .superRefine(refineTokenKeys)
   .superRefine(refineWorkerPush)

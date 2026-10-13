@@ -1,5 +1,6 @@
 import { renderCustomMessage } from '@scheduler/email-templates';
 import type { RenderedEmail, TemplateData, TemplateKey } from '@scheduler/email-templates';
+import { toIsoUtc } from '@scheduler/scheduling';
 import type { TemplateSlot } from '@scheduler/shared';
 
 import { renderCustomTemplate } from '../custom-templates/render';
@@ -56,7 +57,7 @@ export function createTemplateCustomizer({ lookup }: { lookup: TemplateLookup })
       return {
         kind: 'custom',
         rendered: { subject, ...body },
-        source: `custom:${template.id}@${new Date(template.updatedAt).toISOString()}`,
+        source: `custom:${template.id}@${toIsoUtc(template.updatedAt)}`,
       };
     } catch (error) {
       return {

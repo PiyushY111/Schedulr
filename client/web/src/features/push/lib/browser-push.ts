@@ -34,7 +34,9 @@ export async function currentSubscription(): Promise<PushSubscription | null> {
 
 /** Registers the worker and subscribes with the server's key; the JSON the API stores. */
 export async function subscribeThisBrowser(publicKey: string): Promise<PushSubscriptionJSON> {
-  const registration = await navigator.serviceWorker.register(PUSH_SW_URL, { scope: PUSH_SW_SCOPE });
+  const registration = await navigator.serviceWorker.register(PUSH_SW_URL, {
+    scope: PUSH_SW_SCOPE,
+  });
   const subscription = await registration.pushManager.subscribe({
     userVisibleOnly: true,
     applicationServerKey: base64UrlToBytes(publicKey),

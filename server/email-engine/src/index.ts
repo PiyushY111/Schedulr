@@ -186,3 +186,19 @@ export {
   interpretDnsbl,
 } from './domain/blocklists';
 export type { BlocklistResult, BlocklistStatus, ResolveA } from './domain/blocklists';
+export { DMARC_LIMITS, extractDmarcXml } from './dmarc/extract';
+export type { ExtractedReport } from './dmarc/extract';
+export { DmarcReportError } from './dmarc/errors';
+export { parseDmarcReport } from './dmarc/parse';
+export type { DmarcAggregateReport, DmarcPublishedPolicy, DmarcRow } from './dmarc/parse';
+export { readZipXml } from './dmarc/zip';
+export type { ArchiveLimits } from './dmarc/zip';
+export { admitWarmup, isStaleReminder, NON_TRANSACTIONAL_SHARE } from './warmup/admit';
+export type { WarmupDecision } from './warmup/admit';
+export {
+  capForDay,
+  deferUntil,
+  warmupCounterDay,
+  warmupCounterKey,
+  warmupDay,
+} from './warmup/schedule';

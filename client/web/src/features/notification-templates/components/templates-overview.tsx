@@ -6,6 +6,7 @@ import { Badge, Skeleton } from '@scheduler/ui';
 
 import { FormAlert } from '../../../components/form-field.tsx';
 import { formErrorMessage } from '../../../lib/form-errors.ts';
+import { fromIsoUtc } from '../../../lib/time.ts';
 import { useTemplatesOverview } from '../api/templates.ts';
 import { slotLabel, templateEditorPath } from '../lib/editor.ts';
 
@@ -26,7 +27,9 @@ function StatusBadges({ item }: { item: TemplateOverviewItem }) {
 }
 
 function FallbackWarning({ at }: { at: string }) {
-  const when = new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  const when = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' }).format(
+    fromIsoUtc(at),
+  );
   return (
     <p className="mt-1 flex items-center gap-1 text-xs text-destructive">
       <AlertTriangle aria-hidden className="size-3.5" />

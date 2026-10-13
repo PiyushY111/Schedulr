@@ -3,8 +3,16 @@ import { decodeVerp } from '@scheduler/email-engine';
 /** Local part of the feedback-loop address registered with Microsoft JMRP / Yahoo CFL (M8). */
 export const FEEDBACK_LOOP_LOCAL = 'fbl';
 
+/** Phase 10 M10: aggregate reports (DMARC rua) and TLS reports (TLS-RPT rua). */
+export const DMARC_LOCAL = 'dmarc';
+export const TLS_RPT_LOCAL = 'tlsrpt';
+
 export type InboundRecipient =
-  { kind: 'verp'; messageId: string } | { kind: 'feedback-loop' } | { kind: 'unknown' };
+  | { kind: 'verp'; messageId: string }
+  | { kind: 'feedback-loop' }
+  | { kind: 'dmarc' }
+  | { kind: 'tls-rpt' }
+  | { kind: 'unknown' };
 
 /**
  * Which of our addresses `address` is: a genuine VERP of one of our return-path domains, the
@@ -21,6 +29,8 @@ export function classifyRecipient(
   const domain = address.slice(at + 1).toLowerCase();
   if (!returnPathDomains.has(domain)) return { kind: 'unknown' };
   if (local === FEEDBACK_LOOP_LOCAL) return { kind: 'feedback-loop' };
+  if (local === DMARC_LOCAL) return { kind: 'dmarc' };
+  if (local === TLS_RPT_LOCAL) return { kind: 'tls-rpt' };
   const messageId = decodeVerp(address, domain, verpSecret);
   return messageId === null ? { kind: 'unknown' } : { kind: 'verp', messageId };
 }

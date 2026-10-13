@@ -113,7 +113,8 @@ const deliverySelect = {
   attempts: true,
   firstAttemptAt: true,
   bookingId: true,
-  booking: { select: { status: true } },
+  providerGroup: true,
+  booking: { select: { status: true, startUtc: true } },
 } as const;
 
 export function createPrismaEmailStore(prisma: PrismaClient): EmailStore {
@@ -190,6 +191,7 @@ export function createPrismaEmailStore(prisma: PrismaClient): EmailStore {
         textBody: textBody ?? '',
         firstAttemptAt: firstAttemptAt === null ? null : firstAttemptAt.getTime(),
         bookingStatus: booking?.status ?? null,
+        bookingStartAt: booking === null ? null : booking.startUtc.getTime(),
       };
     },
 

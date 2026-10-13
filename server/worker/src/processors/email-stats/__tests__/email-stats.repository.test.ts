@@ -82,4 +82,52 @@ describe('email stats repository', () => {
 
     expect(signals).toMatchObject({ sent24h: 1, hardBounces24h: 1 });
   });
+
+  it('counts DMARC DKIM results from our sending IP only (Phase 10 M10)', async () => {
+    const report = await prisma.dmarcReport.create({
+      data: {
+        orgName: 'google.com',
+        reportId: 'r1',
+        domain: 'example.com',
+        beginAt: new Date(),
+        endAt: new Date(),
+        policy: { p: 'none' },
+      },
+    });
+    await prisma.dmarcRecord.createMany({
+      data: [
+        {
+          reportId: report.id,
+          sourceIp: '203.0.113.10',
+          count: 98,
+          disposition: 'none',
+          dkimResult: 'pass',
+          spfResult: 'pass',
+          headerFrom: 'example.com',
+        },
+        {
+          reportId: report.id,
+          sourceIp: '203.0.113.10',
+          count: 2,
+          disposition: 'none',
+          dkimResult: 'fail',
+          spfResult: 'pass',
+          headerFrom: 'example.com',
+        },
+        {
+          reportId: report.id,
+          sourceIp: '198.51.100.66',
+          count: 500,
+          disposition: 'none',
+          dkimResult: 'fail',
+          spfResult: 'fail',
+          headerFrom: 'example.com',
+        },
+      ],
+    });
+
+    const ours = await createEmailStatsRepository(prisma, ['203.0.113.10']).signals(Date.now());
+
+    expect(ours.dmarcDkim).toEqual({ total: 100, failed: 2 });
+  });
 });

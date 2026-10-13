@@ -25,8 +25,9 @@ import {
 
 import { FormAlert } from '../../../components/form-field.tsx';
 import { ApiError } from '../../../lib/api-client.ts';
-import { formErrorMessage } from '../../../lib/form-errors.ts';
 import { now } from '../../../lib/clock.ts';
+import { formErrorMessage } from '../../../lib/form-errors.ts';
+import { fromIsoUtc } from '../../../lib/time.ts';
 import { LOCATION_LABELS } from '../../event-types/components/location-editor/labels.ts';
 import type { EditableLocation } from '../../event-types/components/location-editor/labels.ts';
 import { LocationFields } from '../../event-types/components/location-editor/location-fields.tsx';
@@ -51,7 +52,7 @@ const blank = (kind: LocationKind): EditableLocation => {
     case 'custom_link':
       return { kind, url: '' };
     default:
-      return { kind } as EditableLocation;
+      return { kind };
   }
 };
 
@@ -72,7 +73,7 @@ function RequestRescheduleDialog({
 }) {
   const [message, setMessage] = React.useState('');
   const request = useRequestReschedule(booking.uid);
-  const submit = (event: React.FormEvent) => {
+  const submit = (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const note = message.trim();
     request.mutate(note === '' ? undefined : note, {
@@ -137,7 +138,7 @@ function EditLocationDialog({
       ? undefined
       : parsed.error?.issues.find((issue) => issue.path[0] === field)?.message;
 
-  const submit = (event: React.FormEvent) => {
+  const submit = (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? 'Check the location');
@@ -216,8 +217,8 @@ const resendError = (error: unknown) =>
 export function BookingActionsMenu({ booking }: { booking: BookingDetail }) {
   const [dialog, setDialog] = React.useState<'reschedule' | 'location' | null>(null);
   const resend = useResendConfirmation(booking.uid);
-  const upcoming = booking.status === 'CONFIRMED' && Date.parse(booking.startUtc) > now();
-  const live = booking.status === 'CONFIRMED' && Date.parse(booking.endUtc) > now();
+  const upcoming = booking.status === 'CONFIRMED' && fromIsoUtc(booking.startUtc) > now();
+  const live = booking.status === 'CONFIRMED' && fromIsoUtc(booking.endUtc) > now();
   if (!live) return null;
 
   const resendTo = (audience: 'invitee' | 'owner') => {
@@ -299,7 +300,7 @@ export function BookingActionsMenu({ booking }: { booking: BookingDetail }) {
 /** Phase 10 M3: after the start, mark (or unmark) each attendee who did not come. */
 export function Attendance({ booking }: { booking: BookingDetail }) {
   const mark = useMarkNoShow(booking.uid);
-  if (booking.status !== 'CONFIRMED' || Date.parse(booking.startUtc) > now()) return null;
+  if (booking.status !== 'CONFIRMED' || fromIsoUtc(booking.startUtc) > now()) return null;
   return (
     <section aria-labelledby="attendance-heading" className="space-y-2">
       <h3 id="attendance-heading" className="text-sm font-semibold">

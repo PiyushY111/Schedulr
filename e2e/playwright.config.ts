@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 
-import { API_URL, APP_ENV, E2E, MAILER_ENV, WEB_URL } from './env.ts';
+import { API_URL, APP_ENV, E2E, MAILER_ENV, WEB_URL, WORKER_ENV } from './env.ts';
 
 const REPO_ROOT = new URL('..', import.meta.url).pathname;
 const SERVER_TIMEOUT_MS = 120_000;
@@ -38,7 +38,8 @@ export default defineConfig({
     {
       command: 'pnpm --filter @scheduler/worker dev',
       cwd: REPO_ROOT,
-      env: APP_ENV,
+      // Phase 10: trusts the push journey's stand-in push service and signs with dev VAPID keys.
+      env: WORKER_ENV,
       wait: { stdout: /Worker service started/ },
       reuseExistingServer: !E2E.ci,
       timeout: SERVER_TIMEOUT_MS,

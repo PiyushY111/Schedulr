@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { renderCustomMessage } from '../custom/CustomMessage';
+import { renderCustomMessage } from '../custom/render-custom-message';
 
 const body = {
   preheader: 'Your Intro call is booked',

@@ -15,8 +15,8 @@ import type {
   TemplateData,
   TemplateKey,
 } from '@scheduler/email-templates';
-import type { TemplateSlot } from '@scheduler/shared';
 import { fromIsoUtc } from '@scheduler/scheduling/time';
+import type { TemplateSlot } from '@scheduler/shared';
 
 import type { TemplateVars } from '../custom-templates/render';
 import { sampleVars } from '../custom-templates/sample-vars';

@@ -335,7 +335,8 @@ describe('deliver: throttle and warm-up', () => {
       where: { domain: DOMAIN },
       data: { warmupStartedAt: new Date(h.now) },
     });
-    await h.redis.set('warmup:example.com:2026-10-04', '50');
+    // Phase 10 M10: counters are per provider group (`other` for this recipient's domain).
+    await h.redis.set('warmup:example.com:other:2026-10-04', '50');
     const transactional = await queue();
     const account = await queue({
       category: 'ACCOUNT',
@@ -346,9 +347,29 @@ describe('deliver: throttle and warm-up', () => {
 
     expect(await deliver(transactional.id)).toEqual({
       status: 'POSTPONED',
-      until: Date.UTC(2026, 9, 5),
+      until: Date.UTC(2026, 9, 5, 0, 5),
     });
     expect(await deliver(account.id)).toEqual({ status: 'SENT' });
+    // The deferred one gave its slot back; the account mail took one.
+    expect(await h.redis.get('warmup:example.com:other:2026-10-04')).toBe('50');
+  });
+
+  it('warm-up reserve: a digest waits at 80 % of the cap while a confirmation still goes', async () => {
+    await h.startSmtp();
+    await h.prisma.emailDomain.update({
+      where: { domain: DOMAIN },
+      data: { warmupStartedAt: new Date(h.now) },
+    });
+    await h.redis.set('warmup:example.com:other:2026-10-04', '40');
+    const digest = await queue({ category: 'DIGEST', templateKey: 'digest.agenda' });
+    const confirmation = await queue();
+    const deliver = h.deliver({ warmupEnabled: true });
+
+    expect(await deliver(digest.id)).toMatchObject({ status: 'POSTPONED' });
+    expect((await reload(digest.id)).events.at(-1)?.detail).toMatchObject({
+      reason: 'warmup_reserve',
+    });
+    expect(await deliver(confirmation.id)).toEqual({ status: 'SENT' });
   });
 });
 

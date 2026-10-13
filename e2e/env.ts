@@ -36,6 +36,31 @@ export const APP_ENV: Record<string, string> = {
   LOG_LEVEL: 'info',
 };
 
+/**
+ * Phase 10: the stand-in push service the push journey listens on (HTTPS with a localhost-only
+ * test certificate; see fixtures/push-tls/README.md).
+ */
+export const PUSH_SERVICE = {
+  port: Number(read('E2E_PUSH_SERVICE_PORT', '4433')),
+  certFile: new URL('./fixtures/push-tls/cert.pem', import.meta.url),
+  keyFile: new URL('./fixtures/push-tls/key.pem', import.meta.url),
+} as const;
+
+/**
+ * The worker sends Web Push: it must trust the stand-in's certificate and have VAPID keys (the
+ * public dev keys from .env.example; never used outside development).
+ */
+export const WORKER_ENV: Record<string, string> = {
+  ...APP_ENV,
+  NODE_EXTRA_CA_CERTS: PUSH_SERVICE.certFile.pathname,
+  VAPID_PUBLIC_KEY: read(
+    'E2E_VAPID_PUBLIC_KEY',
+    'BHPn9-XjDujDUA_s-IJ0-qNPNzJGZ1_W2ngIPfybLBw8zkfCrX4uK48dDCaB2jzTBhrYnZSA79CfcWuHshiZadI',
+  ),
+  VAPID_PRIVATE_KEY: read('E2E_VAPID_PRIVATE_KEY', 'vGpl9nYLRTUHOSBEb6Ti2S2Ma3LmjoSpKsYIM5_dL2Q'),
+  VAPID_SUBJECT: 'mailto:dev@localhost.test',
+};
+
 /** The mailer relays to the dev Mailpit; its bounce listener avoids the dev mailer's 2525. */
 export const MAILER_ENV: Record<string, string> = {
   ...APP_ENV,

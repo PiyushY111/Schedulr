@@ -1,5 +1,6 @@
-import { TEMPLATE_SLOTS } from '@scheduler/shared';
 import { describe, expect, it } from 'vitest';
+
+import { TEMPLATE_SLOTS } from '@scheduler/shared';
 
 import { defaultTemplate } from '../defaults';
 import { renderCustomTemplate } from '../render';

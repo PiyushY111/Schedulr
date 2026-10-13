@@ -1,5 +1,5 @@
-import { fromDbInstant } from '@scheduler/scheduling';
-import type { DkimKeyStatusValue, MtaStsModeValue } from '@scheduler/shared';
+import { fromDbInstant, toDbInstant } from '@scheduler/scheduling';
+import type { DkimKeyStatusValue, MtaStsModeValue, WarmupSchedule } from '@scheduler/shared';
 
 import type { Database } from '../../lib/db';
 
@@ -28,7 +28,26 @@ export interface StoredDomain {
   mtaStsMode: string;
   mtaStsPolicyId: string | null;
   mtaStsMx: string[];
+  /** Phase 10 M10. */
+  warmupStartedAt: number | null;
+  warmupSchedule: unknown;
   keys: StoredDkimKey[];
+}
+
+export interface DmarcRowRecord {
+  sourceIp: string;
+  count: number;
+  dkimResult: string;
+  spfResult: string;
+}
+
+export interface DmarcReportRecord {
+  id: string;
+  orgName: string;
+  reportId: string;
+  beginAt: number;
+  endAt: number;
+  messages: number;
 }
 
 export interface EmailDomainsRepository {
@@ -48,6 +67,10 @@ export interface EmailDomainsRepository {
     policy: { mode: MtaStsModeValue; mx: string[]; policyId: string },
   ) => Promise<void>;
   findMtaStsPolicy: (domain: string) => Promise<{ mode: string; mx: string[] } | null>;
+  /** Phase 10 M10: aggregate rows of reports that began at or after `since`. */
+  findDmarcRows: (domain: string, since: number) => Promise<DmarcRowRecord[]>;
+  listDmarcReports: (domain: string, since: number, limit: number) => Promise<DmarcReportRecord[]>;
+  saveWarmupSchedule: (id: string, schedule: WarmupSchedule) => Promise<void>;
 }
 
 const SELECT = {
@@ -64,6 +87,8 @@ const SELECT = {
   mtaStsMode: true,
   mtaStsPolicyId: true,
   mtaStsMx: true,
+  warmupStartedAt: true,
+  warmupSchedule: true,
   dkimKeys: {
     orderBy: { createdAt: 'asc' },
     select: {
@@ -92,7 +117,7 @@ type Row = NonNullable<Awaited<ReturnType<Database['emailDomain']['findFirst']>>
   }[];
 };
 
-const toStored = ({ dkimKeys, checkedAt, ...row }: Row): StoredDomain => ({
+const toStored = ({ dkimKeys, checkedAt, warmupStartedAt, ...row }: Row): StoredDomain => ({
   id: row.id,
   domain: row.domain,
   returnPathDomain: row.returnPathDomain,
@@ -105,6 +130,8 @@ const toStored = ({ dkimKeys, checkedAt, ...row }: Row): StoredDomain => ({
   mtaStsMode: row.mtaStsMode,
   mtaStsPolicyId: row.mtaStsPolicyId,
   mtaStsMx: row.mtaStsMx,
+  warmupStartedAt: instant(warmupStartedAt),
+  warmupSchedule: row.warmupSchedule,
   checkedAt: instant(checkedAt),
   keys: dkimKeys.map((key) => ({
     ...key,
@@ -146,6 +173,39 @@ export function createEmailDomainsRepository(prisma: Database): EmailDomainsRepo
         where: { id },
         data: { mtaStsMode: mode, mtaStsMx: mx, mtaStsPolicyId: policyId },
       });
+    },
+
+    async findDmarcRows(domain, since) {
+      return prisma.dmarcRecord.findMany({
+        where: { report: { domain, beginAt: { gte: toDbInstant(since) } } },
+        select: { sourceIp: true, count: true, dkimResult: true, spfResult: true },
+      });
+    },
+
+    async listDmarcReports(domain, since, limit) {
+      const rows = await prisma.dmarcReport.findMany({
+        where: { domain, beginAt: { gte: toDbInstant(since) } },
+        orderBy: { beginAt: 'desc' },
+        take: limit,
+        select: {
+          id: true,
+          orgName: true,
+          reportId: true,
+          beginAt: true,
+          endAt: true,
+          records: { select: { count: true } },
+        },
+      });
+      return rows.map(({ records, beginAt, endAt, ...row }) => ({
+        ...row,
+        beginAt: fromDbInstant(beginAt),
+        endAt: fromDbInstant(endAt),
+        messages: records.reduce((sum, record) => sum + record.count, 0),
+      }));
+    },
+
+    async saveWarmupSchedule(id, schedule) {
+      await prisma.emailDomain.update({ where: { id }, data: { warmupSchedule: schedule } });
     },
 
     async findMtaStsPolicy(domain) {

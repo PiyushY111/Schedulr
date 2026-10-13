@@ -5,6 +5,7 @@ import type { InboundPayload } from '@scheduler/jobs';
 import type { Logger } from '../logger';
 
 import { classifyRecipient } from './addresses';
+import type { DmarcOutcome } from './dmarc';
 
 /**
  * `email-delivery/inbound`: parse the report and apply it. The VERP RCPT names the message
@@ -16,14 +17,29 @@ export function createInboundHandler(deps: {
   verpSecret: string;
   returnPathDomains: () => Promise<ReadonlySet<string>>;
   logger: Logger;
+  /** Phase 10 M10: aggregate reports sent to `dmarc@`. */
+  ingestDmarc?: (raw: string) => Promise<DmarcOutcome>;
 }) {
-  return async (payload: InboundPayload): Promise<InboundOutcome> => {
+  return async (
+    payload: InboundPayload,
+  ): Promise<InboundOutcome | DmarcOutcome | { action: 'tls_rpt_received' }> => {
     const recipient = classifyRecipient(
       payload.rcpt,
       await deps.returnPathDomains(),
       deps.verpSecret,
     );
     if (recipient.kind === 'unknown') return { action: 'unmatched' };
+    if (recipient.kind === 'dmarc' && deps.ingestDmarc !== undefined) {
+      return deps.ingestDmarc(payload.raw);
+    }
+    if (recipient.kind === 'dmarc' || recipient.kind === 'tls-rpt') {
+      // TLS-RPT JSON parsing is out of scope (Phase 10 M10): noted, not stored.
+      deps.logger.info(
+        { kind: recipient.kind, remoteIp: payload.remoteIp, bytes: payload.raw.length },
+        'Report received but not processed',
+      );
+      return { action: 'tls_rpt_received' };
+    }
     const report = readInbound(payload.raw);
     const outcome = await handleInbound({ store: deps.store, clock: deps.clock }, report, {
       verpMessageId: recipient.kind === 'verp' ? recipient.messageId : null,

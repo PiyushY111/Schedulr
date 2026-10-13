@@ -157,7 +157,9 @@ describe('reminder scheduler with follow-ups', () => {
 
     jobs.clear();
     const stale = fakes({ [ID]: booking({ endUtc: NOW + 5 * HOUR }) });
-    stale.rows.push({ ...rows[0]!, status: 'SCHEDULED' });
+    const [first] = rows;
+    if (first === undefined) throw new Error('no follow-up row');
+    stale.rows.push({ ...first, status: 'SCHEDULED' });
     await stale.scheduler.recover();
     expect(stale.jobs.size).toBe(0);
     expect(stale.rows[0]?.status).toBe('CANCELLED');

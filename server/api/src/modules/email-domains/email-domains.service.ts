@@ -1,4 +1,9 @@
 import {
+  capForDay,
+  NON_TRANSACTIONAL_SHARE,
+  PROVIDER_GROUPS,
+  warmupCounterKey,
+  warmupDay,
   buildDnsRecords,
   dkimKeyAad,
   dkimRecordName,
@@ -14,7 +19,11 @@ import {
 } from '@scheduler/email-engine';
 import type { DkimKeyPair, DnsRecord } from '@scheduler/email-engine';
 import { toIsoUtc } from '@scheduler/scheduling';
+import { parseStoredWarmupSchedule, warmupScheduleSchema } from '@scheduler/shared';
 import type {
+  DmarcSummaryView,
+  WarmupUpdate,
+  WarmupView,
   DkimRotationView,
   DomainChecksView,
   DomainCheckView,
@@ -29,6 +38,7 @@ import type { TokenCipher } from '@scheduler/shared/crypto';
 import type { Clock } from '../../lib/clock';
 import { ConflictError, NotFoundError } from '../../lib/errors';
 
+import { summarizeDmarc } from './dmarc-summary';
 import type { EmailDomainsRepository, StoredDomain } from './email-domains.repository';
 
 export interface EmailDomainsServiceDeps {
@@ -39,8 +49,13 @@ export interface EmailDomainsServiceDeps {
   /** MAILER_PUBLIC_IP / MAILER_HELO_HOSTNAME: what the records point at. */
   identity: { mailerIp: string | undefined; heloHostname: string };
   generateKeyPair: () => DkimKeyPair;
+  /** Phase 10 M10: today's warm-up counters (Redis MGET of the mailer's keys); missing = 0. */
+  warmupCounts: (keys: readonly string[]) => Promise<number[]>;
   clock: Clock;
 }
+
+const DAY_MS = 86_400_000;
+const DMARC_REPORT_LIST_LIMIT = 50;
 
 const MTA_STS_HOST_PREFIX = 'mta-sts.';
 const BLOCKLIST_PREFIX = 'blocklist:';
@@ -129,6 +144,27 @@ export function createEmailDomainsService(deps: EmailDomainsServiceDeps) {
       retiredAt: isoOrNull(key.retiredAt),
     })),
   });
+
+  async function warmupViewOf(domain: StoredDomain): Promise<WarmupView> {
+    const now = clock.now();
+    const schedule = parseStoredWarmupSchedule(domain.warmupSchedule);
+    const day = warmupDay(domain.warmupStartedAt, now);
+    const cap = day === null ? null : capForDay(schedule, day);
+    const counts = await deps.warmupCounts(
+      PROVIDER_GROUPS.map((group) => warmupCounterKey(domain.domain, group, now)),
+    );
+    return {
+      startedAt: isoOrNull(domain.warmupStartedAt),
+      day,
+      unlimitedFromDay: schedule.unlimitedFromDay,
+      cap,
+      nonTransactionalCap: cap === null ? null : Math.floor(cap * NON_TRANSACTIONAL_SHARE),
+      usage: PROVIDER_GROUPS.map((group, i) => ({ group, sent: counts[i] ?? 0 })),
+      schedule,
+      // Nothing (valid) stored: the default ramp applies.
+      isDefaultSchedule: !warmupScheduleSchema.safeParse(domain.warmupSchedule).success,
+    };
+  }
 
   return {
     async list(): Promise<EmailDomainView[]> {
@@ -239,6 +275,37 @@ export function createEmailDomainsService(deps: EmailDomainsServiceDeps) {
           note: 'Publish this new id=: senders only fetch the policy again when it changes.',
         },
       };
+    },
+
+    /** Phase 10 M10: the DMARC page section for the last `days`. */
+    async dmarc(id: string, days: number): Promise<DmarcSummaryView> {
+      const domain = await load(id);
+      const since = clock.now() - days * DAY_MS;
+      const ourIps = deps.identity.mailerIp === undefined ? [] : [deps.identity.mailerIp];
+      const [rows, reports] = await Promise.all([
+        repository.findDmarcRows(domain.domain, since),
+        repository.listDmarcReports(domain.domain, since, DMARC_REPORT_LIST_LIMIT),
+      ]);
+      return {
+        days,
+        ...summarizeDmarc(rows, ourIps),
+        reports: reports.map((report) => ({
+          ...report,
+          beginAt: toIsoUtc(report.beginAt),
+          endAt: toIsoUtc(report.endAt),
+        })),
+      };
+    },
+
+    async warmup(id: string): Promise<WarmupView> {
+      return warmupViewOf(await load(id));
+    },
+
+    /** Phase 10 M10: an edited schedule (validated monotonic by the route schema). */
+    async setWarmup(id: string, { schedule }: WarmupUpdate): Promise<WarmupView> {
+      const domain = await load(id);
+      await repository.saveWarmupSchedule(id, schedule);
+      return warmupViewOf({ ...domain, warmupSchedule: schedule });
     },
 
     /** The text for `GET /.well-known/mta-sts.txt` on `mta-sts.<domain>`; null → 404. */

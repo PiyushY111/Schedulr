@@ -78,3 +78,65 @@ export interface MtaStsView {
   record: DomainRecordView;
   policyUrl: string;
 }
+
+/** `GET /email/domains/:id/dmarc` (Phase 10 M10): the last `days` of aggregate reports. */
+export interface DmarcSourceView {
+  ip: string;
+  messages: number;
+  dkimPass: number;
+  spfPass: number;
+  /** Our sending IP (MAILER_PUBLIC_IP). */
+  ours: boolean;
+  /** Not ours and failing both DKIM and SPF: someone sending as this domain. */
+  spoofing: boolean;
+}
+
+export interface DmarcReportListItem {
+  id: string;
+  orgName: string;
+  reportId: string;
+  beginAt: string;
+  endAt: string;
+  messages: number;
+}
+
+export interface DmarcSummaryView {
+  days: number;
+  messages: number;
+  /** 0–1, null without messages. DKIM- / SPF-aligned pass rate as receivers evaluated it. */
+  dkimPassRate: number | null;
+  spfPassRate: number | null;
+  /** Of our own IP's messages: how many passed DMARC (DKIM or SPF aligned). */
+  oursPassRate: number | null;
+  sources: DmarcSourceView[];
+  reports: DmarcReportListItem[];
+}
+
+export interface WarmupUsageView {
+  group: string;
+  sent: number;
+}
+
+/** `GET /email/domains/:id/warmup`. */
+export interface WarmupView {
+  startedAt: string | null;
+  /** Day N of warm-up (1-based), null when not started. */
+  day: number | null;
+  /** First day without a cap. */
+  unlimitedFromDay: number;
+  /** Today's cap per provider group; null = no cap. */
+  cap: number | null;
+  /** The part of the cap reminders, follow-ups and digests may use. */
+  nonTransactionalCap: number | null;
+  usage: WarmupUsageView[];
+  schedule: { steps: { day: number; cap: number }[]; unlimitedFromDay: number };
+  isDefaultSchedule: boolean;
+}
+
+const MAX_DMARC_DAYS = 90;
+const DEFAULT_DMARC_DAYS = 30;
+
+/** `GET /email/domains/:id/dmarc?days=30`. */
+export const dmarcSummaryQuerySchema = z.strictObject({
+  days: z.coerce.number().int().min(1).max(MAX_DMARC_DAYS).default(DEFAULT_DMARC_DAYS),
+});

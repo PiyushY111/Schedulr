@@ -106,14 +106,19 @@ describe('Settings → Notifications → Email templates', () => {
 
     const table = await screen.findByRole('table', { name: 'Email templates' });
     const rows = within(table).getAllByRole('row').slice(1);
+    const row = (i: number) => {
+      const found = rows[i];
+      if (found === undefined) throw new Error(`no row ${String(i)}`);
+      return found;
+    };
 
     expect(rows).toHaveLength(10);
-    expect(within(rows[0] as HTMLElement).getByText('Customized')).toBeInTheDocument();
-    expect(within(rows[1] as HTMLElement).getByText('Default')).toBeInTheDocument();
-    expect(within(rows[2] as HTMLElement).getByText('Customized for 2 events')).toBeInTheDocument();
-    expect(within(rows[3] as HTMLElement).getByText(/could not be used/i)).toBeInTheDocument();
+    expect(within(row(0)).getByText('Customized')).toBeInTheDocument();
+    expect(within(row(1)).getByText('Default')).toBeInTheDocument();
+    expect(within(row(2)).getByText('Customized for 2 events')).toBeInTheDocument();
+    expect(within(row(3)).getByText(/could not be used/i)).toBeInTheDocument();
     expect(
-      within(rows[0] as HTMLElement).getByRole('link', {
+      within(row(0)).getByRole('link', {
         name: /edit booking confirmed to the invitee/i,
       }),
     ).toHaveAttribute('href', EDITOR_PATH);

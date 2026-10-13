@@ -1,8 +1,10 @@
 import type { Logger } from 'pino';
 
 import {
+  admitWarmup,
   buildMime,
   headerBlockOf,
+  isStaleReminder,
   providerGroupOf,
   encodeVerp,
   isSuppressed,
@@ -26,7 +28,7 @@ import { DkimSignError, signMessage } from '../dkim/sign';
 import type { SendingDomain } from '../repository';
 import type { DomainThrottle } from '../throttle/domain-throttle';
 import { throttleGroup } from '../throttle/groups';
-import { nextUtcDay, warmupCap } from '../throttle/warmup';
+import { warmupCapFor } from '../throttle/warmup';
 import type { WarmupCounter } from '../throttle/warmup-counter';
 
 import { classifyAttempt } from './classify';
@@ -102,8 +104,6 @@ function attemptDetail(result: DeliveryResult, outcome?: Outcome): EventDetail {
   };
 }
 
-const WARMUP_EXEMPT = new Set<DeliverableMessage['category']>(['ACCOUNT', 'ALERT']);
-
 /**
  * Delivers one stored message (Phase 7 M4 flow): re-check suppression and booking state, warm-up
  * and throttle, take the send lock, SENDING, build + DKIM-sign, deliver, record the outcome.
@@ -121,6 +121,19 @@ export function createDeliver(deps: DeliverDeps) {
         detail: { at: 'delivery' },
       });
       return { status: 'SUPPRESSED' };
+    }
+    // Phase 10 M10: a reminder after the meeting started is skipped, never sent late.
+    if (
+      isStaleReminder({
+        templateKey: message.templateKey,
+        bookingStartAt: message.bookingStartAt ?? null,
+        now: clock.now(),
+      })
+    ) {
+      await transition(stateDeps, message.id, from, 'CANCELLED', {
+        detail: { reason: 'reminder-stale' },
+      });
+      return { status: 'CANCELLED' };
     }
     const bookingGone =
       message.bookingStatus === 'CANCELLED' || message.bookingStatus === 'RESCHEDULED';
@@ -147,20 +160,22 @@ export function createDeliver(deps: DeliverDeps) {
     domain: SendingDomain | null,
   ): Promise<DeliverResult | null> {
     const now = clock.now();
-    if (
-      config.mode === 'direct' &&
-      config.warmupEnabled &&
-      // Account mail and delivery alerts (Phase 10 M7) never wait for warm-up.
-      !WARMUP_EXEMPT.has(message.category) &&
-      domain !== null
-    ) {
-      const cap = warmupCap(domain.warmupStartedAt, now);
-      if (cap !== null && (await deps.warmup.increment(domain.domain, now)) > cap) {
-        logger.warn(
-          { messageId: message.id, cap },
-          'Warm-up cap reached; deferring to the next UTC day',
-        );
-        return postpone(message, nextUtcDay(now), 'warmup');
+    if (config.mode === 'direct' && config.warmupEnabled && domain !== null) {
+      // Phase 10 M10: caps per provider group; 20 % of each cap stays for booking mail, and
+      // account mail, alerts and test sends are never held back (admitWarmup).
+      const cap = warmupCapFor(domain, now);
+      if (cap !== null) {
+        const group = message.providerGroup ?? providerGroupOf(message.toEmail);
+        const sentToday = await deps.warmup.take(domain.domain, group, now);
+        const decision = admitWarmup({ category: message.category, cap, sentToday, now });
+        if (!decision.admit) {
+          await deps.warmup.giveBack(domain.domain, group, now);
+          logger.warn(
+            { messageId: message.id, cap, group, reason: decision.reason },
+            'Warm-up cap reached; deferring to the next UTC day',
+          );
+          return postpone(message, decision.until, decision.reason);
+        }
       }
     }
     const wait = await deps.throttle.take(throttleGroup(domainOf(message.toEmail)));

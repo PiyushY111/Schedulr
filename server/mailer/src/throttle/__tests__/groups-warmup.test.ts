@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_RATES, parseRates, rateFor, throttleGroup } from '../groups';
-import { nextUtcDay, utcDay, warmupCap } from '../warmup';
-
-const DAY = 86_400_000;
 
 describe('throttle groups', () => {
   it.each([
@@ -28,26 +25,5 @@ describe('throttle groups', () => {
     });
     expect(parseRates(undefined)).toEqual(DEFAULT_RATES);
     expect(parseRates('null')).toEqual(DEFAULT_RATES);
-  });
-});
-
-describe('warm-up', () => {
-  it.each([
-    [0, 50],
-    [1, 100],
-    [6, 3200],
-    [7, null],
-  ])('day %i caps at %s', (day, cap) => {
-    expect(warmupCap(0, day * DAY + 1000)).toBe(cap);
-  });
-
-  it('is uncapped when warm-up never started; capped at day 0 for a clock skew', () => {
-    expect(warmupCap(null, 0)).toBeNull();
-    expect(warmupCap(DAY, 0)).toBe(50);
-  });
-
-  it('counts per UTC day', () => {
-    expect(utcDay(Date.UTC(2026, 9, 4, 23, 59))).toBe('2026-10-04');
-    expect(nextUtcDay(Date.UTC(2026, 9, 4, 23, 59))).toBe(Date.UTC(2026, 9, 5));
   });
 });

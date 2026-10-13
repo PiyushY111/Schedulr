@@ -16,6 +16,7 @@ export function retryAfterMs(value: string | undefined, now: number): number | u
   if (value === undefined) return undefined;
   const trimmed = value.trim();
   if (/^\d+$/.test(trimmed)) return Number(trimmed) * 1000;
+  // eslint-disable-next-line no-restricted-syntax -- Retry-After may be an RFC 7231 HTTP date
   const at = Date.parse(trimmed);
   return Number.isNaN(at) || at <= now ? undefined : at - now;
 }

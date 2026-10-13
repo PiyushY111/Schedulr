@@ -26,6 +26,7 @@ import { createDomainService } from './domain/domain-service';
 import { createDomainWorker, registerDomainSchedulers } from './domain/domain-worker';
 import { createMtaStsFetcher } from './domain/mta-sts-fetch';
 import { createReturnPathDomains } from './inbound/addresses';
+import { createDmarcIngest } from './inbound/dmarc';
 import { createInboundHandler, createInboundRateLimit } from './inbound/inbound-processor';
 import { createBounceListener } from './inbound/smtp-listener';
 import { systemClock } from './lib/clock';
@@ -158,6 +159,8 @@ export function buildMailerDeps(env: MailerEnv): MailerDeps {
     verpSecret: env.EMAIL_VERP_SECRET,
     returnPathDomains,
     logger,
+    // Phase 10 M10: aggregate reports sent to dmarc@<bounce domain>.
+    ingestDmarc: createDmarcIngest({ repository, logger }),
   });
   // Phase 10 M9: DNS checks through each DNS_CHECK_SERVERS resolver (a rotated key activates once
   // all of them serve it), blocklists through DNSBL_RESOLVER when set.

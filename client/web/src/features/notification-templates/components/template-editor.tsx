@@ -121,10 +121,8 @@ export function TemplateEditor({ slot, eventTypeId, initial, hasOverride }: Temp
   const [subject, setSubject] = React.useState(initial.subject);
   const [body, setBody] = React.useState(initial.body);
   const [pane, setPane] = React.useState<'edit' | 'preview'>('edit');
-  const fields = {
-    subject: React.useRef<HTMLInputElement>(null),
-    body: React.useRef<HTMLTextAreaElement>(null),
-  };
+  const subjectRef = React.useRef<HTMLInputElement>(null);
+  const bodyRef = React.useRef<HTMLTextAreaElement>(null);
   const lastField = React.useRef<Field>('body');
   const variables = useTemplateVariables(slot.trigger, eventTypeId);
   const save = useSaveTemplate(slot, eventTypeId);
@@ -148,7 +146,7 @@ export function TemplateEditor({ slot, eventTypeId, initial, hasOverride }: Temp
 
   const insert = (name: string) => {
     const field = lastField.current;
-    const element = fields[field].current;
+    const element = field === 'subject' ? subjectRef.current : bodyRef.current;
     const value = field === 'subject' ? subject : body;
     const start = element?.selectionStart ?? value.length;
     const end = element?.selectionEnd ?? value.length;
@@ -160,7 +158,7 @@ export function TemplateEditor({ slot, eventTypeId, initial, hasOverride }: Temp
     });
   };
 
-  const onSubmit = (event: React.FormEvent) => {
+  const onSubmit = (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     save.mutate(
       { subject, body },
@@ -211,7 +209,7 @@ export function TemplateEditor({ slot, eventTypeId, initial, hasOverride }: Temp
             <Label htmlFor="template-subject">Subject</Label>
             <Input
               id="template-subject"
-              ref={fields.subject}
+              ref={subjectRef}
               value={subject}
               maxLength={200}
               onFocus={() => {
@@ -226,7 +224,7 @@ export function TemplateEditor({ slot, eventTypeId, initial, hasOverride }: Temp
             <Label htmlFor="template-body">Body</Label>
             <Textarea
               id="template-body"
-              ref={fields.body}
+              ref={bodyRef}
               value={body}
               rows={14}
               maxLength={20_000}

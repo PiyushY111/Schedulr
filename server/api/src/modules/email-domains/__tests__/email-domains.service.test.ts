@@ -25,6 +25,8 @@ const stored = (overrides: Partial<StoredDomain> = {}): StoredDomain => ({
   mtaStsMode: 'testing',
   mtaStsPolicyId: null,
   mtaStsMx: [],
+  warmupStartedAt: Date.UTC(2026, 9, 11, 9),
+  warmupSchedule: null,
   keys: [
     {
       id: 'k1',
@@ -53,8 +55,30 @@ function setup({
     findMtaStsPolicy: vi.fn(() =>
       Promise.resolve({ mode: 'enforce', mx: ['aspmx.l.google.com', '*.aspmx.l.google.com'] }),
     ),
+    findDmarcRows: vi.fn(() =>
+      Promise.resolve([
+        { sourceIp: '203.0.113.10', count: 9, dkimResult: 'pass', spfResult: 'pass' },
+        { sourceIp: '198.51.100.66', count: 1, dkimResult: 'fail', spfResult: 'fail' },
+      ]),
+    ),
+    listDmarcReports: vi.fn(() =>
+      Promise.resolve([
+        {
+          id: 'r1',
+          orgName: 'google.com',
+          reportId: '123',
+          beginAt: Date.UTC(2026, 9, 12),
+          endAt: Date.UTC(2026, 9, 13) - 1000,
+          messages: 10,
+        },
+      ]),
+    ),
+    saveWarmupSchedule: vi.fn(() => Promise.resolve()),
   };
   const enqueueCheck = vi.fn(() => Promise.resolve());
+  const warmupCounts = vi.fn((keys: readonly string[]) =>
+    Promise.resolve(keys.map((key) => (key.includes(':gmail:') ? 37 : 0))),
+  );
   const encrypt = vi.fn((plain: string, aad: string) => `enc(${aad}):${String(plain.length)}`);
   const service = createEmailDomainsService({
     repository,
@@ -65,9 +89,10 @@ function setup({
       heloHostname: 'mail.example.com',
     },
     generateKeyPair: () => ({ privateKey: 'PRIVATE-PEM', publicKey: 'NEWPUBLICKEY' }),
+    warmupCounts,
     clock: { now: () => NOW },
   });
-  return { service, repository, enqueueCheck, encrypt };
+  return { service, repository, enqueueCheck, encrypt, warmupCounts };
 }
 
 describe('EmailDomainsService (Phase 10 M9)', () => {
@@ -254,6 +279,67 @@ describe('EmailDomainsService (Phase 10 M9)', () => {
 
       expect(await service.policyFor('example.com')).toBe(null);
       expect(await service.policyFor('mta-sts.example.com')).toBe(null);
+    });
+  });
+
+  describe('DMARC summary (Phase 10 M10)', () => {
+    it('summarizes the last N days and lists the reports', async () => {
+      const { service, repository } = setup();
+
+      const summary = await service.dmarc(ID, 30);
+
+      expect(repository.findDmarcRows).toHaveBeenCalledWith('example.com', NOW - 30 * 86_400_000);
+      expect(summary).toMatchObject({
+        days: 30,
+        messages: 10,
+        dkimPassRate: 0.9,
+        sources: [
+          { ip: '203.0.113.10', ours: true, spoofing: false },
+          { ip: '198.51.100.66', ours: false, spoofing: true },
+        ],
+        reports: [{ orgName: 'google.com', beginAt: '2026-10-12T00:00:00Z', messages: 10 }],
+      });
+    });
+  });
+
+  describe('warm-up (Phase 10 M10)', () => {
+    it('says which day it is, today’s cap and usage per provider group', async () => {
+      const { service, warmupCounts } = setup();
+
+      const view = await service.warmup(ID);
+
+      expect(warmupCounts).toHaveBeenCalledWith([
+        'warmup:example.com:gmail:2026-10-13',
+        'warmup:example.com:outlook:2026-10-13',
+        'warmup:example.com:yahoo:2026-10-13',
+        'warmup:example.com:apple:2026-10-13',
+        'warmup:example.com:other:2026-10-13',
+      ]);
+      expect(view).toMatchObject({
+        startedAt: '2026-10-11T09:00:00Z',
+        day: 3,
+        cap: 200,
+        nonTransactionalCap: 160,
+        unlimitedFromDay: 28,
+        isDefaultSchedule: true,
+        usage: [
+          { group: 'gmail', sent: 37 },
+          { group: 'outlook', sent: 0 },
+          { group: 'yahoo', sent: 0 },
+          { group: 'apple', sent: 0 },
+          { group: 'other', sent: 0 },
+        ],
+      });
+    });
+
+    it('saves an edited schedule', async () => {
+      const { service, repository } = setup();
+      const schedule = { steps: [{ day: 1, cap: 20 }], unlimitedFromDay: 10 };
+
+      const view = await service.setWarmup(ID, { schedule });
+
+      expect(repository.saveWarmupSchedule).toHaveBeenCalledWith(ID, schedule);
+      expect(view).toMatchObject({ isDefaultSchedule: false, schedule, cap: 20 });
     });
   });
 });

@@ -16,7 +16,8 @@ export {
 } from './format';
 export type { MeetingParts, MeetingTimeOptions, TimeFormat } from './format';
 export { fixtures } from './fixtures';
-export { CustomMessage, renderCustomMessage } from './custom/CustomMessage';
+export { CustomMessage } from './custom/CustomMessage';
+export { renderCustomMessage } from './custom/render-custom-message';
 export type { CustomMessageProps } from './custom/CustomMessage';
 export type {
   BookingCancelledData,

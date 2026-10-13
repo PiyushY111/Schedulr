@@ -319,7 +319,10 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
         logger,
       }),
       emailStats: createEmailStats({
-        repository: createEmailStatsRepository(prisma),
+        repository: createEmailStatsRepository(
+          prisma,
+          env.MAILER_PUBLIC_IP === undefined ? [] : [env.MAILER_PUBLIC_IP],
+        ),
         notify: createAlertNotifier({
           owners: () =>
             prisma.user.findMany({

@@ -56,7 +56,12 @@ describe('push-sw.js', () => {
 
     await fire(
       'push',
-      pushEvent({ title: 'New booking: Sam', body: 'Intro · Tue', url: '/app/bookings?booking=bk_1', tag: 'booking-bk_1' }),
+      pushEvent({
+        title: 'New booking: Sam',
+        body: 'Intro · Tue',
+        url: '/app/bookings?booking=bk_1',
+        tag: 'booking-bk_1',
+      }),
     );
 
     expect(self.registration.showNotification).toHaveBeenCalledWith('New booking: Sam', {
@@ -69,7 +74,13 @@ describe('push-sw.js', () => {
   it('ignores a push it cannot read', async () => {
     const { self, fire } = loadWorker();
 
-    await fire('push', { data: { json: () => { throw new Error('not json'); } } });
+    await fire('push', {
+      data: {
+        json: () => {
+          throw new Error('not json');
+        },
+      },
+    });
     await fire('push', { data: null });
 
     expect(self.registration.showNotification).not.toHaveBeenCalled();
@@ -79,7 +90,9 @@ describe('push-sw.js', () => {
     const { self, fire } = loadWorker();
     const close = vi.fn();
 
-    await fire('notificationclick', { notification: { close, data: { url: '/app/bookings?booking=bk_1' } } });
+    await fire('notificationclick', {
+      notification: { close, data: { url: '/app/bookings?booking=bk_1' } },
+    });
 
     expect(close).toHaveBeenCalled();
     expect(self.clients.openWindow).toHaveBeenCalledWith(`${ORIGIN}/app/bookings?booking=bk_1`);
@@ -88,8 +101,12 @@ describe('push-sw.js', () => {
   it('never opens another origin (falls back to the app)', async () => {
     const { self, fire } = loadWorker();
 
-    await fire('notificationclick', { notification: { close: vi.fn(), data: { url: 'https://evil.test/x' } } });
-    await fire('notificationclick', { notification: { close: vi.fn(), data: { url: '//evil.test/x' } } });
+    await fire('notificationclick', {
+      notification: { close: vi.fn(), data: { url: 'https://evil.test/x' } },
+    });
+    await fire('notificationclick', {
+      notification: { close: vi.fn(), data: { url: '//evil.test/x' } },
+    });
 
     expect(self.clients.openWindow).toHaveBeenNthCalledWith(1, `${ORIGIN}/app`);
     expect(self.clients.openWindow).toHaveBeenNthCalledWith(2, `${ORIGIN}/app`);
@@ -98,9 +115,13 @@ describe('push-sw.js', () => {
   it('focuses an open app tab instead of opening a new one', async () => {
     const focus = vi.fn(() => Promise.resolve());
     const navigate = vi.fn(() => Promise.resolve());
-    const { self, fire } = loadWorker([{ url: `${ORIGIN}/app/calendar`, focus, navigate } as never]);
+    const { self, fire } = loadWorker([
+      { url: `${ORIGIN}/app/calendar`, focus, navigate } as never,
+    ]);
 
-    await fire('notificationclick', { notification: { close: vi.fn(), data: { url: '/app/bookings?booking=bk_1' } } });
+    await fire('notificationclick', {
+      notification: { close: vi.fn(), data: { url: '/app/bookings?booking=bk_1' } },
+    });
 
     expect(navigate).toHaveBeenCalledWith(`${ORIGIN}/app/bookings?booking=bk_1`);
     expect(focus).toHaveBeenCalled();

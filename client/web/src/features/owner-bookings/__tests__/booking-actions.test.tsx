@@ -52,7 +52,7 @@ beforeEach(() => {
   sent.length = 0;
   clock.at = Date.parse('2026-10-08T12:00:00Z');
   const record = async (request: Request, path: string) => {
-    const body = await request.json();
+    const body: unknown = await request.json();
     sent.push({ path, method: request.method, body });
     return body;
   };

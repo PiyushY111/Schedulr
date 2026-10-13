@@ -147,7 +147,7 @@ export function FeedbackRoute() {
   } else if (submit.isSuccess) {
     content = thanks('Thanks for your feedback');
   } else {
-    const onSubmit = (event: React.FormEvent) => {
+    const onSubmit = (event: React.SubmitEvent<HTMLFormElement>) => {
       event.preventDefault();
       if (rating === null) {
         setRatingError('Choose a rating from 1 to 5');
@@ -179,9 +179,7 @@ export function FeedbackRoute() {
               }}
             />
           </div>
-          <FormAlert
-            message={submit.error && !already ? formErrorMessage(submit.error) : undefined}
-          />
+          <FormAlert message={submit.error ? formErrorMessage(submit.error) : undefined} />
           <Button type="submit" className="w-full" disabled={submit.isPending}>
             Send feedback
           </Button>

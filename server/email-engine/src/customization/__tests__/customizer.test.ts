@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { fixtures } from '@scheduler/email-templates';
+import { toIsoUtc } from '@scheduler/scheduling';
 
 import { createTemplateCustomizer } from '../customizer';
 import type { TemplateLookup } from '../customizer';
@@ -13,9 +14,10 @@ const row = (subject: string, body: string, id = 'tpl-1') => ({
   updatedAt: UPDATED,
 });
 
-const lookup = (candidates: Awaited<ReturnType<TemplateLookup['candidates']>>): TemplateLookup => ({
-  candidates: vi.fn(() => Promise.resolve(candidates)),
-});
+const lookup = (candidates: Awaited<ReturnType<TemplateLookup['candidates']>>) =>
+  ({
+    candidates: vi.fn<TemplateLookup['candidates']>(() => Promise.resolve(candidates)),
+  }) satisfies TemplateLookup;
 
 const confirmation = {
   template: 'booking.confirmed.invitee' as const,
@@ -40,7 +42,7 @@ describe('createTemplateCustomizer', () => {
     });
     expect(result).toMatchObject({
       kind: 'custom',
-      source: `custom:evt-1@${new Date(UPDATED).toISOString()}`,
+      source: `custom:evt-1@${toIsoUtc(UPDATED)}`,
       rendered: { subject: 'Hey Sam' },
     });
     if (result.kind !== 'custom') throw new Error('expected custom');

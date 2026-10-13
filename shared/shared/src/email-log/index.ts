@@ -30,11 +30,14 @@ export type {
 } from './views';
 export { alertsQuerySchema, describeAlert, emailStatsQuerySchema } from './alerts';
 export type { EmailAlertView, EmailStatsQuery, EmailStatsRow } from './alerts';
-export { MTA_STS_MODE_VALUES, mtaStsUpdateSchema } from './domains';
+export { dmarcSummaryQuerySchema, MTA_STS_MODE_VALUES, mtaStsUpdateSchema } from './domains';
 export type {
   DkimKeyStatusValue,
   DkimKeyView,
   DkimRotationView,
+  DmarcReportListItem,
+  DmarcSourceView,
+  DmarcSummaryView,
   DomainChecksView,
   DomainCheckView,
   DomainRecordView,
@@ -42,4 +45,13 @@ export type {
   MtaStsModeValue,
   MtaStsUpdate,
   MtaStsView,
+  WarmupUsageView,
+  WarmupView,
 } from './domains';
+export {
+  DEFAULT_WARMUP_SCHEDULE,
+  parseStoredWarmupSchedule,
+  warmupScheduleSchema,
+  warmupUpdateSchema,
+} from './warmup';
+export type { WarmupSchedule, WarmupUpdate } from './warmup';

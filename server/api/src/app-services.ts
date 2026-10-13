@@ -619,6 +619,9 @@ export function buildServices(deps: AppDeps): AppServices {
       enqueueCheck: (domainId) => enqueueDomainCheck(emailDomainQueueFrom(deps), domainId),
       identity: { mailerIp: env.MAILER_PUBLIC_IP, heloHostname: env.MAILER_HELO_HOSTNAME },
       generateKeyPair: generateRsaDkimKeyPair,
+      // Phase 10 M10: the mailer's warm-up counters, read for the Email domain page.
+      warmupCounts: async (keys) =>
+        keys.length === 0 ? [] : (await redis.mget(...keys)).map((value) => Number(value ?? 0)),
       clock,
     }),
     tracking: createTrackingService({

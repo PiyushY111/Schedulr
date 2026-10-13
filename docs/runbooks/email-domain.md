@@ -90,10 +90,10 @@ Notes:
 - **Long DKIM keys:** the CLI prints the TXT value as several quoted strings of at most 255
   characters. Most DNS panels accept the whole value pasted at once and split it themselves. In a
   zone file, paste the quoted strings as printed. Never add spaces inside the key.
-- **`rua` mailbox (Phase 10 M9):** DMARC aggregate and TLS-RPT reports go to
-  `dmarc@` / `tlsrpt@` the bounce domain, whose MX is the mailer, so Phase 10 M10 can ingest them.
-  Until M10 is deployed the bounce listener refuses those addresses: pass
-  `--dmarc-rua dmarc@example.com` to `domain:records` meanwhile if you want the reports in a mailbox.
+- **`rua` mailbox (Phase 10 M9/M10):** DMARC aggregate and TLS-RPT reports go to `dmarc@` /
+  `tlsrpt@` the bounce domain, whose MX is the mailer. The bounce listener accepts both. DMARC
+  reports are parsed and shown under Email → Domain → DMARC (§13). TLS-RPT reports are only logged
+  for now.
 - **`adkim=s`:** strict DKIM alignment. Every message is signed with `d=` the From domain, so this
   costs nothing and stops look-alike subdomains from passing.
 
@@ -167,10 +167,26 @@ sent there. A complaint suppresses the recipient (`COMPLAINED` event, suppressio
 
 ## 6. Warm-up: what to expect
 
-A new IP has no reputation. The mailer caps sends per UTC day, counted from `warmupStartedAt`
-(set by `domain:add`): **50, 100, 200, 400, 800, 1600, 3200**, then no cap. Mail over the cap is
-deferred to the next UTC day (a `THROTTLED` event), not dropped. Per-provider rates per minute
-default to Google 20, Microsoft 10, Yahoo 10, others 30 (`MAILER_THROTTLE_JSON` overrides them).
+A new IP has no reputation. Since Phase 10 M10 the mailer caps sends **per provider group**
+(Gmail, Outlook, Yahoo, Apple, others) per UTC day. Day 1 is the UTC day of `warmupStartedAt`
+(set by `domain:add`). The default ramp:
+
+| Day | 1   | 2   | 3–4 | 5–6 | 7–9 | 10–13 | 14–20 | 21–27 | 28+    |
+| --- | --- | --- | --- | --- | --- | ----- | ----- | ----- | ------ |
+| Cap | 50  | 100 | 200 | 400 | 800 | 1 500 | 3 000 | 6 000 | no cap |
+
+- **Reserve for booking mail.** Booking mail (confirmations, reschedules, cancellations) may use
+  the whole cap. Reminders, follow-ups and digests stop at 80 %, so they can't crowd booking mail
+  out. Account mail, delivery alerts and test sends are never held back.
+- **Deferral.** Mail over the cap waits until 00:05 UTC the next day (a `THROTTLED` event with
+  reason `warmup_cap` or `warmup_reserve`), and is never dropped.
+- **Stale reminders.** A reminder whose meeting has already started is cancelled (reason
+  `reminder-stale`) instead of being sent late.
+- **Where to see it.** Email → Domain → Warm-up shows day N, today's usage per provider against the
+  cap, and the schedule. The schedule can be edited there (days increase, caps never go down) or
+  through `PUT /api/v1/email/domains/:id/warmup`.
+- Warm-up only applies in `MAIL_DELIVERY_MODE=direct` with `MAILER_WARMUP_ENABLED=true`. Per-provider rates per minute
+  default to Google 20, Microsoft 10, Yahoo 10, others 30 (`MAILER_THROTTLE_JSON` overrides them).
 
 Reading a message's timeline (`email_events`, newest last):
 
@@ -376,3 +392,25 @@ Spamhaus refuses queries from big public resolvers. Set `DNSBL_RESOLVER` to a re
 (for example the VPS provider's, or a local unbound), or set `SPAMHAUS_DQS_KEY` (free Data Query
 Service account). Then queries go to `<key>.zen.dq.spamhaus.net`. A `fail` row raises the M7
 `blocklist:<zone>` alert ([alerts.md](alerts.md#blocklist)). `unknown` never does.
+
+## 13. DMARC aggregate reports (Phase 10 M10)
+
+Receivers mail one report a day to `dmarc@<bounce domain>`. The mailer:
+
+1. accepts the message (10 MB on the wire, the first 1 MB kept, which covers every real report);
+2. finds the attachment (zip, gzip or xml) and decompresses it, refusing anything over 20 MB or
+   compressed more than 100× (zip bombs) and zip entries with unsafe names;
+3. parses the XML with DTDs refused (no entity expansion, no XXE) and stores the report once per
+   (org, report id). A second copy is a no-op;
+4. ignores reports about domains we do not send for.
+
+Email → Domain → DMARC shows the last 30 days:
+
+- pass rates (DKIM- and SPF-aligned) and the share of our own mail that passed;
+- volume per source IP, with ours marked (`MAILER_PUBLIC_IP`) and unknown senders failing both
+  checks flagged as likely spoofing;
+- the reports received.
+
+The M7 `dkim_failure` alert counts only rows from our own IP when the worker has
+`MAILER_PUBLIC_IP`, so spoofers can't trigger it. Rejected reports appear in the mailer log as
+`dmarc.rejected` with the reason.

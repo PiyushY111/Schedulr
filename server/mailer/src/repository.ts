@@ -1,5 +1,6 @@
 import { Prisma } from '@scheduler/db';
 import type { DkimKeyStatus, PrismaClient } from '@scheduler/db';
+import type { DmarcAggregateReport } from '@scheduler/email-engine';
 import { toDbInstant } from '@scheduler/scheduling/time';
 
 import type { DomainKeyRecord } from './dkim/key-cache';
@@ -8,6 +9,8 @@ import type { DomainKeyRecord } from './dkim/key-cache';
 export interface SendingDomain extends DomainKeyRecord {
   returnPathDomain: string;
   warmupStartedAt: number | null;
+  /** Phase 10 M10: the stored schedule JSON (null = the default ramp). */
+  warmupSchedule: unknown;
 }
 
 /** Everything `domain:*` commands read (M8). */
@@ -80,6 +83,7 @@ const DOMAIN_DETAILS = {
   encryptedEd25519Key: true,
   isDefault: true,
   warmupStartedAt: true,
+  warmupSchedule: true,
   createdAt: true,
   checkedAt: true,
   mtaStsPolicyId: true,
@@ -123,6 +127,7 @@ export function createMailerRepository(prisma: PrismaClient) {
           ed25519Selector: true,
           encryptedEd25519Key: true,
           warmupStartedAt: true,
+          warmupSchedule: true,
         },
       });
       return row === null
@@ -257,6 +262,41 @@ export function createMailerRepository(prisma: PrismaClient) {
         where: { id, status: 'RETIRING' },
         data: { status: 'RETIRED', retiredAt: toDbInstant(now), encryptedPrivateKey: '' },
       });
+    },
+
+    /** Phase 10 M10: DMARC reports are kept only for domains we send for. */
+    async isSendingDomain(domain: string): Promise<boolean> {
+      return (await prisma.emailDomain.count({ where: { domain } })) > 0;
+    },
+
+    /** Phase 10 M10: one report and its rows, once; false when (org, report id) exists. */
+    async saveDmarcReport(report: DmarcAggregateReport): Promise<boolean> {
+      try {
+        await prisma.dmarcReport.create({
+          data: {
+            orgName: report.orgName,
+            reportId: report.reportId,
+            domain: report.domain,
+            beginAt: toDbInstant(report.begin),
+            endAt: toDbInstant(report.end),
+            policy: { ...report.policy },
+            records: {
+              create: report.records.map((row) => ({
+                sourceIp: row.sourceIp,
+                count: row.count,
+                disposition: row.disposition,
+                dkimResult: row.dkim,
+                spfResult: row.spf,
+                headerFrom: row.headerFrom,
+              })),
+            },
+          },
+        });
+        return true;
+      } catch (error) {
+        if (isUniqueViolation(error)) return false;
+        throw error;
+      }
     },
 
     async listReturnPathDomains(): Promise<string[]> {

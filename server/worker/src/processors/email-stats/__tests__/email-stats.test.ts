@@ -11,11 +11,7 @@ import type { EmailStatsRepository, StoredAlert } from '../email-stats';
 const NOW = Date.UTC(2026, 9, 13, 0, 10);
 const HOUR = 3_600_000;
 
-function setup({
-  signals = NO_SIGNALS,
-  open = [] as StoredAlert[],
-  lastNotified = {},
-} = {}) {
+function setup({ signals = NO_SIGNALS, open = [] as StoredAlert[], lastNotified = {} } = {}) {
   let nextId = 0;
   const repository: EmailStatsRepository = {
     rollup: vi.fn(() => Promise.resolve(3)),

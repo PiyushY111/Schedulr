@@ -28,6 +28,9 @@ function setup({ recheckAllowed = true } = {}) {
     rotate: vi.fn(() => Promise.resolve({ selector: 's202610', record: {} })),
     cancelRotation,
     setMtaSts: vi.fn(() => Promise.resolve({ policyId: '20261013T120000' })),
+    dmarc: vi.fn((_id: string, days: number) => Promise.resolve({ days })),
+    warmup: vi.fn(() => Promise.resolve({ day: 1 })),
+    setWarmup: vi.fn(() => Promise.resolve({ day: 1 })),
     policyFor: vi.fn((host: string) =>
       Promise.resolve(host === 'mta-sts.example.com' ? POLICY : null),
     ),
@@ -85,6 +88,47 @@ describe('email domain routes (Phase 10 M9)', () => {
 
     expect(bad.status).toBe(400);
     expect(good.status).toBe(200);
+  });
+
+  it('serves the DMARC summary for 30 days by default, at most 90', async () => {
+    const { app } = setup();
+
+    const byDefault = await request(app).get(`/email/domains/${ID}/dmarc`);
+    const tooLong = await request(app).get(`/email/domains/${ID}/dmarc?days=365`);
+
+    expect(byDefault.body).toMatchObject({ data: { days: 30 } });
+    expect(tooLong.status).toBe(400);
+  });
+
+  it('saves a monotonic warm-up schedule and refuses one that goes down (400)', async () => {
+    const { app } = setup();
+    const url = `/email/domains/${ID}/warmup`;
+
+    const good = await request(app)
+      .put(url)
+      .send({
+        schedule: {
+          steps: [
+            { day: 1, cap: 50 },
+            { day: 3, cap: 100 },
+          ],
+          unlimitedFromDay: 10,
+        },
+      });
+    const bad = await request(app)
+      .put(url)
+      .send({
+        schedule: {
+          steps: [
+            { day: 1, cap: 100 },
+            { day: 3, cap: 50 },
+          ],
+          unlimitedFromDay: 10,
+        },
+      });
+
+    expect(good.status).toBe(200);
+    expect(bad.status).toBe(400);
   });
 
   it('404s an id that is not a UUID', async () => {

@@ -71,13 +71,16 @@ describe('send lock', () => {
 });
 
 describe('warm-up counter', () => {
-  it('counts per domain and UTC day, kept for 48 h', async () => {
+  it('counts per domain, provider group and UTC day, kept for 48 h (Phase 10 M10)', async () => {
     const counter = createWarmupCounter(redis);
     const day1 = Date.UTC(2026, 9, 4, 12);
 
-    expect(await counter.increment('example.com', day1)).toBe(1);
-    expect(await counter.increment('example.com', day1)).toBe(2);
-    expect(await counter.increment('example.com', day1 + 86_400_000)).toBe(1);
-    expect(await redis.pttl('warmup:example.com:2026-10-04')).toBeGreaterThan(86_400_000);
+    expect(await counter.take('example.com', 'gmail', day1)).toBe(0);
+    expect(await counter.take('example.com', 'gmail', day1)).toBe(1);
+    expect(await counter.take('example.com', 'outlook', day1)).toBe(0);
+    expect(await counter.take('example.com', 'gmail', day1 + 86_400_000)).toBe(0);
+    await counter.giveBack('example.com', 'gmail', day1);
+    expect(await redis.get('warmup:example.com:gmail:2026-10-04')).toBe('1');
+    expect(await redis.pttl('warmup:example.com:gmail:2026-10-04')).toBeGreaterThan(86_400_000);
   });
 });

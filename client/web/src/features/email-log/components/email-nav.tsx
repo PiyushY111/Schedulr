@@ -4,6 +4,7 @@ const LINKS = [
   { to: '/app/email', label: 'Overview', end: true },
   { to: '/app/email/messages', label: 'Messages', end: false },
   { to: '/app/email/suppressions', label: 'Suppressions', end: false },
+  { to: '/app/email/domain', label: 'Domain', end: false },
 ] as const;
 
 /** Email → Messages | Suppressions. */

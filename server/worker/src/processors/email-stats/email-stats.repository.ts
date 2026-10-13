@@ -62,7 +62,14 @@ const cleanRunsOf = (detail: unknown): number => {
 const asJson = (value: Record<string, unknown>) => value as Prisma.InputJsonValue;
 
 /** Prisma side of the Phase 10 M7 stats rollup and alerts. */
-export function createEmailStatsRepository(prisma: Database): EmailStatsRepository {
+/**
+ * `ourIps`: the sending IP(s) (MAILER_PUBLIC_IP). DMARC rows from other sources are spoofing or
+ * forwarding, not our DKIM failing (Phase 10 M10), so they are left out; empty = every row (dev).
+ */
+export function createEmailStatsRepository(
+  prisma: Database,
+  ourIps: readonly string[] = [],
+): EmailStatsRepository {
   return {
     async rollup(days) {
       let rows = 0;
@@ -93,7 +100,10 @@ export function createEmailStatsRepository(prisma: Database): EmailStatsReposito
         }),
         prisma.dmarcRecord.groupBy({
           by: ['dkimResult'],
-          where: { report: { beginAt: { gte: since3d } } },
+          where: {
+            report: { beginAt: { gte: since3d } },
+            ...(ourIps.length === 0 ? {} : { sourceIp: { in: [...ourIps] } }),
+          },
           _sum: { count: true },
         }),
         prisma.emailDomain.findMany({ select: { domain: true, checks: true } }),
