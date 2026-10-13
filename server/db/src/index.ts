@@ -1,6 +1,7 @@
 export { createPrismaClient } from './client';
 export type { PrismaClientOptions } from './client';
 export { ensureDefaultSchedule } from './default-schedule';
+export { ensureNotificationPreference } from './notification-preference';
 export { upsertHolidayOverrides } from './holiday-overrides';
 export type { HolidayOverrideRow } from './holiday-overrides';
 export { fromIsoDate, toIsoDate } from './iso-date';
@@ -34,6 +35,11 @@ export {
   CalendarSyncStatus,
   GlobalRuleType,
   NeedsAttentionReason,
+  AlertSeverity,
+  DkimKeyStatus,
+  FeedbackMode,
+  NotificationAudience,
+  NotificationTrigger,
 } from './generated/prisma/client';
 export type {
   AvailabilityRule,
@@ -63,4 +69,14 @@ export type {
   User,
   VacationPeriod,
   VerificationToken,
+  BookingFeedback,
+  DkimKey,
+  DmarcRecord,
+  DmarcReport,
+  EmailAlert,
+  EmailDailyStat,
+  EmailLink,
+  NotificationPreference,
+  NotificationTemplate,
+  PushSubscription,
 } from './generated/prisma/client';

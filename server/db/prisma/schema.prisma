@@ -88,17 +88,21 @@ model User {
   createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  sessions            Session[]
-  verificationTokens  VerificationToken[]
-  eventTypes          EventType[]
-  schedules           Schedule[]
-  calendarConnections CalendarConnection[]
-  calendarSettings    UserCalendarSettings?
+  sessions               Session[]
+  verificationTokens     VerificationToken[]
+  eventTypes             EventType[]
+  schedules              Schedule[]
+  calendarConnections    CalendarConnection[]
+  calendarSettings       UserCalendarSettings?
   /// Phase 6: bookings this user hosts (moves to BookingHost in Phase 13).
-  hostedBookings      Booking[]
+  hostedBookings         Booking[]
   /// Phase 9: rules that protect the owner's time, and time off.
-  globalRules         GlobalRule[]
-  vacationPeriods     VacationPeriod[]
+  globalRules            GlobalRule[]
+  vacationPeriods        VacationPeriod[]
+  /// Phase 10: custom email wording, browser push devices, notification preferences.
+  notificationTemplates  NotificationTemplate[]
+  pushSubscriptions      PushSubscription[]
+  notificationPreference NotificationPreference?
 
   @@map("users")
 }
@@ -204,10 +208,12 @@ model EventType {
   createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  owner     User               @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  settings  EventTypeSettings?
-  questions Question[]
-  bookings  Booking[]
+  owner                 User                   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  settings              EventTypeSettings?
+  questions             Question[]
+  bookings              Booking[]
+  /// Phase 10 M2: event-specific email wording.
+  notificationTemplates NotificationTemplate[]
 
   @@index([ownerId, position])
   @@map("event_types")
@@ -241,6 +247,12 @@ model EventTypeSettings {
   reminderOffsetsMin     Int[]        @default([1440, 60]) @map("reminder_offsets_min")
   remindInvitee          Boolean      @default(true) @map("remind_invitee")
   remindOwner            Boolean      @default(true) @map("remind_owner")
+  /// Phase 10 M3: post-meeting follow-up email, minutes after the end (0 … 10080, raw check).
+  followUpEnabled        Boolean      @default(false) @map("follow_up_enabled")
+  followUpOffsetMin      Int          @default(60) @map("follow_up_offset_min")
+  /// Phase 10 D3: the built-in feedback page, or an external https URL (raw check).
+  feedbackMode           FeedbackMode @default(BUILTIN) @map("feedback_mode")
+  feedbackUrl            String?      @map("feedback_url") @db.VarChar(2048)
   updatedAt              DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   eventType EventType @relation(fields: [eventTypeId], references: [id], onDelete: Cascade)
@@ -471,6 +483,10 @@ enum QuestionType {
 enum BookingTokenPurpose {
   MANAGE
   ICS
+  /// Phase 10 M3: the follow-up email's built-in feedback page (expires 30 days after the meeting).
+  FEEDBACK
+  /// Phase 10 M3: the owner asked the invitee to pick a new time (expires after 14 days).
+  RESCHEDULE_REQUEST
 
   @@map("booking_token_purpose")
 }
@@ -484,6 +500,12 @@ enum BookingEventType {
   CALENDAR_FAILED
   EMAIL_SENT
   EMAIL_FAILED
+  /// Phase 10 M3 owner actions.
+  RESCHEDULE_REQUESTED
+  NO_SHOW_UPDATED
+  LOCATION_UPDATED
+  EMAIL_RESENT
+  FEEDBACK_RECEIVED
 
   @@map("booking_event_type")
 }
@@ -513,64 +535,69 @@ model Question {
 /// One booked meeting. Never upserted: creation is always an INSERT, so the exclusion
 /// constraint (raw migration) decides races.
 model Booking {
-  id                   String                @id @default(uuid()) @db.Uuid
+  id                        String                @id @default(uuid()) @db.Uuid
   /// Public id in URLs: 22 random base62 characters (decision D2).
-  uid                  String                @unique
-  eventTypeId          String                @map("event_type_id") @db.Uuid
+  uid                       String                @unique
+  eventTypeId               String                @map("event_type_id") @db.Uuid
   /// Moves to BookingHost in Phase 13.
-  hostId               String                @map("host_id") @db.Uuid
-  status               BookingStatus         @default(CONFIRMED)
-  startUtc             DateTime              @map("start_utc") @db.Timestamptz(3)
-  endUtc               DateTime              @map("end_utc") @db.Timestamptz(3)
+  hostId                    String                @map("host_id") @db.Uuid
+  status                    BookingStatus         @default(CONFIRMED)
+  startUtc                  DateTime              @map("start_utc") @db.Timestamptz(3)
+  endUtc                    DateTime              @map("end_utc") @db.Timestamptz(3)
   /// IANA zone the invitee booked in.
-  inviteeTimeZone      String                @map("invitee_time_zone")
-  durationMin          Int                   @map("duration_min")
+  inviteeTimeZone           String                @map("invitee_time_zone")
+  durationMin               Int                   @map("duration_min")
   /// Snapshot of the event title at booking time.
-  title                String                @db.VarChar(200)
+  title                     String                @db.VarChar(200)
   /// Snapshot of the chosen location (Phase 5 `Location`).
-  location             Json                  @default("null")
-  meetingUrl           String?               @map("meeting_url")
+  location                  Json                  @default("null")
+  meetingUrl                String?               @map("meeting_url")
   /// Google event id (Phase 5 calendar writer).
-  externalEventId      String?               @map("external_event_id")
+  externalEventId           String?               @map("external_event_id")
   /// Stable across a reschedule chain (M6).
-  icsUid               String                @map("ics_uid")
+  icsUid                    String                @map("ics_uid")
   /// RFC 5545 SEQUENCE, bumped on reschedule and cancel.
-  icsSequence          Int                   @default(0) @map("ics_sequence")
+  icsSequence               Int                   @default(0) @map("ics_sequence")
   /// Bumped on every change; calendar writes compare it (Phase 5 D6).
-  version              Int                   @default(1)
-  idempotencyKey       String?               @unique @map("idempotency_key")
+  version                   Int                   @default(1)
+  idempotencyKey            String?               @unique @map("idempotency_key")
   /// sha256 of the canonical request body, to refuse a reused key with another body.
-  requestHash          String?               @map("request_hash")
+  requestHash               String?               @map("request_hash")
   /// Chain: the booking this one replaced.
-  rescheduledFromId    String?               @unique @map("rescheduled_from_id") @db.Uuid
-  rescheduleCount      Int                   @default(0) @map("reschedule_count")
-  cancelReason         String?               @map("cancel_reason") @db.VarChar(1000)
+  rescheduledFromId         String?               @unique @map("rescheduled_from_id") @db.Uuid
+  rescheduleCount           Int                   @default(0) @map("reschedule_count")
+  cancelReason              String?               @map("cancel_reason") @db.VarChar(1000)
   /// 'owner' | 'invitee'
-  cancelledBy          String?               @map("cancelled_by")
-  cancelledAt          DateTime?             @map("cancelled_at") @db.Timestamptz(3)
+  cancelledBy               String?               @map("cancelled_by")
+  cancelledAt               DateTime?             @map("cancelled_at") @db.Timestamptz(3)
   /// Private to the owner.
-  ownerNotes           String?               @map("owner_notes") @db.VarChar(5000)
+  ownerNotes                String?               @map("owner_notes") @db.VarChar(5000)
   /// Phase 7: the latest delivery problem with an email about this booking (owner badge).
-  emailIssue           EmailIssue?           @map("email_issue")
-  emailIssueAt         DateTime?             @map("email_issue_at") @db.Timestamptz(3)
+  emailIssue                EmailIssue?           @map("email_issue")
+  emailIssueAt              DateTime?             @map("email_issue_at") @db.Timestamptz(3)
   /// Phase 9: the Google event was moved or deleted outside the app; the owner decides.
-  needsAttention       NeedsAttentionReason? @map("needs_attention")
-  needsAttentionAt     DateTime?             @map("needs_attention_at") @db.Timestamptz(3)
+  needsAttention            NeedsAttentionReason? @map("needs_attention")
+  needsAttentionAt          DateTime?             @map("needs_attention_at") @db.Timestamptz(3)
   /// { googleStartUtc, googleEndUtc }
-  needsAttentionDetail Json?                 @map("needs_attention_detail")
-  createdAt            DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt            DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+  needsAttentionDetail      Json?                 @map("needs_attention_detail")
+  /// Phase 10 D2: booked through the owner's "please pick a new time" link for this booking.
+  rescheduleRequestedFromId String?               @map("reschedule_requested_from_id") @db.Uuid
+  createdAt                 DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                 DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  eventType       EventType      @relation(fields: [eventTypeId], references: [id])
-  host            User           @relation(fields: [hostId], references: [id])
-  attendees       Attendee[]
-  answers         Answer[]
-  tokens          BookingToken[]
-  events          BookingEvent[]
-  rescheduledFrom Booking?       @relation("Reschedule", fields: [rescheduledFromId], references: [id])
-  rescheduledTo   Booking?       @relation("Reschedule")
-  emailMessages   EmailMessage[]
-  scheduledJobs   ScheduledJob[]
+  eventType               EventType        @relation(fields: [eventTypeId], references: [id])
+  host                    User             @relation(fields: [hostId], references: [id])
+  attendees               Attendee[]
+  answers                 Answer[]
+  tokens                  BookingToken[]
+  events                  BookingEvent[]
+  rescheduledFrom         Booking?         @relation("Reschedule", fields: [rescheduledFromId], references: [id])
+  rescheduledTo           Booking?         @relation("Reschedule")
+  emailMessages           EmailMessage[]
+  scheduledJobs           ScheduledJob[]
+  rescheduleRequestedFrom Booking?         @relation("RescheduleRequest", fields: [rescheduleRequestedFromId], references: [id], onDelete: SetNull)
+  rescheduleRequestedBy   Booking[]        @relation("RescheduleRequest")
+  feedback                BookingFeedback?
 
   @@index([hostId, startUtc])
   @@index([hostId, status, startUtc])
@@ -758,6 +785,11 @@ enum EmailEventType {
   UNSUBSCRIBED
   THROTTLED
   REQUEUED
+  /// Phase 10 M2: a custom template failed to render; the built-in default was sent instead.
+  TEMPLATE_FALLBACK
+  /// Phase 10 M8: optional open / click tracking.
+  OPENED
+  CLICKED
 
   @@map("email_event_type")
 }
@@ -792,6 +824,8 @@ enum EmailIssue {
 enum ScheduledJobType {
   REMINDER_INVITEE
   REMINDER_OWNER
+  /// Phase 10 M3: the post-meeting follow-up email (invitee).
+  FOLLOW_UP
 
   @@map("scheduled_job_type")
 }
@@ -841,16 +875,34 @@ model EmailMessage {
   /// REMINDER only: unsubscribe capability for List-Unsubscribe (RFC 8058).
   unsubscribeToken String?       @map("unsubscribe_token")
   bookingId        String?       @map("booking_id") @db.Uuid
+  /// Phase 10 M6: the headers as sent (shown in the message log), set by the mailer.
+  rawHeaders       String?       @map("raw_headers")
+  /// Phase 10 M6: "resend" creates a new message linked to the original.
+  resentFromId     String?       @map("resent_from_id") @db.Uuid
+  /// Phase 10 M8: open/click tracking was applied to this message's HTML.
+  trackingEnabled  Boolean       @default(false) @map("tracking_enabled")
+  /// Phase 10 M8 (D7): when the retention job nulled htmlBody/textBody.
+  bodyPurgedAt     DateTime?     @map("body_purged_at") @db.Timestamptz(3)
+  /// Phase 10 M10: warm-up ordering, lower first (transactional before reminders).
+  priority         Int           @default(5)
+  /// Phase 10: gmail | outlook | yahoo | apple | other, from the recipient domain at enqueue.
+  providerGroup    String?       @map("provider_group")
   createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   /// `updateMany` skips @updatedAt: the state machine sets it explicitly.
   updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  booking Booking?     @relation(fields: [bookingId], references: [id], onDelete: SetNull)
-  events  EmailEvent[]
+  booking    Booking?       @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  events     EmailEvent[]
+  resentFrom EmailMessage?  @relation("Resend", fields: [resentFromId], references: [id], onDelete: SetNull)
+  resends    EmailMessage[] @relation("Resend")
+  links      EmailLink[]
 
   @@index([bookingId])
   @@index([toEmail])
   @@index([status, nextAttemptAt])
+  /// Phase 10 M6 message log: newest first, keyset cursor; subject search (raw migration).
+  @@index([createdAt(sort: Desc), id(sort: Desc)], map: "email_messages_created_at_id")
+  @@index([subject(ops: raw("gin_trgm_ops"))], type: Gin, map: "email_messages_subject_trgm")
   @@map("email_messages")
 }
 
@@ -902,7 +954,15 @@ model EmailDomain {
   /// { spf, dkim, dmarc, ptr, mx: { ok, value, checkedAt } }
   checks              Json?
   checkedAt           DateTime? @map("checked_at") @db.Timestamptz(3)
+  /// Phase 10 M10: per-provider-group daily caps by warm-up day.
+  warmupSchedule      Json?     @map("warmup_schedule")
+  /// Phase 10 M9: MTA-STS policy mode (testing | enforce | none) and the `id=` of its TXT record.
+  mtaStsMode          String    @default("testing") @map("mta_sts_mode")
+  mtaStsPolicyId      String?   @map("mta_sts_policy_id")
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  /// Phase 10 M9: DKIM keys move here (expand–contract: the columns above stay until phase exit).
+  dkimKeys DkimKey[]
 
   @@map("email_domains")
 }
@@ -925,4 +985,233 @@ model ScheduledJob {
   @@index([status, runAt])
   @@index([bookingId])
   @@map("scheduled_jobs")
+}
+
+// --- Phase 10: notifications and email tooling --------------------------------------------
+// Raw SQL in migration *_notifications_constraints: partial unique indexes for templates (NULL
+// event type), feedback rating range, one ACTIVE DKIM key per domain, message-log trigram search,
+// follow-up and preference checks, and the expand–contract copy of EmailDomain DKIM keys.
+
+/// Which notification a custom template replaces.
+enum NotificationTrigger {
+  BOOKING_CONFIRMED
+  BOOKING_RESCHEDULED
+  BOOKING_CANCELLED
+  REMINDER
+  FOLLOW_UP
+  RESCHEDULE_REQUESTED
+
+  @@map("notification_trigger")
+}
+
+enum NotificationAudience {
+  INVITEE
+  OWNER
+
+  @@map("notification_audience")
+}
+
+/// Phase 10 D3.
+enum FeedbackMode {
+  BUILTIN
+  EXTERNAL
+
+  @@map("feedback_mode")
+}
+
+enum DkimKeyStatus {
+  PENDING_DNS
+  ACTIVE
+  RETIRING
+  RETIRED
+
+  @@map("dkim_key_status")
+}
+
+enum AlertSeverity {
+  WARNING
+  CRITICAL
+
+  @@map("alert_severity")
+}
+
+/// The owner's wording for one notification: per event type, or global (eventTypeId null).
+/// Resolution at send time: event row → global row → built-in default (M2).
+model NotificationTemplate {
+  id          String               @id @default(uuid()) @db.Uuid
+  ownerId     String               @map("owner_id") @db.Uuid
+  trigger     NotificationTrigger
+  audience    NotificationAudience
+  /// Null = the global override.
+  eventTypeId String?              @map("event_type_id") @db.Uuid
+  subject     String               @db.VarChar(200)
+  /// Markdown-lite source (D1); at most 20 000 characters (raw check).
+  body        String
+  createdAt   DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  owner     User       @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  eventType EventType? @relation(fields: [eventTypeId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, trigger, audience])
+  @@index([eventTypeId])
+  @@map("notification_templates")
+}
+
+/// One browser's Web Push subscription (M4). Endpoint is the identity: re-subscribing upserts.
+model PushSubscription {
+  id            String    @id @default(uuid()) @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  endpoint      String    @unique
+  p256dh        String
+  auth          String
+  userAgent     String?   @map("user_agent") @db.VarChar(300)
+  /// Consecutive non-retryable failures; the subscription is deleted at 5.
+  failureCount  Int       @default(0) @map("failure_count")
+  lastSuccessAt DateTime? @map("last_success_at") @db.Timestamptz(3)
+  expiresAt     DateTime? @map("expires_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_subscriptions")
+}
+
+/// The owner's notification channels and digest schedule (M5); one row per user.
+model NotificationPreference {
+  userId          String   @id @map("user_id") @db.Uuid
+  /// { created: { email, push }, rescheduled: {...}, cancelled: {...} } (shared schema).
+  channels        Json
+  agendaEnabled   Boolean  @default(true) @map("agenda_enabled")
+  /// HH:mm in User.timeZone.
+  agendaLocalTime String   @default("07:30") @map("agenda_local_time")
+  agendaSkipEmpty Boolean  @default(true) @map("agenda_skip_empty")
+  weeklyEnabled   Boolean  @default(true) @map("weekly_enabled")
+  /// ISO weekday 1 (Monday) … 7.
+  weeklyWeekday   Int      @default(1) @map("weekly_weekday")
+  weeklyLocalTime String   @default("08:00") @map("weekly_local_time")
+  /// M8: { [EmailCategory]: { tracking: boolean } }; tracking is off unless set (D6).
+  emailTracking   Json     @default("{}") @map("email_tracking")
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
+}
+
+/// The invitee's answer on the built-in feedback page (M3); one per booking.
+model BookingFeedback {
+  id        String   @id @default(uuid()) @db.Uuid
+  bookingId String   @unique @map("booking_id") @db.Uuid
+  /// 1 … 5 (raw check).
+  rating    Int
+  comment   String?  @db.VarChar(2000)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@map("booking_feedback")
+}
+
+/// Click-tracking targets (M8): the redirect token names (message, index), never the URL.
+model EmailLink {
+  id        String @id @default(uuid()) @db.Uuid
+  messageId String @map("message_id") @db.Uuid
+  index     Int
+  url       String
+
+  message EmailMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, index])
+  @@map("email_links")
+}
+
+/// Daily delivery counters per provider group and category (M7).
+model EmailDailyStat {
+  date          DateTime      @db.Date
+  /// gmail | outlook | yahoo | apple | other (raw check).
+  providerGroup String        @map("provider_group")
+  category      EmailCategory
+  queued        Int           @default(0)
+  sent          Int           @default(0)
+  delivered     Int           @default(0)
+  deferred      Int           @default(0)
+  bounced       Int           @default(0)
+  complained    Int           @default(0)
+  opened        Int           @default(0)
+  clicked       Int           @default(0)
+
+  @@id([date, providerGroup, category])
+  @@map("email_daily_stats")
+}
+
+/// An open (or resolved) deliverability alert (M7); one open row per key at a time (raw index).
+model EmailAlert {
+  id         String        @id @default(uuid()) @db.Uuid
+  /// bounce_rate | deferred_backlog | blocklist:<zone> | dkim_failure
+  key        String
+  severity   AlertSeverity
+  detail     Json
+  openedAt   DateTime      @default(now()) @map("opened_at") @db.Timestamptz(3)
+  notifiedAt DateTime?     @map("notified_at") @db.Timestamptz(3)
+  resolvedAt DateTime?     @map("resolved_at") @db.Timestamptz(3)
+
+  @@index([key, resolvedAt])
+  @@map("email_alerts")
+}
+
+/// A DKIM signing key of a sending domain (M9 rotation). At most one ACTIVE per domain (raw index).
+model DkimKey {
+  id                  String        @id @default(uuid()) @db.Uuid
+  domainId            String        @map("domain_id") @db.Uuid
+  selector            String
+  /// Base64 SPKI for the DNS record.
+  publicKey           String        @map("public_key")
+  /// TokenCipher ciphertext (Phase 5 crypto), AAD `email-domain:{domainId}:dkim:{selector}`.
+  encryptedPrivateKey String        @map("encrypted_private_key")
+  status              DkimKeyStatus @default(PENDING_DNS)
+  activatedAt         DateTime?     @map("activated_at") @db.Timestamptz(3)
+  retireAfter         DateTime?     @map("retire_after") @db.Timestamptz(3)
+  retiredAt           DateTime?     @map("retired_at") @db.Timestamptz(3)
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  domain EmailDomain @relation(fields: [domainId], references: [id], onDelete: Cascade)
+
+  @@unique([domainId, selector])
+  @@map("dkim_keys")
+}
+
+/// A DMARC aggregate (rua) report (M10); (orgName, reportId) makes ingestion idempotent.
+model DmarcReport {
+  id         String        @id @default(uuid()) @db.Uuid
+  orgName    String        @map("org_name")
+  reportId   String        @map("report_id")
+  domain     String        @db.Citext
+  beginAt    DateTime      @map("begin_at") @db.Timestamptz(3)
+  endAt      DateTime      @map("end_at") @db.Timestamptz(3)
+  /// The published policy the reporter saw (p, sp, pct, adkim, aspf).
+  policy     Json
+  receivedAt DateTime      @default(now()) @map("received_at") @db.Timestamptz(3)
+  records    DmarcRecord[]
+
+  @@unique([orgName, reportId])
+  @@index([domain, beginAt])
+  @@map("dmarc_reports")
+}
+
+model DmarcRecord {
+  id          String @id @default(uuid()) @db.Uuid
+  reportId    String @map("report_id") @db.Uuid
+  sourceIp    String @map("source_ip") @db.Inet
+  count       Int
+  disposition String
+  dkimResult  String @map("dkim_result")
+  spfResult   String @map("spf_result")
+  headerFrom  String @map("header_from")
+
+  report DmarcReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@index([reportId])
+  @@map("dmarc_records")
 }
