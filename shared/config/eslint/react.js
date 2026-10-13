@@ -23,3 +23,12 @@ export function react(files) {
     settings: { react: { version: 'detect' } },
   });
 }
+
+/**
+ * Plain-JS service workers served as-is from `public/` (Phase 10 M4): service-worker globals
+ * (`self`, `clients`, `registration`) instead of the window's.
+ * @param {string[]} files globs relative to the root eslint config
+ */
+export function serviceWorker(files) {
+  return defineConfig({ files, languageOptions: { globals: globals.serviceworker } });
+}

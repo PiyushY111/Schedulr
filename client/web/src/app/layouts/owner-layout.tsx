@@ -28,6 +28,7 @@ import {
 
 import { ThemeToggle } from '../../components/theme-toggle.tsx';
 import { meQueryOptions, useLogout, useResendVerification } from '../../features/auth/api.ts';
+import { usePushSync } from '../../features/push/use-push-sync.ts';
 import { formErrorMessage } from '../../lib/form-errors.ts';
 
 /** Decision D5: unverified owners can use the dashboard; this banner nudges them. */
@@ -97,6 +98,7 @@ const navItems = [
 export function OwnerLayout() {
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const { data: me } = useQuery(meQueryOptions);
+  usePushSync();
 
   return (
     <div className="flex min-h-screen flex-col lg:flex-row bg-background">

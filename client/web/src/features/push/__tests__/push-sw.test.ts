@@ -21,6 +21,8 @@ function loadWorker(windows: { url: string; focus: () => Promise<unknown> }[] = 
       openWindow: vi.fn(() => Promise.resolve(null)),
     },
   };
+  // The worker is a plain script served as-is (no module): run its source against the fake `self`.
+  // eslint-disable-next-line @typescript-eslint/no-implied-eval
   new Function('self', source)(self);
   const fire = async (type: string, event: Record<string, unknown>) => {
     let pending: Promise<unknown> = Promise.resolve();

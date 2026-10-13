@@ -1,6 +1,6 @@
 import { base, prettier } from '@scheduler/config/eslint/base';
 import { node } from '@scheduler/config/eslint/node';
-import { react } from '@scheduler/config/eslint/react';
+import { react, serviceWorker } from '@scheduler/config/eslint/react';
 import { defineConfig } from 'eslint/config';
 
 const REACT_FILES = [
@@ -21,6 +21,7 @@ export default defineConfig(
   base(import.meta.dirname),
   node(NODE_FILES),
   react(REACT_FILES),
+  serviceWorker(['client/web/public/*-sw.js']),
   {
     // The E2E harness is test code: it reads its own env (ports, CI) and makes test data.
     files: ['e2e/**/*.ts'],

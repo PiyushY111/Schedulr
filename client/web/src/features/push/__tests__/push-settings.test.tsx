@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Mock } from 'vitest';
 import { axe } from 'vitest-axe';
 
 import { TEMPLATE_SLOTS } from '@scheduler/shared';
@@ -32,9 +33,11 @@ const device = (id: string, endpoint: string): PushDeviceView => ({
 interface FakeBrowser {
   permission: NotificationPermission;
   subscription: { endpoint: string; toJSON: () => unknown; unsubscribe: () => Promise<boolean> } | null;
-  register: ReturnType<typeof vi.fn>;
-  subscribe: ReturnType<typeof vi.fn>;
-  requestPermission: ReturnType<typeof vi.fn>;
+  register: Mock<() => Promise<unknown>>;
+  subscribe: Mock<() => Promise<unknown>>;
+  requestPermission: Mock<() => Promise<NotificationPermission>>;
+  /** `navigator.serviceWorker.addEventListener` (the layout listens for `message`). */
+  listen: Mock<(type: string, listener: (event: { data: unknown }) => void) => void>;
 }
 
 /** A browser with the Push API (permission and subscription are mutable per test). */
@@ -42,9 +45,10 @@ function installPushApi(initial: Partial<Pick<FakeBrowser, 'permission'>> = {}):
   const browser: FakeBrowser = {
     permission: initial.permission ?? 'default',
     subscription: null,
-    register: vi.fn(),
-    subscribe: vi.fn(),
-    requestPermission: vi.fn(),
+    register: vi.fn<() => Promise<unknown>>(),
+    subscribe: vi.fn<() => Promise<unknown>>(),
+    requestPermission: vi.fn<() => Promise<NotificationPermission>>(),
+    listen: vi.fn(),
   };
   const makeSubscription = () => ({
     endpoint: ENDPOINT,
@@ -72,11 +76,11 @@ function installPushApi(initial: Partial<Pick<FakeBrowser, 'permission'>> = {}):
     value: {
       register: browser.register,
       getRegistration: () => Promise.resolve(registration),
-      addEventListener: vi.fn(),
+      addEventListener: browser.listen,
       removeEventListener: vi.fn(),
     },
   });
-  vi.stubGlobal('PushManager', class {});
+  vi.stubGlobal('PushManager', vi.fn());
   vi.stubGlobal('Notification', {
     get permission() {
       return browser.permission;
@@ -88,7 +92,10 @@ function installPushApi(initial: Partial<Pick<FakeBrowser, 'permission'>> = {}):
 
 const sent: { method: string; path: string; body: unknown }[] = [];
 
-function serve({ publicKey = KEY as string | null, devices = [] as PushDeviceView[] } = {}) {
+function serve({
+  publicKey = KEY,
+  devices = [],
+}: { publicKey?: string | null; devices?: PushDeviceView[] } = {}) {
   sent.length = 0;
   let current = devices;
   const record = async (request: Request, path: string) => {
@@ -236,5 +243,48 @@ describe('browser notifications', () => {
     await within(await section()).findByRole('button', { name: 'Enable browser notifications' });
 
     expect((await axe(container)).violations).toEqual([]);
+  });
+});
+
+describe('subscription re-sync (owner layout)', () => {
+  const subscribed = (browser: FakeBrowser) => {
+    browser.subscription = {
+      endpoint: ENDPOINT,
+      toJSON: () => JSON_SUBSCRIPTION,
+      unsubscribe: vi.fn(() => Promise.resolve(true)),
+    };
+  };
+
+  it('sends this browser’s subscription again when the server no longer has it', async () => {
+    const browser = installPushApi({ permission: 'granted' });
+    subscribed(browser);
+    serve({ devices: [] });
+
+    renderRoute(PATH);
+
+    await waitFor(() => {
+      expect(sent).toEqual([{ method: 'POST', path: 'subscriptions', body: JSON_SUBSCRIPTION }]);
+    });
+  });
+
+  it('re-subscribes when the service worker reports a changed subscription', async () => {
+    const browser = installPushApi({ permission: 'granted' });
+    subscribed(browser);
+    serve({ devices: [device('this', ENDPOINT)] });
+    renderRoute(PATH);
+    await waitFor(() => {
+      expect(browser.listen).toHaveBeenCalledWith('message', expect.any(Function));
+    });
+    const onMessage = browser.listen.mock.calls[0]?.[1];
+
+    onMessage?.({ data: { type: 'push-subscription-change' } });
+
+    await waitFor(() => {
+      expect(sent).toEqual([{ method: 'POST', path: 'subscriptions', body: JSON_SUBSCRIPTION }]);
+    });
+    expect(browser.subscribe).toHaveBeenCalledWith({
+      userVisibleOnly: true,
+      applicationServerKey: base64UrlToBytes(KEY),
+    });
   });
 });

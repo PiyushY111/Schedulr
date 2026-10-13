@@ -1,4 +1,3 @@
-/* global self */
 /**
  * Phase 10 M4: the push-only service worker. It shows booking notifications and opens the
  * booking on click. Deliberately nothing else: no fetch handler, no caching, no install-time
@@ -18,7 +17,7 @@ self.addEventListener('push', function (event) {
   var payload = null;
   try {
     payload = event.data ? event.data.json() : null;
-  } catch (error) {
+  } catch {
     payload = null;
   }
   if (!payload || typeof payload.title !== 'string') return;
@@ -37,8 +36,7 @@ self.addEventListener('notificationclick', function (event) {
   var target = targetOf(event.notification.data);
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (windows) {
-      for (var i = 0; i < windows.length; i += 1) {
-        var client = windows[i];
+      for (var client of windows) {
         if (client.url.indexOf(self.location.origin + '/app') === 0 && 'focus' in client) {
           var navigation = 'navigate' in client ? client.navigate(target) : Promise.resolve();
           return navigation.then(function () {
@@ -55,9 +53,9 @@ self.addEventListener('notificationclick', function (event) {
 self.addEventListener('pushsubscriptionchange', function (event) {
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (windows) {
-      for (var i = 0; i < windows.length; i += 1) {
-        if (typeof windows[i].postMessage === 'function') {
-          windows[i].postMessage({ type: 'push-subscription-change' });
+      for (var client of windows) {
+        if (typeof client.postMessage === 'function') {
+          client.postMessage({ type: 'push-subscription-change' });
         }
       }
     }),
