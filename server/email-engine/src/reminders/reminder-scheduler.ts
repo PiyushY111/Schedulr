@@ -2,6 +2,8 @@ import type { EpochMs } from '@scheduler/scheduling/time';
 
 import type { EngineLogger } from '../ports';
 
+import { parseFollowUpJobId, planFollowUp } from './plan-follow-up';
+import type { FollowUpPlan } from './plan-follow-up';
 import { planReminders } from './plan-reminders';
 import type { ReminderAudience, ReminderBooking, ReminderPlan } from './plan-reminders';
 import { parseReminderJobId } from './reminder-job-id';
@@ -19,6 +21,8 @@ export interface NewScheduledReminder {
   audience: ReminderAudience;
   offsetMinutes: number;
   runAt: EpochMs;
+  /** Phase 10 M3: a FOLLOW_UP row (`audience` is then always `invitee`). */
+  followUp?: true | undefined;
 }
 
 /** The `ScheduledJob` mirror (Prisma implementation: store/prisma-reminder-store.ts). */
@@ -46,9 +50,16 @@ export interface ReminderJobData {
   startUtcMs: number;
 }
 
+export interface FollowUpJobData {
+  bookingId: string;
+  endUtcMs: number;
+}
+
 export interface ReminderQueue {
   /** No-op when a job with this id exists. */
   add(jobId: string, data: ReminderJobData, delayMs: number): Promise<void>;
+  /** Phase 10 M3: a `send-follow-up` job, same terms. */
+  addFollowUp(jobId: string, data: FollowUpJobData, delayMs: number): Promise<void>;
   /** Ignores a missing job. */
   remove(jobId: string): Promise<void>;
   exists(jobId: string): Promise<boolean>;
@@ -73,6 +84,15 @@ const toRow =
     offsetMinutes: plan.offsetMin,
     runAt: plan.runAt,
   });
+
+const followUpRow = (booking: ReminderBooking, plan: FollowUpPlan): NewScheduledReminder => ({
+  bookingId: booking.bookingId,
+  jobId: plan.jobId,
+  audience: 'invitee',
+  offsetMinutes: booking.followUp?.offsetMin ?? 0,
+  runAt: plan.runAt,
+  followUp: true,
+});
 
 const dataOf = (booking: ReminderBooking, plan: ReminderPlan): ReminderJobData => ({
   bookingId: booking.bookingId,
@@ -109,13 +129,34 @@ export function createReminderScheduler(deps: {
     return failures;
   }
 
+  async function enqueueFollowUp(booking: ReminderBooking, plan: FollowUpPlan, now: EpochMs) {
+    if (booking.endUtc === undefined) return 0;
+    try {
+      const data = { bookingId: booking.bookingId, endUtcMs: booking.endUtc };
+      await queue.addFollowUp(plan.jobId, data, Math.max(0, plan.runAt - now));
+      return 0;
+    } catch (error) {
+      logger.error(
+        { err: error, jobId: plan.jobId },
+        'Could not queue a follow-up; recovery will retry',
+      );
+      return 1;
+    }
+  }
+
   async function scheduleBooking(booking: ReminderBooking): Promise<number> {
     const now = clock.now();
     const plans = planReminders(booking, now);
-    if (plans.length === 0) return 0;
-    await store.insertScheduled(plans.map(toRow(booking.bookingId)));
+    const followUp = planFollowUp(booking, now);
+    const rows = [
+      ...plans.map(toRow(booking.bookingId)),
+      ...(followUp === null ? [] : [followUpRow(booking, followUp)]),
+    ];
+    if (rows.length === 0) return 0;
+    await store.insertScheduled(rows);
     await enqueue(booking, plans, now);
-    return plans.length;
+    if (followUp !== null) await enqueueFollowUp(booking, followUp, now);
+    return rows.length;
   }
 
   async function schedule(bookingId: string): Promise<number> {
@@ -139,6 +180,18 @@ export function createReminderScheduler(deps: {
     return schedule(bookingId);
   }
 
+  /** 1 when re-queued; a follow-up whose meeting moved or was cancelled is stale. */
+  async function restoreFollowUp(row: ScheduledReminder, endUtc: EpochMs, now: EpochMs) {
+    const booking = await store.loadBooking(row.bookingId);
+    if (booking?.status !== 'CONFIRMED' || booking.endUtc !== endUtc) {
+      await store.markStatus([row.jobId], 'CANCELLED', now);
+      return 0;
+    }
+    const data = { bookingId: row.bookingId, endUtcMs: endUtc };
+    await queue.addFollowUp(row.jobId, data, Math.max(0, row.runAt - now));
+    return 1;
+  }
+
   async function restoreRows(now: EpochMs): Promise<Pick<RecoverResult, 'restored' | 'missed'>> {
     let restored = 0;
     let missed = 0;
@@ -151,6 +204,11 @@ export function createReminderScheduler(deps: {
       missed += await store.markStatus(stale, 'MISSED', now);
       for (const row of page.filter((candidate) => candidate.runAt > now - RECOVER_GRACE_MS)) {
         if (await queue.exists(row.jobId)) continue;
+        const followUp = parseFollowUpJobId(row.jobId);
+        if (followUp !== null) {
+          restored += await restoreFollowUp(row, followUp.endUtc, now);
+          continue;
+        }
         const key = parseReminderJobId(row.jobId);
         const booking = await store.loadBooking(row.bookingId);
         if (key === null || booking?.status !== 'CONFIRMED' || booking.startUtc !== key.startUtc) {
@@ -183,11 +241,19 @@ export function createReminderScheduler(deps: {
         );
         const plans = planReminders(booking, now);
         const missing = plans.filter((plan) => !known.has(plan.jobId));
-        if (missing.length === 0) continue;
+        const followUp = planFollowUp(booking, now);
+        const missingFollowUp = followUp !== null && !known.has(followUp.jobId) ? followUp : null;
+        if (missing.length === 0 && missingFollowUp === null) continue;
         // Rows of any status block re-creation (insertScheduled skips them), so DONE/CANCELLED stay.
-        await store.insertScheduled(missing.map(toRow(booking.bookingId)));
+        await store.insertScheduled([
+          ...missing.map(toRow(booking.bookingId)),
+          ...(missingFollowUp === null ? [] : [followUpRow(booking, missingFollowUp)]),
+        ]);
         const failures = await enqueue(booking, missing, now);
         created += missing.length - failures;
+        if (missingFollowUp !== null) {
+          created += 1 - (await enqueueFollowUp(booking, missingFollowUp, now));
+        }
       }
       if (bookings.length < RECOVER_BATCH) return created;
       after = bookings.at(-1)?.bookingId ?? null;

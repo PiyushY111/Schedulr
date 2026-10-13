@@ -84,6 +84,8 @@ export type {
   ReminderSettings,
 } from './reminders/plan-reminders';
 export { parseReminderJobId, reminderJobId } from './reminders/reminder-job-id';
+export { followUpJobId, parseFollowUpJobId, planFollowUp } from './reminders/plan-follow-up';
+export type { FollowUpKey, FollowUpPlan } from './reminders/plan-follow-up';
 export type { ReminderKey } from './reminders/reminder-job-id';
 export {
   createReminderScheduler,
@@ -91,6 +93,7 @@ export {
   RECOVER_GRACE_MS,
 } from './reminders/reminder-scheduler';
 export type {
+  FollowUpJobData,
   NewScheduledReminder,
   RecoverResult,
   ReminderJobData,
@@ -132,3 +135,5 @@ export type {
   DomainCheckInput,
   SpfEvaluator,
 } from './domain/dns-check';
+export { createTemplateCustomizer } from './customization/customizer';
+export type { Customization, TemplateCustomizer, TemplateLookup } from './customization/customizer';

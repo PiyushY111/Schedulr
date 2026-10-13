@@ -1,5 +1,6 @@
 import {
   enqueueDelivery,
+  enqueueFollowUp,
   enqueueReminder,
   hasPendingDelivery,
   reminderJobExists,
@@ -32,6 +33,7 @@ export function createSendLockProbe(redis: {
 export function createReminderQueue(queue: RemindersQueueLike): ReminderQueue {
   return {
     add: (jobId, data, delayMs) => enqueueReminder(queue, jobId, data, delayMs),
+    addFollowUp: (jobId, data, delayMs) => enqueueFollowUp(queue, jobId, data, delayMs),
     remove: (jobId) => removeReminder(queue, jobId),
     exists: (jobId) => reminderJobExists(queue, jobId),
   };

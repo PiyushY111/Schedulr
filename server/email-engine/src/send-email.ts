@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { TemplateData, TemplateKey } from '@scheduler/email-templates';
 
 import { CATEGORY_PRIORITY } from './categories';
+import type { Customization, TemplateCustomizer } from './customization/customizer';
 import { CategoryMismatchError, DedupeConflictError, InvalidRecipientError } from './errors';
 import type {
   Clock,
@@ -12,6 +13,7 @@ import type {
   EmailStore,
   EngineLogger,
   MessageRef,
+  NewEvent,
   NewMessage,
   TemplateRenderer,
 } from './ports';
@@ -54,6 +56,8 @@ export interface SendEmailDeps {
   clock: Clock;
   logger: EngineLogger;
   sender: { fromEmail: string; fromName: string; domain: string };
+  /** Phase 10 M2: the owner's wording for booking emails; without it, always the built-in. */
+  customizer?: Pick<TemplateCustomizer, 'customize'> | undefined;
 }
 
 export type SendEmail = <K extends TemplateKey>(
@@ -76,11 +80,14 @@ const deduped = ({ id, status }: MessageRef): SendEmailResult => ({
  * its result and the message stays QUEUED; the outbox sweeper enqueues it within a minute or two.
  */
 export function createSendEmail(deps: SendEmailDeps): SendEmail {
-  const { store, queue, renderer, clock, logger, sender } = deps;
+  const { store, queue, renderer, clock, logger, sender, customizer } = deps;
 
-  async function insertOnce(message: NewMessage): Promise<SendEmailResult | MessageRef> {
+  async function insertOnce(
+    message: NewMessage,
+    event: NewEvent,
+  ): Promise<SendEmailResult | MessageRef> {
     try {
-      return await store.insertMessage(message, { type: message.status });
+      return await store.insertMessage(message, event);
     } catch (error) {
       // Lost a race with a concurrent call carrying the same key: that message is ours too.
       if (!(error instanceof DedupeConflictError)) throw error;
@@ -88,6 +95,23 @@ export function createSendEmail(deps: SendEmailDeps): SendEmail {
       if (winner === null) throw error;
       return deduped(winner);
     }
+  }
+
+  /** Never drops the email: the default was rendered; the timeline says why (Phase 10 M2). */
+  async function recordFallback(
+    messageId: string,
+    { templateId, error }: Extract<Customization, { kind: 'fallback' }>,
+    at: number,
+  ) {
+    logger.error(
+      { messageId, templateId, error },
+      'Custom email template failed to render; sent the built-in template instead',
+    );
+    await store.appendEvent(
+      messageId,
+      { type: 'TEMPLATE_FALLBACK', detail: { templateId, error } },
+      at,
+    );
   }
 
   return async function sendEmail(input) {
@@ -107,32 +131,46 @@ export function createSendEmail(deps: SendEmailDeps): SendEmail {
     }
 
     const suppressed = await isSuppressed(store, input.to.email, input.category);
-    const rendered = await renderer.render(input.template, input.data);
+    const custom: Customization = (await customizer?.customize({
+      template: input.template,
+      data: input.data,
+      to: input.to.email,
+      bookingId: input.bookingId,
+    })) ?? { kind: 'default' };
+    const rendered =
+      custom.kind === 'custom'
+        ? custom.rendered
+        : await renderer.render(input.template, input.data);
     const now = clock.now();
+    const status = suppressed ? 'SUPPRESSED' : 'QUEUED';
     const sendAt = input.sendAt?.getTime() ?? now;
     const id = randomUUID();
-    const stored = await insertOnce({
-      id,
-      messageIdHdr: `<${id}@${sender.domain}>`,
-      toEmail: input.to.email,
-      toName: input.to.name ?? null,
-      fromEmail: sender.fromEmail,
-      fromName: input.fromName ?? null,
-      replyTo: input.replyTo ?? null,
-      subject: rendered.subject,
-      category: input.category,
-      templateKey: input.template,
-      dedupeKey: input.dedupeKey ?? null,
-      status: suppressed ? 'SUPPRESSED' : 'QUEUED',
-      nextAttemptAt: suppressed ? null : sendAt,
-      htmlBody: rendered.html,
-      textBody: rendered.text,
-      icsMethod: input.calendar?.method ?? null,
-      icsBody: input.calendar?.ics ?? null,
-      unsubscribeToken: input.unsubscribeToken ?? null,
-      bookingId: input.bookingId ?? null,
-    });
+    const stored = await insertOnce(
+      {
+        id,
+        messageIdHdr: `<${id}@${sender.domain}>`,
+        toEmail: input.to.email,
+        toName: input.to.name ?? null,
+        fromEmail: sender.fromEmail,
+        fromName: input.fromName ?? null,
+        replyTo: input.replyTo ?? null,
+        subject: rendered.subject,
+        category: input.category,
+        templateKey: input.template,
+        dedupeKey: input.dedupeKey ?? null,
+        status,
+        nextAttemptAt: suppressed ? null : sendAt,
+        htmlBody: rendered.html,
+        textBody: rendered.text,
+        icsMethod: input.calendar?.method ?? null,
+        icsBody: input.calendar?.ics ?? null,
+        unsubscribeToken: input.unsubscribeToken ?? null,
+        bookingId: input.bookingId ?? null,
+      },
+      firstEventOf(status, custom),
+    );
     if ('deduped' in stored) return stored;
+    if (custom.kind === 'fallback') await recordFallback(stored.id, custom, now);
 
     if (stored.status === 'QUEUED') {
       try {
@@ -150,3 +188,9 @@ export function createSendEmail(deps: SendEmailDeps): SendEmail {
     return { messageId: stored.id, status: stored.status, deduped: false };
   };
 }
+
+/** The first timeline entry; a custom send names the template version it used. */
+const firstEventOf = (status: NewMessage['status'], custom: Customization): NewEvent =>
+  custom.kind === 'custom'
+    ? { type: status, detail: { template: custom.source } }
+    : { type: status };

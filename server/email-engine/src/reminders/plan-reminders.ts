@@ -17,6 +17,9 @@ export interface ReminderBooking {
   startUtc: EpochMs;
   status: 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'RESCHEDULED';
   settings: ReminderSettings;
+  /** Phase 10 M3: the follow-up runs `followUp.offsetMin` after the end (absent: none). */
+  endUtc?: EpochMs | undefined;
+  followUp?: { enabled: boolean; offsetMin: number } | undefined;
 }
 
 export interface ReminderPlan {

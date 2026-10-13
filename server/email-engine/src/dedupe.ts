@@ -13,6 +13,15 @@ export const bookingDedupeKey = {
     `booking:${bookingId}:rescheduled:${String(sequence)}:${audience}`,
   cancelled: (bookingId: string, audience: DedupeAudience) =>
     `booking:${bookingId}:cancelled:${audience}`,
+  /** Phase 10 M3: the owner asked the invitee to pick a new time (once per booking). */
+  rescheduleRequested: (bookingId: string, audience: DedupeAudience) =>
+    `booking:${bookingId}:reschedule-requested:${audience}`,
+  /** Phase 10 M3: a location change, once per ICS sequence. */
+  detailsUpdated: (bookingId: string, sequence: number, audience: DedupeAudience) =>
+    `booking:${bookingId}:details:${String(sequence)}:${audience}`,
+  /** Phase 10 M3: the owner's n-th "Resend confirmation" (each resend is a new email). */
+  resend: (bookingId: string, audience: DedupeAudience, n: number) =>
+    `resend:${bookingId}:${audience}:${String(n)}`,
   /** Phase 9 M3: once per booking per reason (moved / deleted in Google), to the owner. */
   needsAttention: (bookingId: string, reason: string) =>
     `booking:${bookingId}:needs-attention:${reason}`,

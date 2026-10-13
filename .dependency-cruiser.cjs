@@ -39,6 +39,21 @@ module.exports = {
       },
     },
     {
+      name: 'custom-templates-pure',
+      comment:
+        'Phase 10 M1: the custom-template renderer is pure (no I/O, Prisma, Express or React); React Email wraps its output elsewhere.',
+      severity: 'error',
+      from: { path: '^server/email-engine/src/custom-templates/' },
+      to: {
+        path: [
+          '^(node:)?(fs|fs/promises|net|http|https|http2|dns|child_process|worker_threads|dgram|tls)$',
+          DB,
+          '(^|node_modules/)(ioredis|bullmq|express|react|react-dom|@react-email/[^/]+)(/|$)',
+          '^server/email-templates/',
+        ],
+      },
+    },
+    {
       name: 'api-no-mail-adapters',
       comment:
         'server/api queues email; only the worker sends it. The API may use the MailerPort types, never an adapter.',

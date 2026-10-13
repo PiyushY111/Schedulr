@@ -32,7 +32,12 @@ export type EmailEventType =
   | 'CANCELLED'
   | 'UNSUBSCRIBED'
   | 'THROTTLED'
-  | 'REQUEUED';
+  | 'REQUEUED'
+  /** Phase 10 M2: a custom template failed; the built-in default was sent. */
+  | 'TEMPLATE_FALLBACK'
+  /** Phase 10 M8 tracking. */
+  | 'OPENED'
+  | 'CLICKED';
 
 export type SuppressionScope = 'ALL' | 'REMINDER';
 export type SuppressionReason = 'HARD_BOUNCE' | 'COMPLAINT' | 'UNSUBSCRIBE' | 'MANUAL';

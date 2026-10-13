@@ -10,10 +10,19 @@ const DEFAULT_SETTINGS = { offsetsMin: [1440, 60], invitee: true, owner: true };
 const bookingSelect = {
   id: true,
   startUtc: true,
+  endUtc: true,
   status: true,
   eventType: {
     select: {
-      settings: { select: { reminderOffsetsMin: true, remindInvitee: true, remindOwner: true } },
+      settings: {
+        select: {
+          reminderOffsetsMin: true,
+          remindInvitee: true,
+          remindOwner: true,
+          followUpEnabled: true,
+          followUpOffsetMin: true,
+        },
+      },
     },
   },
 } as const satisfies Prisma.BookingSelect;
@@ -25,7 +34,12 @@ function toBooking(
   return {
     bookingId: row.id,
     startUtc: row.startUtc.getTime(),
+    endUtc: row.endUtc.getTime(),
     status: row.status,
+    followUp:
+      settings === null
+        ? undefined
+        : { enabled: settings.followUpEnabled, offsetMin: settings.followUpOffsetMin },
     settings:
       settings === null
         ? DEFAULT_SETTINGS
@@ -62,10 +76,14 @@ export function createPrismaReminderStore(prisma: PrismaClient): ReminderStore {
     async insertScheduled(rows) {
       if (rows.length === 0) return;
       await prisma.scheduledJob.createMany({
-        data: rows.map(({ bookingId, jobId, audience, offsetMinutes, runAt }) => ({
+        data: rows.map(({ bookingId, jobId, audience, offsetMinutes, runAt, followUp }) => ({
           bookingId,
           jobId,
-          type: audience === 'owner' ? 'REMINDER_OWNER' : 'REMINDER_INVITEE',
+          type: followUp
+            ? 'FOLLOW_UP'
+            : audience === 'owner'
+              ? 'REMINDER_OWNER'
+              : 'REMINDER_INVITEE',
           offsetMinutes,
           runAt: toDbInstant(runAt),
         })),

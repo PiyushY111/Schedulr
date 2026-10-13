@@ -7,7 +7,9 @@
     ".": "./src/index.ts",
     "./store": "./src/store/prisma-email-store.ts",
     "./unsubscribe": "./src/unsubscribe-token.ts",
-    "./reminder-store": "./src/store/prisma-reminder-store.ts"
+    "./reminder-store": "./src/store/prisma-reminder-store.ts",
+    "./custom-templates": "./src/custom-templates/index.ts",
+    "./customization": "./src/customization/index.ts"
   },
   "scripts": {
     "lint": "eslint .",
@@ -20,6 +22,7 @@
     "@scheduler/testing": "workspace:*",
     "@types/mailparser": "3.9.0",
     "bullmq": "6.3.9",
+    "fast-check": "4.10.2",
     "ioredis": "6.0.0",
     "mailparser": "3.9.33",
     "vitest": "5.0.2"
@@ -29,7 +32,8 @@
     "@scheduler/email-templates": "workspace:*",
     "@scheduler/jobs": "workspace:*",
     "@scheduler/scheduling": "workspace:*",
-    "zod": "4.6.5",
-    "nodemailer": "10.0.12"
+    "@scheduler/shared": "workspace:*",
+    "nodemailer": "10.0.12",
+    "zod": "4.6.5"
   }
 }
