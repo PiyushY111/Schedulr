@@ -8,6 +8,7 @@ import {
   createReminderQueue,
   createReminderScheduler,
   createSendEmail,
+  createTemplateCustomizer,
   templateRenderer,
 } from '@scheduler/email-engine';
 import type { SendEmail } from '@scheduler/email-engine';
@@ -31,6 +32,7 @@ import {
   getTestRedis,
   silentLogger,
 } from '../../__tests__/helpers';
+import { createNotificationTemplateRepository } from '../../mail/notification-template.repository';
 import { createWorker } from '../../worker-factory';
 import { createBookingEffectsRepository } from '../booking-effects/repository';
 import { createRemindersProcessor } from '../reminders';
@@ -68,6 +70,7 @@ beforeEach(async () => {
 
 function engine(deliveryQueue?: EmailQueueLike): SendEmail {
   return createSendEmail({
+    customizer: createTemplateCustomizer({ lookup: createNotificationTemplateRepository(prisma) }),
     store: createPrismaEmailStore(prisma),
     queue: createEmailQueue(
       deliveryQueue ?? {
@@ -276,5 +279,31 @@ describe('scheduled → due → delivered', () => {
       })
       .toBe(1);
     expect(await rowStatus(inviteeJob?.id)).toBe('DONE');
+  });
+});
+
+describe('custom wording (Phase 10 M2)', () => {
+  it('uses a template saved after the reminder was queued: resolution happens when it runs', async () => {
+    const row = await booking();
+    const job = await reminderJob(row);
+    // The owner edits the reminder wording after the job was scheduled.
+    await prisma.notificationTemplate.create({
+      data: {
+        ownerId,
+        trigger: 'REMINDER',
+        audience: 'INVITEE',
+        subject: 'Heads up, {{ invitee.first_name }}: {{ event.title }} {{ booking.starts_in }}',
+        body: 'See you soon.',
+      },
+    });
+
+    await processor()(job, context());
+
+    const message = await prisma.emailMessage.findFirstOrThrow({ include: { events: true } });
+    expect(message.subject).toBe('Heads up, Alice: Intro in 1 hour');
+    expect(message.textBody).toContain('https://app.test/unsubscribe/');
+    expect(message.events[0]?.detail).toMatchObject({
+      template: expect.stringMatching(/^custom:/),
+    });
   });
 });

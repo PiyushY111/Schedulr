@@ -53,6 +53,13 @@ function manageUrlOf(deps: BookingEmailDeps, payload: BookingEmailPayload): stri
   return `${deps.settings.webUrl}/manage/${token}`;
 }
 
+/** Phase 10 M3: the RESCHEDULE_REQUEST token, encrypted in the outbox like the manage link. */
+function rescheduleTokenOf(deps: BookingEmailDeps, payload: BookingEmailPayload): string | null {
+  const link = payload.links?.reschedule;
+  if (payload.kind !== 'reschedule-requested' || link === undefined) return null;
+  return deps.cipher.decrypt(link, `booking:${payload.bookingId}:reschedule`);
+}
+
 function calendarFor(deps: BookingEmailDeps, view: EffectsView, manageUrl: string | null) {
   const [invitee, ...others] = view.attendees;
   const where = resolveLocation(
@@ -102,10 +109,15 @@ export function createBookingEmailHandler(deps: BookingEmailDeps) {
     const view = await deps.repository.load(payload.bookingId);
     if (view === null) throw new UnrecoverableError('booking_missing');
     const now = deps.clock.now();
-    if (payload.kind !== 'cancelled' && waitingForMeet(view, now)) {
+    if (
+      payload.kind !== 'cancelled' &&
+      payload.kind !== 'reschedule-requested' &&
+      waitingForMeet(view, now)
+    ) {
       throw new WaitingForMeetLinkError('Meet link not ready');
     }
-    if (payload.kind === 'cancelled') await deps.cancelPending(view.id, STALE_ON_CANCEL, now);
+    const cancelling = payload.kind === 'cancelled' || payload.kind === 'reschedule-requested';
+    if (cancelling) await deps.cancelPending(view.id, STALE_ON_CANCEL, now);
 
     const manageUrl = manageUrlOf(deps, payload);
     const history = { kind: payload.kind, audience: payload.audience, version: payload.version };
@@ -115,6 +127,7 @@ export function createBookingEmailHandler(deps: BookingEmailDeps) {
           payload,
           view,
           manageUrl,
+          rescheduleToken: rescheduleTokenOf(deps, payload),
           calendar: calendarFor(deps, view, manageUrl),
           settings: { webUrl: deps.settings.webUrl, senderName: deps.settings.senderName },
         }),

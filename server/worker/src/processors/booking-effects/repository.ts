@@ -1,3 +1,5 @@
+import { createHash, randomBytes } from 'node:crypto';
+
 import { z } from 'zod';
 
 import type { Prisma } from '@scheduler/db';
@@ -48,13 +50,16 @@ export interface EffectsView {
   eventSlug: string;
   /** The replaced booking's time (reschedule emails show it struck through). */
   previous: { start: EpochMs; end: EpochMs } | null;
-  attendees: { name: string; email: string; isGuest: boolean }[];
+  /** `noShow`: Phase 10 M3 (marked by the owner after the start). */
+  attendees: { name: string; email: string; isGuest: boolean; noShow: boolean }[];
   answers: { labelSnapshot: string; value: unknown }[];
   /** The first booking of the reschedule chain: the calendar event is keyed by it. */
   rootBookingId: string;
   hasDestination: boolean;
   /** A calendar write for this version failed for good (then Meet emails stop waiting). */
   calendarFailed: boolean;
+  /** Phase 10 M3 (D3): where the follow-up's feedback link goes. */
+  feedback: { mode: 'BUILTIN' | 'EXTERNAL'; url: string | null };
 }
 
 export interface OutboxRow {
@@ -84,14 +89,21 @@ const viewSelect = {
   cancelReason: true,
   cancelledBy: true,
   host: { select: { name: true, email: true, timeZone: true, username: true, timeFormat: true } },
-  eventType: { select: { slug: true } },
+  eventType: {
+    select: { slug: true, settings: { select: { feedbackMode: true, feedbackUrl: true } } },
+  },
   rescheduledFrom: { select: { startUtc: true, endUtc: true } },
-  attendees: { select: { name: true, email: true, isGuest: true }, orderBy: { isGuest: 'asc' } },
+  attendees: {
+    select: { name: true, email: true, isGuest: true, noShow: true },
+    orderBy: { isGuest: 'asc' },
+  },
   answers: { select: { labelSnapshot: true, value: true } },
   events: { where: { type: 'CALENDAR_FAILED' }, select: { detail: true } },
 } as const satisfies Prisma.BookingSelect;
 
 const RELAY_ATTEMPT_LIMIT = 20;
+/** 256-bit link tokens, like every other emailed token. */
+const FEEDBACK_TOKEN_BYTES = 32;
 
 /** The worker's only Prisma caller for bookings and the outbox. */
 export function createBookingEffectsRepository(prisma: Database, clock: Clock = systemClock) {
@@ -171,6 +183,10 @@ export function createBookingEffectsRepository(prisma: Database, clock: Clock = 
         calendarFailed: row.events.some(
           (event) => (event.detail as { version?: number } | null)?.version === row.version,
         ),
+        feedback: {
+          mode: row.eventType.settings?.feedbackMode ?? 'BUILTIN',
+          url: row.eventType.settings?.feedbackUrl ?? null,
+        },
       };
     },
 
@@ -255,6 +271,23 @@ export function createBookingEffectsRepository(prisma: Database, clock: Clock = 
     },
 
     addHistory,
+
+    /**
+     * Phase 10 M3: a FEEDBACK link token for the built-in feedback page. Only its sha256 is
+     * stored (same scheme as the API's lib/tokens.ts); the raw value goes into the email once.
+     */
+    async createFeedbackToken(bookingId: string, expiresAt: EpochMs): Promise<string> {
+      const token = randomBytes(FEEDBACK_TOKEN_BYTES).toString('base64url');
+      await prisma.bookingToken.create({
+        data: {
+          bookingId,
+          purpose: 'FEEDBACK',
+          tokenHash: createHash('sha256').update(token).digest('hex'),
+          expiresAt: toDbInstant(expiresAt),
+        },
+      });
+      return token;
+    },
 
     purgeDomainEvents: async (publishedBefore: Date) =>
       (await prisma.domainEvent.deleteMany({ where: { publishedAt: { lt: publishedBefore } } }))

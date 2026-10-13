@@ -179,3 +179,18 @@ export async function registerReminderRecovery(
     'Registered reminder recovery (and queued a run for this boot)',
   );
 }
+
+export const PUSH_CLEANUP_SCHEDULER_ID = 'push-cleanup';
+
+/** Phase 10 M4: daily at 04:15 UTC, drop push subscriptions that expired or keep failing. */
+export async function registerPushCleanup(
+  notificationsQueue: Queue,
+  logger: Logger,
+): Promise<void> {
+  await notificationsQueue.upsertJobScheduler(
+    PUSH_CLEANUP_SCHEDULER_ID,
+    { pattern: '15 4 * * *', tz: 'UTC' },
+    { name: 'push-cleanup', data: {}, opts: { removeOnComplete: true, removeOnFail: 100 } },
+  );
+  logger.info({ scheduler: PUSH_CLEANUP_SCHEDULER_ID }, 'Registered push subscription cleanup');
+}

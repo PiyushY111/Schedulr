@@ -16,6 +16,8 @@ export interface BookingEmailContext {
   payload: BookingEmailPayload;
   view: EffectsView;
   manageUrl: string | null;
+  /** Phase 10 M3: the decrypted RESCHEDULE_REQUEST token (reschedule-requested only). */
+  rescheduleToken: string | null;
   calendar: { method: 'REQUEST' | 'CANCEL'; ics: string };
   settings: BookingEmailSettings;
 }
@@ -26,6 +28,7 @@ export const STALE_ON_CANCEL = [
   'booking.confirmed.owner',
   'booking.rescheduled',
   'booking.reminder',
+  'booking.follow-up',
 ] as const;
 
 const isWebLink = (href: string | null) => href !== null && /^https?:\/\//.test(href);
@@ -60,6 +63,13 @@ export function meetingOf(view: EffectsView, forOwner: boolean) {
   } as const;
 }
 
+/** The invitee's answers as email text (owner confirmations; Phase 10 custom templates). */
+export const answersOf = (view: EffectsView) =>
+  view.answers.map((answer) => ({
+    label: answer.labelSnapshot,
+    value: Array.isArray(answer.value) ? answer.value.join(', ') : String(answer.value),
+  }));
+
 /** Invitee mail is "<host> via <sender>" and replies go to the host; owner mail replies go to the invitee. */
 export function senderOf(view: EffectsView, forOwner: boolean, senderName: string) {
   return forOwner
@@ -72,6 +82,7 @@ export function bookingEmailInput({
   payload,
   view,
   manageUrl,
+  rescheduleToken,
   calendar,
   settings,
 }: BookingEmailContext): SendEmailInput<TemplateKey> {
@@ -99,28 +110,32 @@ export function bookingEmailInput({
     ...(view.cancelReason === null ? {} : { cancelReason: view.cancelReason }),
   };
 
+  // Phase 10 M3: each owner "Resend confirmation" is its own email.
+  const confirmedKey =
+    payload.resend === undefined
+      ? bookingDedupeKey.confirmed(view.id, audienceKey)
+      : bookingDedupeKey.resend(view.id, audienceKey, payload.resend);
+
   switch (payload.kind) {
     case 'confirmation':
       return forOwner
         ? {
             ...envelope,
             template: 'booking.confirmed.owner',
-            dedupeKey: bookingDedupeKey.confirmed(view.id, audienceKey),
+            dedupeKey: confirmedKey,
             data: {
               ...meeting,
               bookingUrl: owner.bookingUrl,
               inviteeEmail: owner.inviteeEmail,
-              answers: view.answers.map((answer) => ({
-                label: answer.labelSnapshot,
-                value: Array.isArray(answer.value) ? answer.value.join(', ') : String(answer.value),
-              })),
+              answers: answersOf(view),
             },
           }
         : {
             ...envelope,
             template: 'booking.confirmed.invitee',
-            dedupeKey: bookingDedupeKey.confirmed(view.id, audienceKey),
-            data: { ...meeting, ...inviteeLinks },
+            dedupeKey: confirmedKey,
+            // Answers feed `booking.answers.*` in custom wording; the built-in email omits them.
+            data: { ...meeting, ...inviteeLinks, answers: answersOf(view) },
           };
     case 'rescheduled':
       return {
@@ -147,6 +162,30 @@ export function bookingEmailInput({
               ...cancel,
               rebookUrl: `${settings.webUrl}/${view.hostUsername}/${view.eventSlug}`,
             },
+      };
+    case 'reschedule-requested':
+      return {
+        ...envelope,
+        template: 'booking.reschedule-requested',
+        dedupeKey: bookingDedupeKey.rescheduleRequested(view.id, audienceKey),
+        data: {
+          ...meeting,
+          rescheduleUrl: `${settings.webUrl}/${view.hostUsername}/${view.eventSlug}?rescheduleRequest=${encodeURIComponent(rescheduleToken ?? '')}`,
+          ...(payload.message === undefined ? {} : { ownerMessage: payload.message }),
+        },
+      };
+    case 'details-updated':
+      return {
+        ...envelope,
+        template: 'booking.rescheduled',
+        dedupeKey: bookingDedupeKey.detailsUpdated(view.id, view.icsSequence, audienceKey),
+        data: {
+          ...meeting,
+          ...(forOwner ? owner : { audience: 'invitee', ...inviteeLinks }),
+          previousStartUtc: toIsoUtc(view.start),
+          previousEndUtc: toIsoUtc(view.end),
+          locationOnly: true,
+        },
       };
   }
 }

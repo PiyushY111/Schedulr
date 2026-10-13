@@ -9,6 +9,7 @@ import {
   createReminderScheduler,
   createSendEmail,
   createSendLockProbe,
+  createTemplateCustomizer,
   templateRenderer,
 } from '@scheduler/email-engine';
 import { createPrismaReminderStore } from '@scheduler/email-engine/reminder-store';
@@ -22,12 +23,13 @@ import {
   enqueueCalendarCancel,
   enqueueCalendarUpsert,
   enqueueEnsureMeetLink,
+  enqueuePush,
   QUEUE_NAMES,
   QueueName,
   waitForRedis,
   WORKER_QUEUE_NAMES,
 } from '@scheduler/jobs';
-import type { EmailQueueLike, RemindersQueueLike } from '@scheduler/jobs';
+import type { EmailQueueLike, NotificationsQueueLike, RemindersQueueLike } from '@scheduler/jobs';
 import { createTokenCipher, parseKeyring } from '@scheduler/shared/crypto';
 import type { WorkerEnv } from '@scheduler/shared/env';
 
@@ -36,6 +38,7 @@ import { systemClock } from './lib/clock';
 import { createDatabase, type Database } from './lib/db';
 import { createLogger, type Logger } from './logger';
 import { createAttentionNotifier } from './mail/attention-email';
+import { createNotificationTemplateRepository } from './mail/notification-template.repository';
 import {
   createEmailProcessor,
   createMaintenanceProcessor,
@@ -55,11 +58,17 @@ import { createDestinationRepository } from './processors/calendar-write/reposit
 import { createHolidaysYearly } from './processors/maintenance/holidays-yearly';
 import { createHolidaysYearlyRepository } from './processors/maintenance/holidays-yearly.repository';
 import { createOutboxRelayProcessor } from './processors/outbox-relay';
+import { createPushProcessor } from './processors/push/processor';
+import type { PushSender } from './processors/push/processor';
+import { createPushRepository } from './processors/push/push.repository';
+import { createPushSink } from './processors/push/sink';
+import { createWebPushSender } from './processors/push/web-push-sender';
 import {
   registerCalendarSchedulers,
   registerEmailSweeper,
   registerReminderRecovery,
   registerOutboxRelay,
+  registerPushCleanup,
   registerSchedulers,
 } from './schedulers/register';
 import type { Closer } from './shutdown';
@@ -147,6 +156,10 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
       fromName: env.EMAIL_FROM_NAME,
       domain: env.EMAIL_DEFAULT_DOMAIN,
     },
+    // Phase 10 M2: the owner's wording, resolved at send time (event → global → built-in).
+    customizer: createTemplateCustomizer({
+      lookup: createNotificationTemplateRepository(prisma),
+    }),
   });
   const reminderStore = createPrismaReminderStore(prisma);
   const reminderScheduler = createReminderScheduler({
@@ -171,6 +184,34 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
   });
 
   const holidaysRepository = createHolidaysYearlyRepository(prisma);
+
+  // Phase 10 M4: browser push, on when the three VAPID settings are present.
+  const vapid =
+    env.VAPID_PUBLIC_KEY !== undefined &&
+    env.VAPID_PRIVATE_KEY !== undefined &&
+    env.VAPID_SUBJECT !== undefined
+      ? {
+          publicKey: env.VAPID_PUBLIC_KEY,
+          privateKey: env.VAPID_PRIVATE_KEY,
+          subject: env.VAPID_SUBJECT,
+        }
+      : null;
+  const pushSender: PushSender =
+    vapid === null
+      ? { send: () => Promise.reject(new Error('Browser push is not configured (VAPID_* unset)')) }
+      : createWebPushSender(vapid, clock);
+  const notificationsQueue = queueFor(QueueName.NOTIFICATIONS) as unknown as NotificationsQueueLike;
+  const pushSink = createPushSink({
+    enabled: vapid !== null,
+    channelsOf: async (userId) =>
+      (
+        await prisma.notificationPreference.findUnique({
+          where: { userId },
+          select: { channels: true },
+        })
+      )?.channels ?? null,
+    enqueue: (payload) => enqueuePush(notificationsQueue, payload),
+  });
 
   /** server/mailer consumes the rest (MAILER_QUEUE_NAMES). */
   type WorkerQueueName = Exclude<QueueName, typeof QueueName.EMAIL_DELIVERY>;
@@ -228,6 +269,11 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
       }),
     }),
     [QueueName.CALENDAR_WRITE]: createCalendarWriteProcessor(calendarWriter),
+    [QueueName.NOTIFICATIONS]: createPushProcessor({
+      repository: createPushRepository(prisma),
+      sender: pushSender,
+      clock,
+    }),
     [QueueName.MAINTENANCE]: createMaintenanceProcessor(redisProducer, {
       holidaysYearly: createHolidaysYearly({
         ...holidaysRepository,
@@ -248,6 +294,7 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
         email: (payload) => enqueueBookingEmail(queueFor(QueueName.EMAIL), payload),
         invalidate: (hostId, eventId) =>
           enqueueAvailabilityInvalidate(queueFor(QueueName.MAINTENANCE), hostId, eventId),
+        push: pushSink,
         reminders: (effect) => {
           switch (effect.action) {
             case 'schedule':
@@ -291,6 +338,7 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
     await registerOutboxRelay(queueFor(QueueName.DOMAIN_EVENTS) as unknown as Queue, logger);
     await registerEmailSweeper(queueFor(QueueName.EMAIL) as unknown as Queue, logger);
     await registerReminderRecovery(queueFor(QueueName.REMINDERS) as unknown as Queue, logger);
+    await registerPushCleanup(queueFor(QueueName.NOTIFICATIONS) as unknown as Queue, logger);
     await registerCalendarSchedulers(
       calendarSyncQueue as unknown as Queue,
       env.BUSY_REFRESH_INTERVAL_MIN,

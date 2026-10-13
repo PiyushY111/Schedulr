@@ -22,6 +22,12 @@ export interface EffectSinks {
   invalidate(hostId: string, eventId: string): Promise<unknown>;
   /** Phase 7 M7: schedule, move or remove the booking's reminders. */
   reminders(effect: ReminderEffect): Promise<unknown>;
+  /** Phase 10 M4: a browser push to the owner (the sink checks their preferences). */
+  push?(payload: {
+    userId: string;
+    kind: 'created' | 'rescheduled' | 'cancelled';
+    bookingId: string;
+  }): Promise<unknown>;
 }
 
 export type ReminderEffect =
@@ -30,7 +36,10 @@ export type ReminderEffect =
   | { action: 'cancel'; bookingId: string };
 
 /** The events that change the booking itself (emails, reminders); restores only touch Google. */
-type BookingChangeType = Exclude<BookingEventType, 'booking.calendar-restore'>;
+type BookingChangeType = Extract<
+  BookingEventType,
+  'booking.created' | 'booking.rescheduled' | 'booking.cancelled'
+>;
 
 function reminderEffectOf(
   type: BookingChangeType,
@@ -46,6 +55,12 @@ function reminderEffectOf(
 
 const EMAIL_KIND: Record<BookingChangeType, BookingEmailKind> = {
   'booking.created': 'confirmation',
+  'booking.rescheduled': 'rescheduled',
+  'booking.cancelled': 'cancelled',
+};
+
+const PUSH_KIND: Record<BookingChangeType, 'created' | 'rescheduled' | 'cancelled'> = {
+  'booking.created': 'created',
   'booking.rescheduled': 'rescheduled',
   'booking.cancelled': 'cancelled',
 };
@@ -91,6 +106,26 @@ export function calendarSnapshotOf(view: EffectsView, version: number): Calendar
 }
 
 /**
+ * Phase 10 M3: the same time, a new place. The Google event follows (a new version); the invitee
+ * and guests hear about it only when the owner chose to tell them.
+ */
+async function fanOutLocationUpdate(
+  view: EffectsView,
+  version: number,
+  notify: boolean,
+  sinks: EffectSinks,
+): Promise<void> {
+  if (view.hasDestination) await sinks.upsertCalendar(calendarSnapshotOf(view, version));
+  if (!notify) return;
+  const base = { bookingId: view.id, version, kind: 'details-updated' as const };
+  const [invitee, ...rest] = view.attendees;
+  if (invitee !== undefined) await sinks.email({ ...base, audience: 'invitee', to: invitee.email });
+  for (const guest of rest.filter((attendee) => attendee.isGuest)) {
+    await sinks.email({ ...base, audience: 'guest', to: guest.email });
+  }
+}
+
+/**
  * One outbox event → its side-effect jobs: the calendar write (when the owner has a destination
  * calendar), emails to the invitee, the owner and each guest, and a backup cache bump.
  */
@@ -109,7 +144,14 @@ export async function fanOut(row: OutboxRow, view: EffectsView, sinks: EffectSin
     }
     return;
   }
+  if (row.type === 'booking.no-show') return; // Phase 14 workflows consume it; nothing to send.
+  if (row.type === 'booking.location-updated') {
+    await fanOutLocationUpdate(view, version, 'notify' in parsed.data && parsed.data.notify, sinks);
+    return;
+  }
   const links = 'links' in parsed.data ? parsed.data.links : undefined;
+  const rescheduleRequest =
+    'rescheduleRequest' in parsed.data ? parsed.data.rescheduleRequest : undefined;
 
   if (view.hasDestination) {
     if (row.type === 'booking.cancelled') {
@@ -122,7 +164,17 @@ export async function fanOut(row: OutboxRow, view: EffectsView, sinks: EffectSin
   const kind = EMAIL_KIND[row.type];
   const base = { bookingId: view.id, version, kind };
   const [invitee, ...rest] = view.attendees;
-  if (invitee !== undefined) {
+  if (invitee !== undefined && rescheduleRequest !== undefined) {
+    // Phase 10 M3 (D2): the invitee is asked to pick a new time instead of just told it is off.
+    await sinks.email({
+      ...base,
+      kind: 'reschedule-requested',
+      audience: 'invitee',
+      to: invitee.email,
+      links: { reschedule: rescheduleRequest.link },
+      ...(rescheduleRequest.message === undefined ? {} : { message: rescheduleRequest.message }),
+    });
+  } else if (invitee !== undefined) {
     await sinks.email({
       ...base,
       audience: 'invitee',
@@ -139,5 +191,6 @@ export async function fanOut(row: OutboxRow, view: EffectsView, sinks: EffectSin
       ? parsed.data.previousBookingId
       : undefined;
   await sinks.reminders(reminderEffectOf(row.type, view.id, previousBookingId));
+  await sinks.push?.({ userId: view.hostId, kind: PUSH_KIND[row.type], bookingId: view.id });
   await sinks.invalidate(view.hostId, row.id);
 }
