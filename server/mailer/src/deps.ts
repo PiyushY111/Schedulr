@@ -5,7 +5,7 @@ import { hostname } from 'node:os';
 import type { Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
 
-import type { EmailStore } from '@scheduler/email-engine';
+import type { DnsResolve, EmailStore } from '@scheduler/email-engine';
 import { createPrismaEmailStore } from '@scheduler/email-engine/store';
 import {
   createQueue,
@@ -20,6 +20,11 @@ import type { MailerEnv } from '@scheduler/shared/env';
 
 import { createDkimKeyCache } from './dkim/key-cache';
 import type { DkimKeyCache } from './dkim/key-cache';
+import { generateDkimKeys } from './domain/dkim-keys';
+import { createDomainJobs } from './domain/domain-jobs';
+import { createDomainService } from './domain/domain-service';
+import { createDomainWorker, registerDomainSchedulers } from './domain/domain-worker';
+import { createMtaStsFetcher } from './domain/mta-sts-fetch';
 import { createReturnPathDomains } from './inbound/addresses';
 import { createInboundHandler, createInboundRateLimit } from './inbound/inbound-processor';
 import { createBounceListener } from './inbound/smtp-listener';
@@ -66,9 +71,13 @@ export interface MailerDeps {
   startWorker(): Worker;
   /** Starts the bounce listener (M5); resolves with the bound port. */
   startListener(): Promise<number>;
+  /** Phase 10 M9: registers the daily domain schedulers and consumes `email-domain` jobs. */
+  startDomainJobs(): Promise<Worker>;
   /** In shutdown order. */
   closers(): Closer[];
 }
+
+const DNS_CHECK_TIMEOUT_MS = 3_000;
 
 /** The mailer's composition root (the only place the Prisma EmailStore is wired: Phase 7 D2). */
 export function buildMailerDeps(env: MailerEnv): MailerDeps {
@@ -150,6 +159,36 @@ export function buildMailerDeps(env: MailerEnv): MailerDeps {
     returnPathDomains,
     logger,
   });
+  // Phase 10 M9: DNS checks through each DNS_CHECK_SERVERS resolver (a rotated key activates once
+  // all of them serve it), blocklists through DNSBL_RESOLVER when set.
+  const checkResolvers: DnsResolve[] = env.DNS_CHECK_SERVERS.map((server) => {
+    const resolver = new Resolver({ timeout: DNS_CHECK_TIMEOUT_MS, tries: 2 });
+    resolver.setServers([server]);
+    return (name, rrtype) => resolver.resolve(name, rrtype);
+  });
+  const blocklistDns = new Resolver({ timeout: DNS_CHECK_TIMEOUT_MS, tries: 1 });
+  if (env.DNSBL_RESOLVER !== undefined) blocklistDns.setServers([env.DNSBL_RESOLVER]);
+  const domainJobs = createDomainJobs({
+    repository,
+    domains: createDomainService({
+      repository,
+      cipher,
+      now: clock.now,
+      generateKeys: generateDkimKeys,
+      resolve: checkResolvers[0] ?? ((name, rrtype) => dns.resolve(name, rrtype)),
+      fetchPolicy: createMtaStsFetcher(),
+    }),
+    keyCache: keys,
+    resolvers: checkResolvers,
+    resolveA: (name) => blocklistDns.resolve4(name),
+    identity: { mailerIp: env.MAILER_PUBLIC_IP, heloHostname: env.MAILER_HELO_HOSTNAME },
+    dqsKey: env.SPAMHAUS_DQS_KEY,
+    now: clock.now,
+    logger,
+  });
+  const domainQueue = createQueue(QueueName.EMAIL_DOMAIN, redisProducer);
+  let domainWorker: Worker | undefined;
+
   const producerQueue = createQueue(QueueName.EMAIL_DELIVERY, redisProducer);
   const tls =
     env.MAILER_TLS_CERT === undefined || env.MAILER_TLS_KEY === undefined
@@ -208,6 +247,11 @@ export function buildMailerDeps(env: MailerEnv): MailerDeps {
       });
       return worker;
     },
+    async startDomainJobs() {
+      await registerDomainSchedulers(domainQueue, logger);
+      domainWorker = createDomainWorker({ connection: redisWorker, jobs: domainJobs, logger });
+      return domainWorker;
+    },
     async startListener() {
       const port = await listener.listen();
       listening = true;
@@ -222,7 +266,9 @@ export function buildMailerDeps(env: MailerEnv): MailerDeps {
           close: () => (listening ? listener.close() : Promise.resolve()),
         },
         { name: 'worker', close: () => worker?.close() ?? Promise.resolve() },
+        { name: 'domain-worker', close: () => domainWorker?.close() ?? Promise.resolve() },
         { name: 'queue', close: () => producerQueue.close() },
+        { name: 'domain-queue', close: () => domainQueue.close() },
         {
           name: 'smtp-pool',
           close: () => {

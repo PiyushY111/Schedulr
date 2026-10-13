@@ -39,7 +39,9 @@ describe('buildMailerDeps', () => {
     expect(closers.map((closer) => closer.name)).toEqual([
       'bounce-listener',
       'worker',
+      'domain-worker',
       'queue',
+      'domain-queue',
       'smtp-pool',
       'dkim-keys',
       'redis',

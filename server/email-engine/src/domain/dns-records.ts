@@ -37,10 +37,25 @@ export interface DomainRecordsInput {
   dmarcRua: string;
   /** Start at `none`; the runbook ramps to quarantine, then reject. */
   dmarcPolicy?: DmarcPolicy;
+  /** Phase 10 M9: a rotation key waiting for DNS (published next to the active one). */
+  pendingDkim?: DkimPublicKey | undefined;
+  /** Phase 10 M9: the `id=` of the MTA-STS TXT record (changes with every policy change). */
+  mtaSts?: { policyId: string } | undefined;
+  /** Phase 10 M9: mailbox for TLS-RPT reports. */
+  tlsRptRua?: string | undefined;
 }
 
 const BOUNCE_MX_PRIORITY = 10;
 const IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+
+/**
+ * Phase 10 M9: DMARC aggregate and TLS-RPT reports go to the bounce domain, whose MX is the
+ * mailer (M10 ingests them there).
+ */
+export const reportAddresses = (returnPathDomain: string) => ({
+  dmarcRua: `dmarc@${returnPathDomain}`,
+  tlsRptRua: `tlsrpt@${returnPathDomain}`,
+});
 
 export function splitTxt(value: string): string[] {
   const strings: string[] = [];
@@ -62,7 +77,7 @@ export const dkimRecordName = (selector: string, domain: string): string =>
 export const dmarcRecordName = (domain: string): string => `_dmarc.${domain}`;
 
 export function dmarcTxtValue(rua: string, policy: DmarcPolicy): string {
-  return `v=DMARC1; p=${policy}; rua=mailto:${rua}; adkim=r; aspf=r; fo=1`;
+  return `v=DMARC1; p=${policy}; rua=mailto:${rua}; adkim=s; aspf=r; fo=1`;
 }
 
 /** `203.0.113.10` → `10.113.0.203.in-addr.arpa`. */
@@ -126,11 +141,40 @@ export function buildDnsRecords(input: DomainRecordsInput): DnsRecord[] {
             value: dkimTxtValue({ type: 'ed25519', publicKey: ed25519.publicKey }),
           }),
         ]),
+    ...(input.pendingDkim === undefined
+      ? []
+      : [
+          txt({
+            purpose: 'DKIM (new key, rotation in progress)',
+            name: dkimRecordName(input.pendingDkim.selector, domain),
+            value: dkimTxtValue({ type: 'rsa', publicKey: input.pendingDkim.publicKey }),
+            note: 'Publish next to the current key; it becomes active once DNS serves it.',
+          }),
+        ]),
     txt({
       purpose: 'DMARC',
       name: dmarcRecordName(domain),
       value: dmarcTxtValue(input.dmarcRua, input.dmarcPolicy ?? 'none'),
       note: 'Ramp p=none → quarantine → reject after two clean weeks each (runbook §4).',
     }),
+    ...(input.mtaSts === undefined
+      ? []
+      : [
+          txt({
+            purpose: 'MTA-STS (TLS for mail to this domain)',
+            name: `_mta-sts.${domain}`,
+            value: `v=STSv1; id=${input.mtaSts.policyId}`,
+            note: `The policy is served at https://mta-sts.${domain}/.well-known/mta-sts.txt: point mta-sts.${domain} at the API (runbook §MTA-STS). Change id= whenever the policy changes.`,
+          }),
+        ]),
+    ...(input.tlsRptRua === undefined
+      ? []
+      : [
+          txt({
+            purpose: 'TLS-RPT (reports about TLS failures)',
+            name: `_smtp._tls.${domain}`,
+            value: `v=TLSRPTv1; rua=mailto:${input.tlsRptRua}`,
+          }),
+        ]),
   ];
 }

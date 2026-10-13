@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { botShape, refineBot, withBotDefaults } from './bot';
 import { apiCalendarShape, calendarShape, refineCalendar } from './calendar';
 import {
+  apiMailerIdentityShape,
   DEV_EMAIL_VERP_SECRET,
   emailShape,
   mailerShape,
@@ -67,6 +68,8 @@ const apiEnvObject = baseEnvSchema.extend({
   ...apiPushShape,
   // Phase 10 M8: verifies open/click tokens; the flag tells the settings page tracking exists.
   ...trackingShape,
+  // Phase 10 M9: the mailer identity the Email domain records are printed for.
+  ...apiMailerIdentityShape,
   API_PORT: port.default(3100),
   API_PUBLIC_URL: httpUrl,
   WEB_PUBLIC_URL: httpUrl,

@@ -17,6 +17,7 @@ import { responseTime } from './middleware/response-time';
 import { requireSameOrigin } from './middleware/same-origin';
 import { bullBoardHeaders, securityHeaders } from './middleware/security-headers';
 import { sessionMiddleware } from './middleware/session';
+import { mtaStsPolicyRoutes } from './modules/email-domains/email-domains.routes';
 import { createHealthRepository } from './modules/health/repository';
 import { healthRoutes } from './modules/health/routes';
 import { createHealthService } from './modules/health/service';
@@ -75,6 +76,8 @@ export function createApp(deps: AppDeps): Express {
   });
   // Probes stay dependency-light: registered before the session lookup.
   app.use(healthRoutes(health));
+  // Phase 10 M9: the MTA-STS policy for mta-sts.<domain> (no session, no CSRF, per-IP limit).
+  app.use(mtaStsPolicyRoutes(services.emailDomains, services.rateLimits.mtaStsPolicyIp));
 
   app.use(sessionMiddleware(services.sessions, deps.env));
   app.use('/api/v1', apiRoutes(deps, services));

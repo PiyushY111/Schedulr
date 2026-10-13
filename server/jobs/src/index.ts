@@ -109,3 +109,5 @@ export { resendMessageSchema, testSendSchema } from './email-admin';
 export type { ResendMessagePayload, TestSendPayload } from './email-admin';
 export { enqueueResend, enqueueTestSend, resendJobId } from './producers/email-admin';
 export type { AdminEmailQueueLike } from './producers/email-admin';
+export { domainCheckJobId, enqueueDomainCheck } from './producers/email-domain';
+export type { EmailDomainQueueLike } from './producers/email-domain';

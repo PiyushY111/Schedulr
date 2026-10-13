@@ -9,6 +9,7 @@ import type { MailerEnv } from '@scheduler/shared/env';
 import { generateDkimKeys } from '../domain/dkim-keys';
 import { createDomainService } from '../domain/domain-service';
 import type { DomainService, MailerIdentity } from '../domain/domain-service';
+import { createMtaStsFetcher } from '../domain/mta-sts-fetch';
 import { systemClock } from '../lib/clock';
 import { createDatabase } from '../lib/db';
 import { createMailerRepository } from '../repository';
@@ -41,6 +42,8 @@ export function createDomainCliContext(env: MailerEnv): DomainCliContext {
       now: systemClock.now,
       generateKeys: generateDkimKeys,
       resolve,
+      // Phase 10 M9: domain:check also reports MTA-STS and TLS-RPT.
+      fetchPolicy: createMtaStsFetcher(),
     }),
     close: () => prisma.$disconnect(),
   };

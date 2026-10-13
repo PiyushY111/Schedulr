@@ -48,7 +48,10 @@ least 100 delivered.
 
 **Fires when** the latest blocklist check (M9) finds the sending IP listed on a zone.
 
-1. Open the zone's lookup page (Spamhaus, Barracuda …) for the IP and read the listing reason.
+1. The row's detail in Email → Domain names the reason the list gave (e.g. `SBL (spam source)`,
+   `PBL`) and links its delisting page. Open it for the IP or domain and read the full reason. A
+   `warn` row means the query was refused or failed, which is not a listing (see
+   [email-domain.md §12](email-domain.md#12-blocklists-phase-10-m9)).
 2. Fix the cause first (an open relay, a compromised account, a burst of bounces), then request
    delisting on the zone's site.
 3. The alert resolves on the first two clean checks after delisting.

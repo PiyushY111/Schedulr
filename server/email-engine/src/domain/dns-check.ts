@@ -1,4 +1,7 @@
+import { createPublicKey } from 'node:crypto';
+
 import { dkimRecordName, dmarcRecordName, reverseDnsName } from './dns-records';
+import { countSpfLookups, SPF_LOOKUP_LIMIT } from './spf-lookups';
 
 /**
  * Verifies what a sending domain has live in DNS (Phase 7 M8, `domain:check`). DNS and SPF
@@ -6,7 +9,18 @@ import { dkimRecordName, dmarcRecordName, reverseDnsName } from './dns-records';
  */
 
 export type CheckName =
-  'spf' | 'spf-return-path' | 'dkim' | 'dkim-ed25519' | 'dmarc' | 'mx' | 'ptr' | 'self-test';
+  | 'spf'
+  | 'spf-return-path'
+  | 'dkim'
+  | 'dkim-ed25519'
+  | 'dmarc'
+  | 'mx'
+  | 'ptr'
+  | 'self-test'
+  /** Phase 10 M9 */
+  | 'mta-sts'
+  | 'tls-rpt'
+  | 'dkim-rotation';
 
 export type CheckStatus = 'pass' | 'warn' | 'fail';
 
@@ -41,6 +55,8 @@ export interface DomainCheckInput {
   dkimKeys: DkimKeyToCheck[];
   /** Days since warm-up started: p=none is expected early, a warning later. */
   domainAgeDays: number;
+  /** Phase 10 M9: where DMARC aggregate reports must arrive (M10 ingests them). */
+  dmarcRua?: string | undefined;
 }
 
 /** p=none is fine while reports are collected; after this the ramp-up should have moved on. */
@@ -49,14 +65,14 @@ export const DMARC_NONE_GRACE_DAYS = 30;
 const NOT_FOUND = new Set(['ENOTFOUND', 'ENODATA']);
 const SEVERITY: Record<CheckStatus, number> = { pass: 0, warn: 1, fail: 2 };
 
-const result = (check: CheckName, status: CheckStatus, detail: string): CheckResult => ({
+export const result = (check: CheckName, status: CheckStatus, detail: string): CheckResult => ({
   check,
   status,
   detail,
 });
 
 /** Resolves, treating NXDOMAIN / no data as an empty answer. Other errors propagate. */
-async function lookup<T>(deps: CheckDeps, name: string, rrtype: 'TXT' | 'MX' | 'A' | 'PTR') {
+export async function lookup<T>(deps: CheckDeps, name: string, rrtype: 'TXT' | 'MX' | 'A' | 'PTR') {
   try {
     return (await deps.resolve(name, rrtype)) as T[];
   } catch (err) {
@@ -66,11 +82,11 @@ async function lookup<T>(deps: CheckDeps, name: string, rrtype: 'TXT' | 'MX' | '
 }
 
 /** TXT strings of one record are concatenated without spaces (RFC 7208 §3.3, RFC 6376 §3.6.2.2). */
-const txtRecords = async (deps: CheckDeps, name: string) =>
+export const txtRecords = async (deps: CheckDeps, name: string) =>
   (await lookup<string[]>(deps, name, 'TXT')).map((chunks) => chunks.join(''));
 
 /** `k=v; k=v` tag lists (DKIM, DMARC). */
-function parseTags(record: string): Map<string, string> {
+export function parseTags(record: string): Map<string, string> {
   const tags = new Map<string, string>();
   for (const part of record.split(';')) {
     const eq = part.indexOf('=');
@@ -79,10 +95,30 @@ function parseTags(record: string): Map<string, string> {
   return tags;
 }
 
-const normaliseHost = (host: string) => host.toLowerCase().replace(/\.$/, '');
+export const normaliseHost = (host: string) => host.toLowerCase().replace(/\.$/, '');
+
+/** Phase 10 M9: below this an RSA key still works but is weak (and some receivers ignore it). */
+export const DKIM_MIN_RSA_BITS = 2048;
+
+/** `"v=DKIM1; p=AB" "CD"` (pasted with quotes) → `v=DKIM1; p=ABCD`. */
+const unquote = (value: string) =>
+  /^\s*"/.test(value) ? value.replace(/"\s*"/g, '').replace(/^\s*"|"\s*$/g, '') : value;
+
+/** Modulus size of a base64 SPKI RSA key; null when it does not parse (the match check decides). */
+function rsaModulusBits(spki: string): number | null {
+  try {
+    const key = createPublicKey({ key: Buffer.from(spki, 'base64'), format: 'der', type: 'spki' });
+    return key.asymmetricKeyDetails?.modulusLength ?? null;
+  } catch {
+    return null;
+  }
+}
 
 /** Turns a DNS error into a failed row so one broken lookup does not hide the others. */
-async function guarded(check: CheckName, run: () => Promise<CheckResult>): Promise<CheckResult> {
+export async function guarded(
+  check: CheckName,
+  run: () => Promise<CheckResult>,
+): Promise<CheckResult> {
   try {
     return await run();
   } catch (err) {
@@ -108,6 +144,15 @@ export function checkSpf(
       );
     }
     const [record = ''] = spf;
+    const { lookups, problems } = await countSpfLookups(domain, deps.resolve);
+    if (problems.length > 0) return result(check, 'fail', `${problems.join('; ')}: "${record}"`);
+    if (lookups > SPF_LOOKUP_LIMIT) {
+      return result(
+        check,
+        'fail',
+        `${String(lookups)} DNS lookups (limit ${String(SPF_LOOKUP_LIMIT)}): flatten includes`,
+      );
+    }
     const outcome = await deps.evaluateSpf({
       domain,
       ip: input.mailerIp,
@@ -134,28 +179,82 @@ export function checkDkim(
 ): Promise<CheckResult> {
   return guarded(key.label, async () => {
     const name = dkimRecordName(key.selector, domain);
-    const record = (await txtRecords(deps, name)).find((value) => /(^|;)\s*p=/i.test(value));
+    const record = (await txtRecords(deps, name))
+      .map(unquote)
+      .find((value) => /(^|;)\s*p=/i.test(value));
     if (record === undefined) return result(key.label, 'fail', `no DKIM key at ${name}`);
-    const published = (parseTags(record).get('p') ?? '').replace(/\s+/g, '');
+    const tags = parseTags(record);
+    const published = (tags.get('p') ?? '').replace(/\s+/g, '');
     if (published === '') return result(key.label, 'fail', `${name} has an empty (revoked) key`);
     if (published !== key.publicKey) {
       return result(key.label, 'fail', `${name} does not match the stored key`);
     }
+    if (key.label === 'dkim') {
+      const type = (tags.get('k') ?? 'rsa').toLowerCase();
+      if (type !== 'rsa')
+        return result(key.label, 'fail', `${name} says k=${type}, expected k=rsa`);
+      const bits = rsaModulusBits(published);
+      if (bits !== null && bits < DKIM_MIN_RSA_BITS) {
+        return result(key.label, 'warn', `${name} is a ${String(bits)}-bit key: rotate to 2048`);
+      }
+    }
     return result(key.label, 'pass', name);
   });
+}
+
+const DMARC_RECORD = /^v=DMARC1\s*(;|$)/i;
+
+/** `mailto:a@x,mailto:b@y!10m` → ['a@x', 'b@y'] (size limits dropped). */
+const ruaAddresses = (rua: string | undefined): string[] =>
+  (rua ?? '')
+    .split(',')
+    .map((uri) =>
+      uri
+        .trim()
+        .replace(/^mailto:/i, '')
+        .replace(/!.*$/, '')
+        .toLowerCase(),
+    )
+    .filter((address) => address.includes('@'));
+
+const isWithin = (host: string, domain: string) => host === domain || host.endsWith(`.${domain}`);
+
+/**
+ * RFC 7489 §7.1: reports to another domain are only sent when that domain publishes
+ * `<policy domain>._report._dmarc.<rua domain>` TXT "v=DMARC1".
+ */
+async function unauthorisedRua(domain: string, addresses: string[], deps: CheckDeps) {
+  const external = [...new Set(addresses.map((a) => a.slice(a.indexOf('@') + 1)))].filter(
+    (host) => !isWithin(host, domain),
+  );
+  const missing: string[] = [];
+  for (const host of external) {
+    const name = `${domain}._report._dmarc.${host}`;
+    if (!(await txtRecords(deps, name)).some((value) => DMARC_RECORD.test(value))) {
+      missing.push(name);
+    }
+  }
+  return missing;
 }
 
 export function checkDmarc(
   domain: string,
   domainAgeDays: number,
   deps: CheckDeps,
+  expectedRua?: string,
 ): Promise<CheckResult> {
   return guarded('dmarc', async () => {
     const name = dmarcRecordName(domain);
-    const record = (await txtRecords(deps, name)).find((value) => /^v=DMARC1\s*(;|$)/i.test(value));
+    const record = (await txtRecords(deps, name)).find((value) => DMARC_RECORD.test(value));
     if (record === undefined) return result('dmarc', 'fail', `no DMARC record at ${name}`);
-    const policy = parseTags(record).get('p')?.toLowerCase();
+    const tags = parseTags(record);
+    const policy = tags.get('p')?.toLowerCase();
     if (policy === undefined) return result('dmarc', 'fail', `${name} has no p= policy`);
+    const addresses = ruaAddresses(tags.get('rua'));
+    const missing = await unauthorisedRua(domain.toLowerCase(), addresses, deps);
+    if (missing.length > 0) {
+      return result('dmarc', 'fail', `reports cannot be sent: publish ${missing.join(', ')}`);
+    }
     if (policy === 'none' && domainAgeDays >= DMARC_NONE_GRACE_DAYS) {
       return result(
         'dmarc',
@@ -163,7 +262,18 @@ export function checkDmarc(
         `p=none after ${String(domainAgeDays)} days: move to quarantine`,
       );
     }
-    return result('dmarc', 'pass', record);
+    if (addresses.length === 0) {
+      return result('dmarc', 'warn', `no rua=: no aggregate reports reach anyone`);
+    }
+    if (expectedRua !== undefined && !addresses.includes(expectedRua.toLowerCase())) {
+      return result(
+        'dmarc',
+        'warn',
+        `rua does not include ${expectedRua}: reports are not ingested`,
+      );
+    }
+    const alignment = `adkim=${tags.get('adkim') ?? 'r'}, aspf=${tags.get('aspf') ?? 'r'}`;
+    return result('dmarc', 'pass', `p=${policy}, ${alignment}`);
   });
 }
 
@@ -212,7 +322,7 @@ export async function checkDomain(
     checkSpf(input.domain, input, deps, 'spf'),
     checkSpf(input.returnPathDomain, input, deps, 'spf-return-path'),
     ...input.dkimKeys.map((key) => checkDkim(input.domain, key, deps)),
-    checkDmarc(input.domain, input.domainAgeDays, deps),
+    checkDmarc(input.domain, input.domainAgeDays, deps, input.dmarcRua),
     checkBounceMx(input, deps),
     checkPtr(input, deps),
   ]);

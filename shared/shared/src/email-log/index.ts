@@ -30,3 +30,16 @@ export type {
 } from './views';
 export { alertsQuerySchema, describeAlert, emailStatsQuerySchema } from './alerts';
 export type { EmailAlertView, EmailStatsQuery, EmailStatsRow } from './alerts';
+export { MTA_STS_MODE_VALUES, mtaStsUpdateSchema } from './domains';
+export type {
+  DkimKeyStatusValue,
+  DkimKeyView,
+  DkimRotationView,
+  DomainChecksView,
+  DomainCheckView,
+  DomainRecordView,
+  EmailDomainView,
+  MtaStsModeValue,
+  MtaStsUpdate,
+  MtaStsView,
+} from './domains';

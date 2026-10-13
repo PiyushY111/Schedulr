@@ -29,6 +29,7 @@ import { cspReportRoutes } from './modules/csp-reports/routes';
 import { createUnsubscribeController } from './modules/email/unsubscribe.controller';
 import { unsubscribeRoutes } from './modules/email/unsubscribe.routes';
 import { emailAdminRoutes } from './modules/email-admin/email-admin.routes';
+import { emailDomainsRoutes } from './modules/email-domains/email-domains.routes';
 import { createEventSettingsController } from './modules/event-types/event-settings.controller';
 import { createEventTypesController } from './modules/event-types/event-types.controller';
 import { createEventTypeViews } from './modules/event-types/event-types.mapper';
@@ -211,6 +212,17 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
     ),
   );
   mount(owner, '/push', pushRoutes(services.push, limits.ownerPushTestUser));
+  // Phase 10 M9: before `/email` so `/email/domains/*` is not taken for a message-log path.
+  mount(
+    owner,
+    '/email/domains',
+    emailDomainsRoutes({
+      domains: services.emailDomains,
+      recheckLimiter: limits.ownerDomainRecheckUser,
+      rotateLimiter: limits.ownerDkimRotateUser,
+      recentAuth,
+    }),
+  );
   mount(
     owner,
     '/email',

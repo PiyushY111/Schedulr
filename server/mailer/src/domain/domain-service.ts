@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
-import { buildDnsRecords, checkDomain } from '@scheduler/email-engine';
+import {
+  buildDnsRecords,
+  checkDomain,
+  checkMtaSts,
+  checkTlsRpt,
+  reportAddresses,
+} from '@scheduler/email-engine';
 import type {
   CheckResult,
   DkimKeyToCheck,
@@ -59,11 +65,16 @@ export interface RecordOptions extends MailerIdentity {
 }
 
 export interface DomainServiceDeps {
-  repository: Pick<MailerRepository, 'findDomainDetails' | 'createDomain' | 'saveDomainChecks'>;
+  repository: Pick<
+    MailerRepository,
+    'findDomainDetails' | 'createDomain' | 'saveDomainChecks' | 'listDkimKeys'
+  >;
   cipher: Pick<TokenCipher, 'encrypt' | 'decrypt'>;
   now: () => number;
   generateKeys: (options: { ed25519: boolean }) => GeneratedDkimKeys;
   resolve: DnsResolve;
+  /** Phase 10 M9: when set, `check` adds MTA-STS (policy fetched over HTTPS) and TLS-RPT. */
+  fetchPolicy?: ((domain: string) => Promise<string>) | undefined;
 }
 
 const DAY_MS = 86_400_000;
@@ -173,19 +184,37 @@ export function createDomainService(deps: DomainServiceDeps) {
 
     async recordsFor(domain: string, options: RecordOptions): Promise<DnsRecord[]> {
       const details = await load(domain);
+      const reports = reportAddresses(details.returnPathDomain);
+      const pending = (await repository.listDkimKeys(details.id)).find(
+        (key) => key.status === 'PENDING_DNS',
+      );
       return buildDnsRecords({
         domain: details.domain,
         returnPathDomain: details.returnPathDomain,
         mailerIp: options.mailerIp,
         mailerHost: hostname(options.heloHostname, 'mailer host'),
         ...publishedKeys(details),
-        dmarcRua: options.dmarcRua ?? `dmarc@${details.domain}`,
+        dmarcRua: options.dmarcRua ?? reports.dmarcRua,
+        tlsRptRua: reports.tlsRptRua,
         ...(options.dmarcPolicy === undefined ? {} : { dmarcPolicy: options.dmarcPolicy }),
+        ...(pending === undefined
+          ? {}
+          : { pendingDkim: { selector: pending.selector, publicKey: pending.publicKey } }),
+        ...(details.mtaStsPolicyId === null || details.mtaStsMx.length === 0
+          ? {}
+          : { mtaSts: { policyId: details.mtaStsPolicyId } }),
       });
     },
 
-    /** Every DNS check plus a live DKIM self-test; saved to EmailDomain.checks. */
-    async check(domain: string, identity: MailerIdentity): Promise<CheckResult[]> {
+    /**
+     * Every DNS check plus a live DKIM self-test; saved to EmailDomain.checks together with
+     * `extra` rows (M9: the rotation status). Blocklist entries stay as they are.
+     */
+    async check(
+      domain: string,
+      identity: MailerIdentity,
+      extra: readonly CheckResult[] = [],
+    ): Promise<CheckResult[]> {
       const details = await load(domain);
       const now = deps.now();
       const published = publishedKeys(details);
@@ -196,6 +225,7 @@ export function createDomainService(deps: DomainServiceDeps) {
           : [{ ...published.ed25519, label: 'dkim-ed25519' as const }]),
       ];
       const since = details.warmupStartedAt ?? details.createdAt;
+      const checkDeps = { resolve: deps.resolve, evaluateSpf: createSpfEvaluator(deps.resolve) };
       const results = [
         ...(await checkDomain(
           {
@@ -205,10 +235,18 @@ export function createDomainService(deps: DomainServiceDeps) {
             heloHostname: identity.heloHostname,
             dkimKeys,
             domainAgeDays: Math.floor((now - since) / DAY_MS),
+            dmarcRua: reportAddresses(details.returnPathDomain).dmarcRua,
           },
-          { resolve: deps.resolve, evaluateSpf: createSpfEvaluator(deps.resolve) },
+          checkDeps,
         )),
         await dkimSelfTest({ keys: signingKeys(details), resolve: deps.resolve, now }),
+        ...(deps.fetchPolicy === undefined
+          ? []
+          : [
+              await checkMtaSts(details.domain, { ...checkDeps, fetchPolicy: deps.fetchPolicy }),
+              await checkTlsRpt(details.domain, checkDeps),
+            ]),
+        ...extra,
       ];
       const stored: StoredDomainChecks = Object.fromEntries(
         results.map(({ check, status, detail }) => [check, { status, detail }]),

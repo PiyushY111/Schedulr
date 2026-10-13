@@ -22,6 +22,7 @@ async function main(): Promise<void> {
   const { logger } = deps;
   await deps.connect(STARTUP_TIMEOUT_MS);
   deps.startWorker();
+  await deps.startDomainJobs();
   const inboundPort = await deps.startListener();
   logger.info(
     { mode: env.MAIL_DELIVERY_MODE, concurrency: env.MAILER_CONCURRENCY, inboundPort },

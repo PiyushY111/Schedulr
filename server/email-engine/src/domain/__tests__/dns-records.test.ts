@@ -82,7 +82,8 @@ describe('buildDnsRecords', () => {
       {
         type: 'TXT',
         name: '_dmarc.example.com',
-        value: 'v=DMARC1; p=none; rua=mailto:dmarc@example.com; adkim=r; aspf=r; fo=1',
+        // Phase 10 M9: strict DKIM alignment (we always sign with d= the From domain).
+        value: 'v=DMARC1; p=none; rua=mailto:dmarc@example.com; adkim=s; aspf=r; fo=1',
       },
     ]);
   });
@@ -117,5 +118,43 @@ describe('buildDnsRecords', () => {
     expect(records.find((record) => record.name === '_dmarc.example.com')?.value).toMatch(
       /^v=DMARC1; p=reject;/,
     );
+  });
+
+  it('adds MTA-STS and TLS-RPT records when asked (Phase 10 M9)', () => {
+    const records = buildDnsRecords(
+      input({
+        mtaSts: { policyId: '20261013T120000' },
+        tlsRptRua: 'tlsrpt@bounce.example.com',
+      }),
+    );
+
+    expect(records).toContainEqual(
+      expect.objectContaining({
+        type: 'TXT',
+        name: '_mta-sts.example.com',
+        value: 'v=STSv1; id=20261013T120000',
+        note: expect.stringMatching(
+          /https:\/\/mta-sts\.example\.com\/\.well-known\/mta-sts\.txt/,
+        ) as string,
+      }),
+    );
+    expect(records).toContainEqual(
+      expect.objectContaining({
+        type: 'TXT',
+        name: '_smtp._tls.example.com',
+        value: 'v=TLSRPTv1; rua=mailto:tlsrpt@bounce.example.com',
+      }),
+    );
+  });
+
+  it('lists a pending rotation key next to the active one, so both are published', () => {
+    const records = buildDnsRecords(
+      input({ pendingDkim: { selector: 's202611', publicKey: RSA_PUBLIC_KEY } }),
+    );
+
+    expect(
+      records.filter((r) => r.name.endsWith('._domainkey.example.com')).map((r) => r.name),
+    ).toEqual(['s2026a._domainkey.example.com', 's202611._domainkey.example.com']);
+    expect(records.find((r) => r.name.startsWith('s202611'))?.purpose).toMatch(/rotation/i);
   });
 });

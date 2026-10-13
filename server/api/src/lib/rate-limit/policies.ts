@@ -75,6 +75,12 @@ export const POLICIES = {
   ownerEmailTestSendUser: policy('owner-email-test-send-user', 10, HOUR_MS, 'closed'),
   /** Phase 10 M6: "Resend" from the message log. */
   ownerEmailResendUser: policy('owner-email-resend-user', 30, HOUR_MS, 'closed'),
+  /** Phase 10 M9: "Re-check" a sending domain (each runs every DNS check), per domain. */
+  ownerDomainRecheckUser: policy('owner-domain-recheck-user', 1, MINUTE_MS, 'closed'),
+  /** Phase 10 M9: DKIM rotations generate RSA keys. */
+  ownerDkimRotateUser: policy('owner-dkim-rotate-user', 5, HOUR_MS, 'closed'),
+  /** Phase 10 M9: the hosted MTA-STS policy (senders cache it for a week). */
+  mtaStsPolicyIp: policy('mta-sts-policy-ip', 60, MINUTE_MS, 'open'),
 } as const satisfies Record<string, RateLimitPolicy>;
 
 export type PolicyName = keyof typeof POLICIES;

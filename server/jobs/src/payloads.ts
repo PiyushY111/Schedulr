@@ -150,6 +150,15 @@ export const jobPayloadSchemas = {
       receivedAt: z.iso.datetime(),
     }),
   },
+  'email-domain': {
+    /**
+     * Phase 10 M9: DNS checks + DKIM rotation progress for one domain (on demand) or all
+     * (daily scheduler).
+     */
+    'domain-check': z.strictObject({ domainId: z.uuid().optional() }),
+    /** Phase 10 M9, daily: DNS blocklists for the sending IP and every domain. */
+    'blocklist-check': z.strictObject({}),
+  },
 } as const satisfies Record<QueueName, Record<string, z.ZodType>>;
 
 type Schemas = typeof jobPayloadSchemas;

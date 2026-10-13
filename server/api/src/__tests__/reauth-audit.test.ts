@@ -23,6 +23,8 @@ const SENSITIVE_ROUTES = [
   'PUT /integrations/destination',
   // Phase 10 M6: lifting a suppression lets mail reach someone who bounced or complained.
   'DELETE /email/suppressions/:id',
+  // Phase 10 M9: a new DKIM signing key.
+  'POST /email/domains/:id/dkim/rotate',
 ];
 
 const deps = stubDeps();

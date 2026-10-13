@@ -1,5 +1,5 @@
 import { Prisma } from '@scheduler/db';
-import type { PrismaClient } from '@scheduler/db';
+import type { DkimKeyStatus, PrismaClient } from '@scheduler/db';
 import { toDbInstant } from '@scheduler/scheduling/time';
 
 import type { DomainKeyRecord } from './dkim/key-cache';
@@ -16,6 +16,40 @@ export interface DomainDetails extends SendingDomain {
   isDefault: boolean;
   createdAt: number;
   checkedAt: number | null;
+  /** Phase 10 M9: the hosted MTA-STS policy (null id / empty mx = not set up). */
+  mtaStsPolicyId: string | null;
+  mtaStsMx: string[];
+}
+
+/** Phase 10 M9: a row of `dkim_keys` as rotation sees it (private key still encrypted). */
+export interface StoredDkimKey {
+  id: string;
+  selector: string;
+  publicKey: string;
+  encryptedPrivateKey: string;
+  status: DkimKeyStatus;
+  retireAfter: number | null;
+}
+
+/** `dns`: everything but `blocklist:*` (the DNS run); `blocklist`: only `blocklist:*`. */
+export type ChecksScope = 'dns' | 'blocklist';
+
+const BLOCKLIST_PREFIX = 'blocklist:';
+
+/** Replaces the entries of one scope, keeping the other run's entries. */
+export function mergeChecks(
+  existing: unknown,
+  incoming: StoredDomainChecks,
+  scope: ChecksScope,
+): StoredDomainChecks {
+  const current =
+    typeof existing === 'object' && existing !== null && !Array.isArray(existing)
+      ? (existing as StoredDomainChecks)
+      : {};
+  const kept = Object.entries(current).filter(([key]) =>
+    scope === 'dns' ? key.startsWith(BLOCKLIST_PREFIX) : !key.startsWith(BLOCKLIST_PREFIX),
+  );
+  return { ...Object.fromEntries(kept), ...incoming };
 }
 
 export interface NewEmailDomain {
@@ -48,6 +82,8 @@ const DOMAIN_DETAILS = {
   warmupStartedAt: true,
   createdAt: true,
   checkedAt: true,
+  mtaStsPolicyId: true,
+  mtaStsMx: true,
 } as const;
 
 type DomainDetailsRow = Prisma.EmailDomainGetPayload<{ select: typeof DOMAIN_DETAILS }>;
@@ -106,7 +142,20 @@ export function createMailerRepository(prisma: PrismaClient) {
     async createDomain(input: NewEmailDomain): Promise<DomainDetails | null> {
       try {
         const row = await prisma.emailDomain.create({
-          data: { ...input, warmupStartedAt: toDbInstant(input.warmupStartedAt) },
+          data: {
+            ...input,
+            warmupStartedAt: toDbInstant(input.warmupStartedAt),
+            // Phase 10 M9: the signing key is also the domain's first ACTIVE rotation key.
+            dkimKeys: {
+              create: {
+                selector: input.dkimSelector,
+                publicKey: input.dkimPublicKey,
+                encryptedPrivateKey: input.encryptedDkimKey,
+                status: 'ACTIVE',
+                activatedAt: toDbInstant(input.warmupStartedAt),
+              },
+            },
+          },
           select: DOMAIN_DETAILS,
         });
         return toDomainDetails(row);
@@ -116,14 +165,97 @@ export function createMailerRepository(prisma: PrismaClient) {
       }
     },
 
+    /** Replaces one scope of `checks` (M9: DNS and blocklist runs keep each other's entries). */
     async saveDomainChecks(
       id: string,
       checks: StoredDomainChecks,
       checkedAt: number,
+      scope: ChecksScope = 'dns',
     ): Promise<void> {
-      await prisma.emailDomain.update({
-        where: { id },
-        data: { checks, checkedAt: toDbInstant(checkedAt) },
+      await prisma.$transaction(async (tx) => {
+        const row = await tx.emailDomain.findUnique({ where: { id }, select: { checks: true } });
+        if (row === null) return;
+        await tx.emailDomain.update({
+          where: { id },
+          data: {
+            checks: mergeChecks(row.checks, checks, scope),
+            ...(scope === 'dns' ? { checkedAt: toDbInstant(checkedAt) } : {}),
+          },
+        });
+      });
+    },
+
+    /** Phase 10 M9: every sending domain (daily checks). */
+    async listDomains(): Promise<{ id: string; domain: string }[]> {
+      return prisma.emailDomain.findMany({
+        select: { id: true, domain: true },
+        orderBy: { domain: 'asc' },
+      });
+    },
+
+    async findDomainName(id: string): Promise<string | null> {
+      const row = await prisma.emailDomain.findUnique({ where: { id }, select: { domain: true } });
+      return row?.domain ?? null;
+    },
+
+    async listDkimKeys(domainId: string): Promise<StoredDkimKey[]> {
+      const rows = await prisma.dkimKey.findMany({
+        where: { domainId },
+        orderBy: { createdAt: 'asc' },
+        select: {
+          id: true,
+          selector: true,
+          publicKey: true,
+          encryptedPrivateKey: true,
+          status: true,
+          retireAfter: true,
+        },
+      });
+      return rows.map((row) => ({ ...row, retireAfter: row.retireAfter?.getTime() ?? null }));
+    },
+
+    /**
+     * Phase 10 M9 activation, atomically: the old keys go RETIRING first (the partial unique index
+     * allows one ACTIVE per domain), then the new key goes ACTIVE and becomes the signing key the
+     * mailer reads from `email_domains`. False when the key is no longer PENDING_DNS (cancelled).
+     */
+    async activateDkimKey(input: {
+      domainId: string;
+      keyId: string;
+      retiring: readonly string[];
+      retireAfter: number;
+      now: number;
+    }): Promise<boolean> {
+      return prisma.$transaction(async (tx) => {
+        const key = await tx.dkimKey.findFirst({
+          where: { id: input.keyId, domainId: input.domainId, status: 'PENDING_DNS' },
+        });
+        if (key === null) return false;
+        await tx.dkimKey.updateMany({
+          where: { id: { in: [...input.retiring] }, domainId: input.domainId, status: 'ACTIVE' },
+          data: { status: 'RETIRING', retireAfter: toDbInstant(input.retireAfter) },
+        });
+        await tx.dkimKey.update({
+          where: { id: key.id },
+          data: { status: 'ACTIVE', activatedAt: toDbInstant(input.now) },
+        });
+        await tx.emailDomain.update({
+          where: { id: input.domainId },
+          data: {
+            dkimSelector: key.selector,
+            dkimPublicKey: key.publicKey,
+            encryptedDkimKey: key.encryptedPrivateKey,
+          },
+        });
+        return true;
+      });
+    },
+
+    /** Phase 10 M9: RETIRING → RETIRED; the private key material is wiped. */
+    async retireDkimKey(id: string, now: number): Promise<void> {
+      await prisma.dkimKey.updateMany({
+        where: { id, status: 'RETIRING' },
+        data: { status: 'RETIRED', retiredAt: toDbInstant(now), encryptedPrivateKey: '' },
       });
     },
 

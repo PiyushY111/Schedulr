@@ -14,6 +14,11 @@ export const QueueName = {
   EMAIL_DELIVERY: 'email-delivery',
   /** Phase 10 M4: browser push (Web Push) to the owner's devices. */
   NOTIFICATIONS: 'notifications',
+  /**
+   * Phase 10 M9: DNS checks, blocklists and DKIM rotation, consumed by server/mailer (it holds the
+   * signer for the DKIM self-test and the DNS resolvers).
+   */
+  EMAIL_DOMAIN: 'email-domain',
 } as const;
 
 export type QueueName = (typeof QueueName)[keyof typeof QueueName];
@@ -21,7 +26,10 @@ export type QueueName = (typeof QueueName)[keyof typeof QueueName];
 export const QUEUE_NAMES: readonly QueueName[] = Object.values(QueueName);
 
 /** Queues server/mailer consumes; server/worker consumes every other queue. */
-export const MAILER_QUEUE_NAMES: readonly QueueName[] = [QueueName.EMAIL_DELIVERY];
+export const MAILER_QUEUE_NAMES: readonly QueueName[] = [
+  QueueName.EMAIL_DELIVERY,
+  QueueName.EMAIL_DOMAIN,
+];
 export const WORKER_QUEUE_NAMES: readonly QueueName[] = QUEUE_NAMES.filter(
   (name) => !MAILER_QUEUE_NAMES.includes(name),
 );

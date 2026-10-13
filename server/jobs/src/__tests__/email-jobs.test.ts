@@ -31,7 +31,7 @@ function fakeEmailQueue(state?: string) {
 
 describe('email job payloads', () => {
   it('delivery jobs live on the mailer-only queue', () => {
-    expect(MAILER_QUEUE_NAMES).toEqual(['email-delivery']);
+    expect(MAILER_QUEUE_NAMES).toEqual(['email-delivery', 'email-domain']);
     expect(WORKER_QUEUE_NAMES).not.toContain('email-delivery');
     expect(WORKER_QUEUE_NAMES).toContain('email');
   });

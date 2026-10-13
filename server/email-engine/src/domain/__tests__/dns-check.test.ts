@@ -1,3 +1,5 @@
+import { generateKeyPairSync } from 'node:crypto';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -99,6 +101,8 @@ describe('checkSpf', () => {
     const redirect = {
       ...goodZone(),
       'TXT example.com': [[`v=spf1 ip4:${IP} redirect=_spf.example.com`]],
+      // A redirect= target without a record is a permerror (Phase 10 M9 lookup check).
+      'TXT _spf.example.com': [['v=spf1 -all']],
     };
 
     expect(await run(neutral)).toMatchObject({ status: 'warn' });
@@ -128,6 +132,33 @@ describe('checkSpf', () => {
       evaluateSpf: () => Promise.resolve('pass'),
     });
     expect(result).toMatchObject({ status: 'fail', detail: expect.stringMatching(/ETIMEOUT/) });
+  });
+
+  it('fails when nested includes need more than 10 DNS lookups (Phase 10 M9)', async () => {
+    const includes = Array.from({ length: 11 }, (_, i) => `include:p${String(i)}.test`).join(' ');
+    const zone: Zone = {
+      ...goodZone(),
+      'TXT example.com': [[`v=spf1 ip4:${IP} ${includes} -all`]],
+    };
+    for (let i = 0; i < 11; i += 1) zone[`TXT p${String(i)}.test`] = [['v=spf1 -all']];
+
+    expect(await run(zone)).toMatchObject({
+      status: 'fail',
+      detail: expect.stringMatching(/11 DNS lookups \(limit 10\)/),
+    });
+  });
+
+  it('fails on an include loop', async () => {
+    const zone = {
+      ...goodZone(),
+      'TXT example.com': [[`v=spf1 ip4:${IP} include:a.test -all`]],
+      'TXT a.test': [['v=spf1 include:example.com -all']],
+    };
+
+    expect(await run(zone)).toMatchObject({
+      status: 'fail',
+      detail: expect.stringMatching(/include loop/),
+    });
   });
 
   it('labels the return-path check separately', async () => {
@@ -167,6 +198,35 @@ describe('checkDkim', () => {
     expect(await checkDkim('example.com', key, deps(revoked))).toMatchObject({ status: 'fail' });
   });
 
+  it('accepts a key pasted with quotes around each string (Phase 10 M9)', async () => {
+    const quoted = `"v=DKIM1; k=rsa; p=${RSA_KEY.slice(0, 150)}" "${RSA_KEY.slice(150)}"`;
+    const zone = { ...goodZone(), 'TXT s2026a._domainkey.example.com': [[quoted]] };
+    expect(await checkDkim('example.com', key, deps(zone))).toMatchObject({ status: 'pass' });
+  });
+
+  it('fails when an RSA key is published with another k=', async () => {
+    const zone = {
+      ...goodZone(),
+      'TXT s2026a._domainkey.example.com': [[`v=DKIM1; k=ed25519; p=${RSA_KEY}`]],
+    };
+    expect(await checkDkim('example.com', key, deps(zone))).toMatchObject({
+      status: 'fail',
+      detail: expect.stringMatching(/k=ed25519/),
+    });
+  });
+
+  it('warns on an RSA key shorter than 2048 bits', async () => {
+    const weak = generateKeyPairSync('rsa', { modulusLength: 1024 })
+      .publicKey.export({ type: 'spki', format: 'der' })
+      .toString('base64');
+    const zone = { ...goodZone(), 'TXT s2026a._domainkey.example.com': [[`v=DKIM1; p=${weak}`]] };
+
+    expect(await checkDkim('example.com', { ...key, publicKey: weak }, deps(zone))).toMatchObject({
+      status: 'warn',
+      detail: expect.stringMatching(/1024-bit/),
+    });
+  });
+
   it('ignores whitespace inside p= (some DNS panels insert it)', async () => {
     const spaced = `${RSA_KEY.slice(0, 100)} ${RSA_KEY.slice(100)}`;
     const zone = { ...goodZone(), 'TXT s2026a._domainkey.example.com': [[`v=DKIM1; p=${spaced}`]] };
@@ -192,13 +252,60 @@ describe('checkDmarc', () => {
   });
 
   it('accepts p=none during the ramp-up, then warns once the grace period is over', async () => {
-    const zone = { ...goodZone(), 'TXT _dmarc.example.com': [['v=DMARC1; p=none']] };
+    const zone = {
+      ...goodZone(),
+      'TXT _dmarc.example.com': [['v=DMARC1; p=none; rua=mailto:dmarc@example.com']],
+    };
 
     expect(await run(zone, DMARC_NONE_GRACE_DAYS - 1)).toMatchObject({ status: 'pass' });
     expect(await run(zone, DMARC_NONE_GRACE_DAYS)).toMatchObject({
       status: 'warn',
       detail: expect.stringMatching(/quarantine/),
     });
+  });
+});
+
+describe('checkDmarc reporting (Phase 10 M9)', () => {
+  const RUA = 'dmarc@bounce.example.com';
+  const run = (record: string, extra: Zone = {}) =>
+    checkDmarc(
+      'example.com',
+      0,
+      deps({ ...goodZone(), 'TXT _dmarc.example.com': [[record]], ...extra }),
+      RUA,
+    );
+
+  it('passes when rua sends aggregate reports to our address, and reports alignment', async () => {
+    expect(await run(`v=DMARC1; p=quarantine; rua=mailto:${RUA}; adkim=s; aspf=r`)).toMatchObject({
+      status: 'pass',
+      detail: expect.stringMatching(/adkim=s, aspf=r/),
+    });
+  });
+
+  it('warns without rua (no aggregate reports at all)', async () => {
+    expect(await run('v=DMARC1; p=quarantine')).toMatchObject({
+      status: 'warn',
+      detail: expect.stringMatching(/no rua=/),
+    });
+  });
+
+  it('warns when rua leaves out our ingest address', async () => {
+    expect(await run('v=DMARC1; p=quarantine; rua=mailto:reports@example.com')).toMatchObject({
+      status: 'warn',
+      detail: expect.stringMatching(new RegExp(RUA)),
+    });
+  });
+
+  it('fails when an external rua domain has not authorised our reports', async () => {
+    const record = `v=DMARC1; p=quarantine; rua=mailto:${RUA},mailto:agg@vendor.test`;
+
+    expect(await run(record)).toMatchObject({
+      status: 'fail',
+      detail: expect.stringMatching(/example\.com\._report\._dmarc\.vendor\.test/),
+    });
+    expect(
+      await run(record, { 'TXT example.com._report._dmarc.vendor.test': [['v=DMARC1']] }),
+    ).toMatchObject({ status: 'pass' });
   });
 });
 

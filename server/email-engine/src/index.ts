@@ -122,6 +122,7 @@ export {
   dkimRecordName,
   dkimTxtValue,
   dmarcRecordName,
+  reportAddresses,
   reverseDnsName,
   splitTxt,
   TXT_STRING_MAX,
@@ -147,3 +148,41 @@ export { createTemplateCustomizer } from './customization/customizer';
 export type { Customization, TemplateCustomizer, TemplateLookup } from './customization/customizer';
 export { createEmailTracker, TRACKABLE_CATEGORIES } from './tracking/tracker';
 export type { EmailTracker, TrackableCategory, TrackingPolicy } from './tracking/tracker';
+export {
+  dkimKeyAad,
+  ed25519PublicKey,
+  generateRsaDkimKeyPair,
+  RSA_MODULUS_BITS,
+} from './dkim/key-pair';
+export type { DkimKeyPair } from './dkim/key-pair';
+export {
+  canCancelRotation,
+  MIN_VERIFYING_RESOLVERS,
+  nextSelector,
+  planRotation,
+  RETIRE_AFTER_MS,
+  startRotationCheck,
+  verifiedEverywhere,
+} from './dkim/rotation';
+export type { DkimKeyStatus, RotationKey, RotationStep } from './dkim/rotation';
+export { countSpfLookups, SPF_LOOKUP_LIMIT } from './domain/spf-lookups';
+export {
+  checkMtaSts,
+  checkTlsRpt,
+  MTA_STS_DEFAULT_MAX_AGE,
+  MTA_STS_MODES,
+  mtaStsPolicyUrl,
+  MtaStsFetchError,
+  mxPatternMatches,
+  parseMtaStsPolicy,
+  renderMtaStsPolicy,
+} from './domain/mta-sts';
+export type { MtaStsDeps, MtaStsMode, MtaStsPolicy } from './domain/mta-sts';
+export {
+  blocklistChecks,
+  checkBlocklists,
+  DNSBL_ZONES,
+  dnsblQueryName,
+  interpretDnsbl,
+} from './domain/blocklists';
+export type { BlocklistResult, BlocklistStatus, ResolveA } from './domain/blocklists';

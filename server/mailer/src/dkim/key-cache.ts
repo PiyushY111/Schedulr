@@ -1,3 +1,4 @@
+import { dkimKeyAad } from '@scheduler/email-engine';
 import type { TokenCipher } from '@scheduler/shared/crypto';
 
 import type { DkimKey } from './sign';
@@ -26,9 +27,8 @@ export interface DkimKeyCache {
 const TTL_MS = 10 * 60_000;
 const MAX_ENTRIES = 32;
 
-/** Phase 7 D3: the key's place is bound into its ciphertext. */
-export const dkimKeyAad = (domainId: string, selector: string): string =>
-  `email-domain:${domainId}:dkim:${selector}`;
+/** Phase 7 D3: the key's place is bound into its ciphertext (shared with the API, M9). */
+export { dkimKeyAad };
 
 /**
  * Decrypts EmailDomain keys once and keeps them in memory for 10 minutes (bounded, oldest out

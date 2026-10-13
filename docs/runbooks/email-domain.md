@@ -65,16 +65,18 @@ pnpm --filter @scheduler/mailer cli domain:records example.com [--dmarc-rua dmar
 
 What to publish:
 
-| Purpose                  | Name                            | Type | Value                                                                   |
-| ------------------------ | ------------------------------- | ---- | ----------------------------------------------------------------------- |
-| Mailer host              | `mail.example.com`              | A    | `203.0.113.10`                                                          |
-| PTR (VPS provider panel) | `10.113.0.203.in-addr.arpa`     | PTR  | `mail.example.com`                                                      |
-| SPF, From domain         | `example.com`                   | TXT  | `v=spf1 ip4:203.0.113.10 -all`                                          |
-| SPF, return path         | `bounce.example.com`            | TXT  | `v=spf1 ip4:203.0.113.10 -all`                                          |
-| Bounce MX                | `bounce.example.com`            | MX   | `10 mail.example.com`                                                   |
-| DKIM                     | `s2026a._domainkey.example.com` | TXT  | `v=DKIM1; k=rsa; p=<key>`                                               |
-| DKIM (optional)          | `s2026e._domainkey.example.com` | TXT  | `v=DKIM1; k=ed25519; p=<key>`                                           |
-| DMARC                    | `_dmarc.example.com`            | TXT  | `v=DMARC1; p=none; rua=mailto:dmarc@example.com; adkim=r; aspf=r; fo=1` |
+| Purpose                  | Name                            | Type | Value                                                                          |
+| ------------------------ | ------------------------------- | ---- | ------------------------------------------------------------------------------ |
+| Mailer host              | `mail.example.com`              | A    | `203.0.113.10`                                                                 |
+| PTR (VPS provider panel) | `10.113.0.203.in-addr.arpa`     | PTR  | `mail.example.com`                                                             |
+| SPF, From domain         | `example.com`                   | TXT  | `v=spf1 ip4:203.0.113.10 -all`                                                 |
+| SPF, return path         | `bounce.example.com`            | TXT  | `v=spf1 ip4:203.0.113.10 -all`                                                 |
+| Bounce MX                | `bounce.example.com`            | MX   | `10 mail.example.com`                                                          |
+| DKIM                     | `s2026a._domainkey.example.com` | TXT  | `v=DKIM1; k=rsa; p=<key>`                                                      |
+| DKIM (optional)          | `s2026e._domainkey.example.com` | TXT  | `v=DKIM1; k=ed25519; p=<key>`                                                  |
+| DMARC                    | `_dmarc.example.com`            | TXT  | `v=DMARC1; p=none; rua=mailto:dmarc@bounce.example.com; adkim=s; aspf=r; fo=1` |
+| TLS-RPT (Phase 10 M9)    | `_smtp._tls.example.com`        | TXT  | `v=TLSRPTv1; rua=mailto:tlsrpt@bounce.example.com`                             |
+| MTA-STS (optional, §11)  | `_mta-sts.example.com`          | TXT  | `v=STSv1; id=<policy id>`                                                      |
 
 Notes:
 
@@ -88,8 +90,12 @@ Notes:
 - **Long DKIM keys:** the CLI prints the TXT value as several quoted strings of at most 255
   characters. Most DNS panels accept the whole value pasted at once and split it themselves. In a
   zone file, paste the quoted strings as printed. Never add spaces inside the key.
-- **`rua` mailbox:** DMARC aggregate reports (XML, daily) arrive there. Until Phase 10 parses them,
-  read them with a free viewer (e.g. dmarcian's XML-to-human converter).
+- **`rua` mailbox (Phase 10 M9):** DMARC aggregate and TLS-RPT reports go to
+  `dmarc@` / `tlsrpt@` the bounce domain, whose MX is the mailer, so Phase 10 M10 can ingest them.
+  Until M10 is deployed the bounce listener refuses those addresses: pass
+  `--dmarc-rua dmarc@example.com` to `domain:records` meanwhile if you want the reports in a mailbox.
+- **`adkim=s`:** strict DKIM alignment. Every message is signed with `d=` the From domain, so this
+  costs nothing and stops look-alike subdomains from passing.
 
 ## 3. Wait for propagation, then check
 
@@ -111,14 +117,20 @@ self-test        PASS  signed probe verified (s=s2026a)
 Overall: PASS
 ```
 
-| Row                      | Passes when                                                                                                                                            |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `spf`, `spf-return-path` | exactly one `v=spf1` record, evaluating to `pass` for the mailer IP (full RFC 7208 evaluation). `~all`, `?all` or no `all` is a warning; `+all` fails. |
-| `dkim` (`dkim-ed25519`)  | the TXT at the selector parses and its `p=` equals the stored public key                                                                               |
-| `dmarc`                  | `_dmarc` has `v=DMARC1` and a `p=` policy. `p=none` becomes a warning 30 days after warm-up start.                                                     |
-| `mx`                     | an MX of the return-path domain resolves to the mailer IP                                                                                              |
-| `ptr`                    | the PTR of the IP is `MAILER_HELO_HOSTNAME`, and that name's A record is the IP (forward-confirmed)                                                    |
-| `self-test`              | a probe message signed with the stored key verifies against live DNS                                                                                   |
+| Row                      | Passes when                                                                                                                                              |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `spf`, `spf-return-path` | exactly one `v=spf1` record, evaluating to `pass` for the mailer IP (full RFC 7208 evaluation). `~all`, `?all` or no `all` is a warning; `+all` fails.   |
+| `dkim` (`dkim-ed25519`)  | the TXT at the selector parses and its `p=` equals the stored public key                                                                                 |
+| `dmarc`                  | `_dmarc` has `v=DMARC1` and a `p=` policy. `p=none` becomes a warning 30 days after warm-up start.                                                       |
+| `mx`                     | an MX of the return-path domain resolves to the mailer IP                                                                                                |
+| `ptr`                    | the PTR of the IP is `MAILER_HELO_HOSTNAME`, and that name's A record is the IP (forward-confirmed)                                                      |
+| `spf` (M9 additions)     | fails on more than 10 DNS lookups (counted through nested `include:`/`redirect=`), an include loop, or an include without an SPF record                  |
+| `dkim` (M9 additions)    | fails when an RSA key is published with another `k=`; warns on an RSA key under 2048 bits; quoted, split TXT strings are accepted                        |
+| `dmarc` (M9 additions)   | warns without `rua=` or when `rua` leaves out `dmarc@<bounce domain>`; fails when an external `rua` domain lacks `<domain>._report._dmarc.<rua domain>`  |
+| `mta-sts`                | `_mta-sts` TXT with `id=`, the policy fetched over strict HTTPS (no redirects, ≤ 64 KB), `mx:` covering every live MX, `max_age` ≥ 1 day. Missing → warn |
+| `tls-rpt`                | `_smtp._tls` TXT `v=TLSRPTv1` with a `rua=`. Missing → warn                                                                                              |
+| `dkim-rotation`          | only during a rotation: warn while the new key waits for DNS, pass on the run that activates it (§10)                                                    |
+| `self-test`              | a probe message signed with the stored key verifies against live DNS                                                                                     |
 
 Results are saved to `email_domains.checks` / `checked_at`. The exit code is `1` when any row
 fails (warnings still exit `0`), so the command works as a deploy smoke test.
@@ -308,3 +320,59 @@ Fill in one row per provider per run. Paste the raw `Authentication-Results` hea
 ```
 (paste here)
 ```
+
+## 10. DKIM rotation (Phase 10 M9)
+
+Rotate yearly, or right away if a private key may have leaked. Nothing fails in between: the old
+key stays published and valid for 7 days after the switch.
+
+1. **Start:** `POST /api/v1/email/domains/:id/dkim/rotate` (Email → Domain → "Rotate DKIM key"; needs
+   a recent sign-in). This generates an RSA-2048 key and gives it a selector `s<yyyymm>`. The key is
+   stored encrypted as `PENDING_DNS`, and the response holds the TXT record to publish.
+2. **Publish** that TXT **next to** the current one. Do not touch the old record.
+3. **Verify:** the mailer re-checks daily at 05:00 UTC, or on "Re-check"
+   (`POST …/checks`). The key activates only when **every** resolver in `DNS_CHECK_SERVERS`
+   (default `1.1.1.1, 8.8.8.8`) serves exactly that key. Until then `dkim-rotation` shows
+   `waiting for DNS: n of 2 resolvers serve it`.
+4. **Activate** happens in one transaction: the old key goes `RETIRING` (retire after 7 days) and
+   the new key goes `ACTIVE` and becomes the signing key. The mailer drops its cached keys at once.
+   Mail queued earlier is signed at send time with whatever is active then.
+5. **Retire:** after 7 days the old key goes `RETIRED` and its private key is wiped. Its TXT
+   record can then be deleted.
+
+To stop a rotation before it activates, `POST …/dkim/rotate/cancel` deletes the pending key, and
+you can delete its TXT record. Only one rotation can wait at a time.
+
+## 11. MTA-STS (Phase 10 M9)
+
+MTA-STS makes other servers deliver **to** this domain over verified TLS only. It's optional
+hardening. Missing setup is only a warning.
+
+1. Find the domain's inbound MX hosts (`dig MX example.com`).
+2. `POST /api/v1/email/domains/:id/mta-sts` with
+   `{ "mode": "testing", "mx": ["aspmx.l.google.com", "*.aspmx.l.google.com"] }`. A wildcard covers
+   exactly one label. The response holds the new `_mta-sts` TXT (`v=STSv1; id=<timestamp>`): publish
+   it. Every policy change makes a new `id=`, and the TXT must be updated each time.
+3. **Hosting:** point `mta-sts.example.com` at the API (Cloudflare: a proxied CNAME to the API host
+   is fine, because this is HTTPS, not SMTP). Make sure the certificate covers
+   `mta-sts.example.com`. The API serves `GET /.well-known/mta-sts.txt` for that host from the
+   stored policy (max_age one week) and returns 404 for any other host.
+4. Leave `mode: testing` for at least 14 days and read the TLS-RPT reports. Then switch to
+   `enforce`, which is the same call with a new `id=`.
+
+## 12. Blocklists (Phase 10 M9)
+
+Every day at 05:30 UTC the mailer looks up `MAILER_PUBLIC_IP` on `zen.spamhaus.org`,
+`b.barracudacentral.org`, `bl.spamcop.net` and `psbl.surriel.com`, and each domain on
+`dbl.spamhaus.org` and `multi.surbl.org`. Results are stored as `blocklist:<zone>` rows:
+
+| Row status | Meaning                                                                                     |
+| ---------- | ------------------------------------------------------------------------------------------- |
+| pass       | NXDOMAIN: not listed                                                                        |
+| fail       | listed (`127.0.0.x`); the detail names the list's reason and its delisting page             |
+| warn       | unknown: the query was refused (`127.255.255.x`), timed out, or a resolver rewrote NXDOMAIN |
+
+Spamhaus refuses queries from big public resolvers. Set `DNSBL_RESOLVER` to a resolver of your own
+(for example the VPS provider's, or a local unbound), or set `SPAMHAUS_DQS_KEY` (free Data Query
+Service account). Then queries go to `<key>.zen.dq.spamhaus.net`. A `fail` row raises the M7
+`blocklist:<zone>` alert ([alerts.md](alerts.md#blocklist)). `unknown` never does.

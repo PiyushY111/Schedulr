@@ -239,7 +239,11 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
   });
 
   /** server/mailer consumes the rest (MAILER_QUEUE_NAMES). */
-  type WorkerQueueName = Exclude<QueueName, typeof QueueName.EMAIL_DELIVERY>;
+  // The mailer's queues (MAILER_QUEUE_NAMES): delivery, and the Phase 10 M9 domain checks.
+  type WorkerQueueName = Exclude<
+    QueueName,
+    typeof QueueName.EMAIL_DELIVERY | typeof QueueName.EMAIL_DOMAIN
+  >;
   const processorMap: Record<WorkerQueueName, JobProcessor> = {
     [QueueName.EMAIL]: createEmailProcessor({
       sendEmail,

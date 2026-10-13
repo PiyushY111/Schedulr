@@ -11,6 +11,7 @@ describe('queue names', () => {
       'domain-events',
       'email',
       'email-delivery',
+      'email-domain',
       'maintenance',
       'notifications',
       'reminders',

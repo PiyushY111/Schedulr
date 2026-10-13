@@ -967,6 +967,8 @@ model EmailDomain {
   /// Phase 10 M9: MTA-STS policy mode (testing | enforce | none) and the `id=` of its TXT record.
   mtaStsMode          String    @default("testing") @map("mta_sts_mode")
   mtaStsPolicyId      String?   @map("mta_sts_policy_id")
+  /// Phase 10 M9: `mx:` patterns of the policy served at mta-sts.<domain> (empty = not served).
+  mtaStsMx            String[]  @default([]) @map("mta_sts_mx")
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   /// Phase 10 M9: DKIM keys move here (expand–contract: the columns above stay until phase exit).

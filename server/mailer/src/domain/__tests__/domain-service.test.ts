@@ -173,8 +173,12 @@ describe('recordsFor', () => {
     expect(
       records.find((record) => record.name === 's2026e._domainkey.example.com')?.value,
     ).toMatch(/^v=DKIM1; k=ed25519; p=[A-Za-z0-9+/]{43}=$/);
+    // Phase 10 M9: reports go to the bounce domain (its MX is the mailer).
     expect(records.find((record) => record.name === '_dmarc.example.com')?.value).toContain(
-      'rua=mailto:dmarc@example.com',
+      'rua=mailto:dmarc@bounce.example.com',
+    );
+    expect(records.find((record) => record.name === '_smtp._tls.example.com')?.value).toBe(
+      'v=TLSRPTv1; rua=mailto:tlsrpt@bounce.example.com',
     );
   });
 

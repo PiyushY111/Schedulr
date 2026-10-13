@@ -1,7 +1,9 @@
+import { generateRsaDkimKeyPair } from '@scheduler/email-engine';
 import { createDateHolidaysProvider, createGoogleIdentityClient } from '@scheduler/integrations';
 import type { GoogleIdentityClient } from '@scheduler/integrations';
 import {
   enqueueBookingEmail,
+  enqueueDomainCheck,
   enqueuePush,
   enqueueResend,
   enqueueTestSend,
@@ -12,6 +14,7 @@ import {
 import type {
   AdminEmailQueueLike,
   DigestSchedulerQueue,
+  EmailDomainQueueLike,
   NotificationsQueueLike,
 } from '@scheduler/jobs';
 import { createTokenCipher, parseKeyring } from '@scheduler/shared/crypto';
@@ -97,6 +100,9 @@ import { createSuppressionsService } from './modules/email-admin/suppressions.se
 import type { SuppressionsService } from './modules/email-admin/suppressions.service';
 import { createTestSendService } from './modules/email-admin/test-send.service';
 import type { TestSendService } from './modules/email-admin/test-send.service';
+import { createEmailDomainsRepository } from './modules/email-domains/email-domains.repository';
+import type { EmailDomainsService } from './modules/email-domains/email-domains.service';
+import { createEmailDomainsService } from './modules/email-domains/email-domains.service';
 import { createEventSettingsRepository } from './modules/event-types/event-settings.repository';
 import { createEventSettingsService } from './modules/event-types/event-settings.service';
 import type { EventSettingsService } from './modules/event-types/event-settings.service';
@@ -223,6 +229,8 @@ export interface AppServices {
   unsubscribe: UnsubscribeService;
   /** Phase 10 M8: the open pixel and click redirects of tracked emails. */
   tracking: TrackingService;
+  /** Phase 10 M9: sending domains — records, checks, DKIM rotation, MTA-STS. */
+  emailDomains: EmailDomainsService;
   /** Phase 10 M2: the owner's email wording, editor preview and reset. */
   notificationTemplates: NotificationTemplateService;
   questionRepository: QuestionRepository;
@@ -289,6 +297,13 @@ function adminEmailQueueFrom(deps: AppDeps): AdminEmailQueueLike {
   const queue = deps.queues.find((q) => q.name === QueueName.EMAIL);
   if (queue !== undefined) return queue as unknown as AdminEmailQueueLike;
   return { name: QueueName.EMAIL, add: () => Promise.resolve(undefined) };
+}
+
+/** Phase 10 M9: domain re-checks go to the mailer's queue; a stub without one. */
+function emailDomainQueueFrom(deps: AppDeps): EmailDomainQueueLike {
+  const queue = deps.queues.find((q) => q.name === QueueName.EMAIL_DOMAIN);
+  if (queue !== undefined) return queue as unknown as EmailDomainQueueLike;
+  return { name: QueueName.EMAIL_DOMAIN, add: () => Promise.resolve(undefined) };
 }
 
 /** Phase 10 M5: digest schedulers live on the maintenance queue; a no-op stub without one. */
@@ -597,6 +612,14 @@ export function buildServices(deps: AppDeps): AppServices {
     unsubscribe: createUnsubscribeService({
       repository: createUnsubscribeRepository(prisma),
       secret: env.EMAIL_UNSUBSCRIBE_SECRET,
+    }),
+    emailDomains: createEmailDomainsService({
+      repository: createEmailDomainsRepository(prisma),
+      cipher,
+      enqueueCheck: (domainId) => enqueueDomainCheck(emailDomainQueueFrom(deps), domainId),
+      identity: { mailerIp: env.MAILER_PUBLIC_IP, heloHostname: env.MAILER_HELO_HOSTNAME },
+      generateKeyPair: generateRsaDkimKeyPair,
+      clock,
     }),
     tracking: createTrackingService({
       repository: createTrackingRepository(prisma),

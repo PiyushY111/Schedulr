@@ -80,6 +80,26 @@ export const withEmailDefaults = withUnsubscribeDefault;
 
 const DEFAULT_MAILER_CONCURRENCY = 10;
 
+const ipAddress = z.union([z.ipv4(), z.ipv6()]);
+const MIN_CHECK_RESOLVERS = 2;
+
+/** `1.1.1.1, 8.8.8.8` → ['1.1.1.1', '8.8.8.8']; IPs only (node:dns setServers). */
+const resolverList = z
+  .string()
+  .transform((raw) =>
+    raw
+      .split(',')
+      .map((part) => part.trim())
+      .filter((part) => part !== ''),
+  )
+  .pipe(z.array(ipAddress).min(MIN_CHECK_RESOLVERS));
+
+/** Phase 10 M9: the API prints the DNS records the mailer needs (same values as the mailer's). */
+export const apiMailerIdentityShape = {
+  MAILER_HELO_HOSTNAME: z.string().min(1).default('localhost'),
+  MAILER_PUBLIC_IP: optional(z.ipv4()),
+};
+
 /** server/mailer only (outbound delivery M4, inbound bounces M5). */
 export const mailerShape = {
   /** `relay`: hand everything to SMTP_RELAY_* (Mailpit in dev/CI). `direct`: to recipient MX. */
@@ -104,4 +124,13 @@ export const mailerShape = {
   MAILER_INBOUND_PORT: port.default(2525),
   MAILER_TLS_CERT: optional(z.string()),
   MAILER_TLS_KEY: optional(z.string()),
+  /**
+   * Phase 10 M9: resolvers for the domain checks; a rotated DKIM key activates only once every
+   * one of them (at least two) serves it.
+   */
+  DNS_CHECK_SERVERS: resolverList.default(['1.1.1.1', '8.8.8.8']),
+  /** Phase 10 M9 (D9): a non-public resolver for blocklist queries (Spamhaus refuses public ones). */
+  DNSBL_RESOLVER: optional(ipAddress),
+  /** Phase 10 M9 (D9): Spamhaus Data Query Service key: queries go to `<key>.zen.dq.spamhaus.net`. */
+  SPAMHAUS_DQS_KEY: optional(z.string().regex(/^[a-z0-9]{8,64}$/i)),
 };
