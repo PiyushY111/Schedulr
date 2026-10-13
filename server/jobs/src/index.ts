@@ -94,3 +94,18 @@ export {
   pushSendSchema,
 } from './producers/notifications';
 export type { NotificationsQueueLike, PushKind, PushSendPayload } from './producers/notifications';
+export {
+  DIGEST_JOB,
+  digestJobSchema,
+  digestSchedulerIds,
+  digestSchedules,
+  isDigestSchedulerId,
+  syncDigestSchedulers,
+  userIdOfDigestScheduler,
+} from './digests';
+export type {
+  DigestJobPayload,
+  DigestRepeat,
+  DigestScheduleInput,
+  DigestSchedulerQueue,
+} from './digests';

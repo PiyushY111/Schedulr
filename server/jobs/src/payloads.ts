@@ -17,6 +17,7 @@ import {
   watchStartSchema,
   watchStopSchema,
 } from './calendar';
+import { digestJobSchema } from './digests';
 import type { QueueName } from './names';
 import { pushSendSchema } from './producers/notifications';
 
@@ -112,6 +113,11 @@ export const jobPayloadSchemas = {
     'purge-expired-sessions': z.strictObject({
       olderThanDays: z.int().min(1).max(MAX_SESSION_RETENTION_DAYS),
     }),
+    /** Phase 10 M5: one owner's daily agenda / weekly summary (scheduler `agenda:` / `weekly:`). */
+    'digest-agenda': digestJobSchema,
+    'digest-weekly': digestJobSchema,
+    /** Startup + nightly: digest schedulers match the database again. */
+    'digest-reconcile': z.strictObject({}),
   },
   'domain-events': {
     relay: z.strictObject({}),

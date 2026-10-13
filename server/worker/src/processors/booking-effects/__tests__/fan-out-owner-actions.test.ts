@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { DEFAULT_NOTIFICATION_CHANNELS } from '@scheduler/shared';
+
 import { fanOut } from '../fan-out';
 import type { EffectsView, OutboxRow } from '../repository';
 
@@ -7,42 +9,42 @@ import type { EffectsView, OutboxRow } from '../repository';
 const BOOKING = '0b1c8a1e-3f7e-4c1a-9b7a-2a4f8f7b9c10';
 const HOST = '11111111-1111-4111-8111-111111111111';
 
-const view = (overrides: Partial<EffectsView> = {}) =>
-  ({
-    id: BOOKING,
-    uid: 'u',
-    icsUid: 'i',
-    icsSequence: 1,
-    version: 2,
-    status: 'CONFIRMED',
-    start: 1_000,
-    end: 2_000,
-    createdAt: 0,
-    title: 'Intro',
-    hostId: HOST,
-    hostName: 'Jane',
-    hostEmail: 'jane@example.com',
-    hostTimeZone: 'UTC',
-    inviteeTimeZone: 'UTC',
-    location: { location: null, inviteePhone: null },
-    meetingUrl: null,
-    cancelReason: null,
-    cancelledBy: null,
-    hostUsername: 'jane',
-    hostTimeFormat: 'H24',
-    eventSlug: 'intro',
-    previous: null,
-    attendees: [
-      { name: 'Sam', email: 'sam@example.com', isGuest: false, noShow: false },
-      { name: 'Guest', email: 'guest@example.com', isGuest: true, noShow: false },
-    ],
-    answers: [],
-    rootBookingId: BOOKING,
-    hasDestination: true,
-    calendarFailed: false,
-    feedback: { mode: 'BUILTIN', url: null },
-    ...overrides,
-  }) as EffectsView;
+const view = (overrides: Partial<EffectsView> = {}): EffectsView => ({
+  id: BOOKING,
+  uid: 'u',
+  icsUid: 'i',
+  icsSequence: 1,
+  version: 2,
+  status: 'CONFIRMED',
+  start: 1_000,
+  end: 2_000,
+  createdAt: 0,
+  title: 'Intro',
+  hostId: HOST,
+  hostName: 'Jane',
+  hostEmail: 'jane@example.com',
+  hostTimeZone: 'UTC',
+  inviteeTimeZone: 'UTC',
+  location: { location: null, inviteePhone: null },
+  meetingUrl: null,
+  cancelReason: null,
+  cancelledBy: null,
+  hostUsername: 'jane',
+  hostTimeFormat: 'H24',
+  ownerChannels: DEFAULT_NOTIFICATION_CHANNELS,
+  eventSlug: 'intro',
+  previous: null,
+  attendees: [
+    { name: 'Sam', email: 'sam@example.com', isGuest: false, noShow: false },
+    { name: 'Guest', email: 'guest@example.com', isGuest: true, noShow: false },
+  ],
+  answers: [],
+  rootBookingId: BOOKING,
+  hasDestination: true,
+  calendarFailed: false,
+  feedback: { mode: 'BUILTIN', url: null },
+  ...overrides,
+});
 
 const sinks = () => ({
   upsertCalendar: vi.fn(() => Promise.resolve()),
@@ -149,5 +151,52 @@ describe('fan-out → browser push (Phase 10 M4)', () => {
     await fanOut(outbox('booking.location-updated', { notify: true }), view(), recorded);
 
     expect(recorded.push).not.toHaveBeenCalled();
+  });
+});
+
+describe('owner notification channels (Phase 10 M5)', () => {
+  const created = outbox('booking.created', {});
+
+  it('emails the owner about a booking change by default', async () => {
+    const recorded = sinks();
+
+    await fanOut(created, view(), recorded);
+
+    expect(kinds(recorded)).toContain('owner:confirmation');
+  });
+
+  it('skips only the owner’s email when they turned email off for that kind', async () => {
+    const recorded = sinks();
+    const ownerChannels = {
+      ...DEFAULT_NOTIFICATION_CHANNELS,
+      created: { email: false, push: true },
+    };
+
+    await fanOut(created, view({ ownerChannels }), recorded);
+
+    expect(kinds(recorded)).toEqual(['invitee:confirmation', 'guest:confirmation']);
+  });
+
+  it('decides per kind: email off for cancellations still emails a new booking', async () => {
+    const recorded = sinks();
+    const ownerChannels = {
+      ...DEFAULT_NOTIFICATION_CHANNELS,
+      cancelled: { email: false, push: false },
+    };
+
+    await fanOut(created, view({ ownerChannels }), recorded);
+    await fanOut(
+      outbox('booking.cancelled', { cancelledBy: 'invitee' }),
+      view({ ownerChannels, status: 'CANCELLED' }),
+      recorded,
+    );
+
+    expect(kinds(recorded)).toEqual([
+      'invitee:confirmation',
+      'owner:confirmation',
+      'guest:confirmation',
+      'invitee:cancelled',
+      'guest:cancelled',
+    ]);
   });
 });

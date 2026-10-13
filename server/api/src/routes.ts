@@ -42,6 +42,7 @@ import { holidaysRoutes } from './modules/holidays/holidays.routes';
 import { devFakeCalendarRoutes } from './modules/integrations/dev-fake.routes';
 import { integrationsCallbackRoutes, integrationsRoutes } from './modules/integrations/routes';
 import { metaRoutes } from './modules/meta/routes';
+import { notificationPreferencesRoutes } from './modules/notification-preferences/notification-preferences.routes';
 import { createNotificationTemplatesController } from './modules/notification-templates/notification-templates.controller';
 import { notificationTemplatesRoutes } from './modules/notification-templates/notification-templates.routes';
 import { createOwnerCalendarController } from './modules/owner-calendar/controller';
@@ -206,6 +207,11 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
     ),
   );
   mount(owner, '/push', pushRoutes(services.push, limits.ownerPushTestUser));
+  mount(
+    owner,
+    '/notification-preferences',
+    notificationPreferencesRoutes(services.notificationPreferences),
+  );
   mount(
     owner,
     '/calendar',

@@ -1,6 +1,8 @@
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 
+import { DEFAULT_DIGEST_SETTINGS, DEFAULT_NOTIFICATION_CHANNELS } from '@scheduler/shared';
+
 import { API, failure, janeProfilePage, janePublic, noIntegrations, owner } from './fixtures.ts';
 
 /** Signed-in owner, setup done, Google off. Tests override with `server.use(...)`. */
@@ -42,6 +44,17 @@ export const defaultHandlers = [
     params.username === 'jane'
       ? HttpResponse.json({ success: true, data: janeProfilePage })
       : HttpResponse.json(failure('NOT_FOUND', 'Profile not found'), { status: 404 }),
+  ),
+  // Phase 10 M5: Settings → Notifications (nothing saved yet: the defaults).
+  http.get(`${API}/notification-preferences`, () =>
+    HttpResponse.json({
+      success: true,
+      data: {
+        channels: DEFAULT_NOTIFICATION_CHANNELS,
+        ...DEFAULT_DIGEST_SETTINGS,
+        timeZone: 'Asia/Kolkata',
+      },
+    }),
   ),
   // Unknown events 404; tests serve the ones they use with `server.use(...)`.
   http.get(`${API}/public/:username/:eventSlug`, () =>

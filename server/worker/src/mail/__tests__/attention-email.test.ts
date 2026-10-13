@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { templateRenderer } from '@scheduler/email-engine';
 import type { SendEmailInput, TemplateKey } from '@scheduler/email-engine';
 import { fromIsoUtc } from '@scheduler/scheduling';
+import { DEFAULT_NOTIFICATION_CHANNELS } from '@scheduler/shared';
 
 import type { EffectsView } from '../../processors/booking-effects/repository';
 import { attentionEmailInput, createAttentionNotifier } from '../attention-email';
@@ -35,6 +36,7 @@ const view = (overrides: Partial<EffectsView> = {}): EffectsView =>
     cancelledBy: null,
     hostUsername: 'jane',
     hostTimeFormat: 'H24',
+    ownerChannels: DEFAULT_NOTIFICATION_CHANNELS,
     eventSlug: 'intro',
     previous: null,
     attendees: [{ name: 'Sam', email: 'sam@example.com', isGuest: false }],

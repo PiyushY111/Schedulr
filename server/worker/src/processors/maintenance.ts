@@ -12,6 +12,12 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export interface MaintenanceJobs {
   /** Phase 9 M6: next year's public holidays for owners with a country. */
   holidaysYearly?: () => Promise<unknown>;
+  /** Phase 10 M5: the owner's daily agenda / weekly summary, and their schedulers' reconcile. */
+  digests?: {
+    agenda: (userId: string) => Promise<unknown>;
+    weekly: (userId: string) => Promise<unknown>;
+    reconcile: () => Promise<unknown>;
+  };
 }
 
 export function createMaintenanceProcessor(redis: Redis, jobs: MaintenanceJobs = {}): JobProcessor {
@@ -94,6 +100,13 @@ export function createMaintenanceProcessor(redis: Redis, jobs: MaintenanceJobs =
 
     if (job.name === 'holidays-yearly' && jobs.holidaysYearly !== undefined) {
       return jobs.holidaysYearly();
+    }
+
+    if (jobs.digests !== undefined) {
+      const { userId } = (job.data ?? {}) as { userId?: string };
+      if (job.name === 'digest-agenda' && userId !== undefined) return jobs.digests.agenda(userId);
+      if (job.name === 'digest-weekly' && userId !== undefined) return jobs.digests.weekly(userId);
+      if (job.name === 'digest-reconcile') return jobs.digests.reconcile();
     }
 
     context.logger.warn({ jobName: job.name }, 'Unknown maintenance job name received');

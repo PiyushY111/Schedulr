@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { DEFAULT_NOTIFICATION_CHANNELS } from '@scheduler/shared';
+
 import { fanOut } from '../fan-out';
 import type { EffectsView, OutboxRow } from '../repository';
 
@@ -30,6 +32,7 @@ const view = (overrides: Partial<EffectsView> = {}) =>
     cancelledBy: null,
     hostUsername: 'jane',
     hostTimeFormat: 'H24',
+    ownerChannels: DEFAULT_NOTIFICATION_CHANNELS,
     eventSlug: 'intro',
     previous: null,
     attendees: [{ name: 'Sam', email: 'sam@example.com', isGuest: false }],

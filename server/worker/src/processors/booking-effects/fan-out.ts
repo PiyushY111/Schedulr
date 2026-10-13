@@ -59,6 +59,7 @@ const EMAIL_KIND: Record<BookingChangeType, BookingEmailKind> = {
   'booking.cancelled': 'cancelled',
 };
 
+/** The owner's notification kind (`NotificationPreference.channels`) for each change. */
 const PUSH_KIND: Record<BookingChangeType, 'created' | 'rescheduled' | 'cancelled'> = {
   'booking.created': 'created',
   'booking.rescheduled': 'rescheduled',
@@ -182,7 +183,10 @@ export async function fanOut(row: OutboxRow, view: EffectsView, sinks: EffectSin
       ...(links === undefined ? {} : { links }),
     });
   }
-  await sinks.email({ ...base, audience: 'owner', to: view.hostEmail });
+  // Phase 10 M5: the owner chose per kind whether these reach their inbox.
+  if (view.ownerChannels[PUSH_KIND[row.type]].email) {
+    await sinks.email({ ...base, audience: 'owner', to: view.hostEmail });
+  }
   for (const guest of rest.filter((attendee) => attendee.isGuest)) {
     await sinks.email({ ...base, audience: 'guest', to: guest.email });
   }

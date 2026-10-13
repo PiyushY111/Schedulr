@@ -55,6 +55,8 @@ import { createSyncStateRepository } from './processors/calendar-sync/sync-state
 import { createCalendarWriter } from './processors/calendar-write/calendar-writer';
 import { createCalendarWriteProcessor } from './processors/calendar-write/processor';
 import { createDestinationRepository } from './processors/calendar-write/repository';
+import { createDigestJobs } from './processors/digests/digests';
+import { createDigestRepository } from './processors/digests/digests.repository';
 import { createHolidaysYearly } from './processors/maintenance/holidays-yearly';
 import { createHolidaysYearlyRepository } from './processors/maintenance/holidays-yearly.repository';
 import { createOutboxRelayProcessor } from './processors/outbox-relay';
@@ -68,6 +70,7 @@ import {
   registerEmailSweeper,
   registerReminderRecovery,
   registerOutboxRelay,
+  registerDigestReconcile,
   registerPushCleanup,
   registerSchedulers,
 } from './schedulers/register';
@@ -284,6 +287,14 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
         webUrl: env.WEB_PUBLIC_URL,
         logger,
       }),
+      digests: createDigestJobs({
+        repository: createDigestRepository(prisma),
+        sendEmail,
+        schedulers: queueFor(QueueName.MAINTENANCE) as unknown as Queue,
+        clock,
+        webUrl: env.WEB_PUBLIC_URL,
+        logger,
+      }),
     }),
     [QueueName.DOMAIN_EVENTS]: createOutboxRelayProcessor({
       repository: bookingEffects,
@@ -335,6 +346,7 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
       throw new Error('Maintenance queue not initialized');
     }
     await registerSchedulers(maintenanceQueue, logger);
+    await registerDigestReconcile(maintenanceQueue, logger);
     await registerOutboxRelay(queueFor(QueueName.DOMAIN_EVENTS) as unknown as Queue, logger);
     await registerEmailSweeper(queueFor(QueueName.EMAIL) as unknown as Queue, logger);
     await registerReminderRecovery(queueFor(QueueName.REMINDERS) as unknown as Queue, logger);

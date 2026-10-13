@@ -336,6 +336,68 @@ Sent by Scheduler.",
 }
 `;
 
+exports[`every registry key > digest.agenda matches its reviewed snapshot 1`] = `
+{
+  "subject": "Your agenda for Tue 6 Oct: 2 meetings",
+  "text": "YOUR AGENDA FOR TUE 6 OCT
+
+Hi Asha Rao,
+
+10:00–10:30 — 30-minute intro with Sam Lee https://scheduler.example.com/bookings/0b8f3c3e-7a52-4f6e-9a1d-2f6c1d5e8a90
+
+Google Meet: https://meet.google.com/abc-defg-hij
+
+15:00–16:00 — Design review with Priya Nair https://scheduler.example.com/bookings/0b8f3c3e-7a52-4f6e-9a1d-2f6c1d5e8a90
+
+Phone: +91 98765 43210
+
+1 booking needs your attention (changed in Google Calendar).
+
+1 booking has an email delivery problem.
+
+Open bookings https://scheduler.example.com/app/bookings
+
+Times are in Asia/Kolkata. Change when this email arrives, or turn it off, in your notification settings: https://scheduler.example.com/app/settings/notifications
+
+Sent by Scheduler.",
+}
+`;
+
+exports[`every registry key > digest.weekly matches its reviewed snapshot 1`] = `
+{
+  "subject": "Your week: 5 meetings last week, 2 coming up",
+  "text": "YOUR WEEK
+
+Hi Asha Rao,
+
+Last week (from Mon 5 Oct):
+
+Meetings: 5
+
+Cancellations: 1
+
+Reschedules: 2
+
+No-shows: 1
+
+Meeting time: 3 hours 30 minutes
+
+Coming up:
+
+Mon, 12 Oct 2026 · 10:00–11:00 — Design review with Priya Nair https://scheduler.example.com/bookings/0b8f3c3e-7a52-4f6e-9a1d-2f6c1d5e8a90
+
+Google Meet: https://meet.google.com/abc-defg-hij
+
+Wed, 14 Oct 2026 · 14:30–15:00 — 30-minute intro with Sam Lee https://scheduler.example.com/bookings/0b8f3c3e-7a52-4f6e-9a1d-2f6c1d5e8a90
+
+Open bookings https://scheduler.example.com/app/bookings
+
+Times are in Asia/Kolkata. Change when this email arrives, or turn it off, in your notification settings: https://scheduler.example.com/app/settings/notifications
+
+Sent by Scheduler.",
+}
+`;
+
 exports[`every registry key > raw matches its reviewed snapshot 1`] = `
 {
   "subject": "A pre-rendered message",

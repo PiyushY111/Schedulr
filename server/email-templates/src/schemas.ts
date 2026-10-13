@@ -183,6 +183,60 @@ export const accountHolidaysReviewSchema = z.strictObject({
 });
 
 /** Pre-rendered mail submitted through MailerPort.send() (M6 engine adapter). */
+/** A `YYYY-MM-DD` date in the owner's zone (digests). */
+export const localDateSchema = z.iso.date();
+
+const countSchema = z.int().min(0).max(100_000);
+
+/** One meeting in a digest list (times shown in the digest's zone). */
+const digestMeetingSchema = z
+  .strictObject({
+    eventTitle: z.string().trim().min(1).max(200),
+    inviteeName: nameSchema,
+    startUtc: instantSchema,
+    endUtc: instantSchema,
+    location: locationSchema.default(null),
+    bookingUrl: linkSchema,
+  })
+  .refine(endsAfterStart, { message: 'endUtc must be after startUtc', path: ['endUtc'] });
+
+/** A digest never lists more than this; the rest is in the app. */
+export const DIGEST_MEETINGS_MAX = 100;
+
+const digestFields = {
+  name: nameSchema,
+  recipientTimeZone: zoneSchema,
+  timeFormat: z.enum(['H12', 'H24']).default('H24'),
+  locale: z.string().min(2).max(35).default('en-GB'),
+  bookingsUrl: linkSchema,
+  preferencesUrl: linkSchema,
+};
+
+/** Phase 10 M5: the owner's meetings for `date`, and what needs a look. */
+export const digestAgendaSchema = z.strictObject({
+  ...digestFields,
+  date: localDateSchema,
+  meetings: z.array(digestMeetingSchema).max(DIGEST_MEETINGS_MAX),
+  needsAttention: countSchema,
+  emailIssues: countSchema,
+  /** Phase 12 approvals; 0 until then. */
+  pendingApprovals: countSchema.default(0),
+});
+
+/** Phase 10 M5: the week that ended (`weekStart` … +6 days) and the 7 days ahead. */
+export const digestWeeklySchema = z.strictObject({
+  ...digestFields,
+  weekStart: localDateSchema,
+  lastWeek: z.strictObject({
+    meetings: countSchema,
+    cancellations: countSchema,
+    reschedules: countSchema,
+    noShows: countSchema,
+    meetingMinutes: z.int().min(0).max(10_080),
+  }),
+  nextWeek: z.array(digestMeetingSchema).max(DIGEST_MEETINGS_MAX),
+});
+
 export const rawSchema = z.strictObject({
   subject: z.string().min(1).max(998),
   html: z.string().min(1),
@@ -202,3 +256,6 @@ export type AccountEmailChangeData = z.output<typeof accountEmailChangeSchema>;
 export type AccountNoticeData = z.output<typeof accountPasswordChangedSchema>;
 export type AccountEmailChangedNoticeData = z.output<typeof accountEmailChangedNoticeSchema>;
 export type AccountHolidaysReviewData = z.output<typeof accountHolidaysReviewSchema>;
+export type DigestMeeting = z.output<typeof digestMeetingSchema>;
+export type DigestAgendaData = z.output<typeof digestAgendaSchema>;
+export type DigestWeeklyData = z.output<typeof digestWeeklySchema>;

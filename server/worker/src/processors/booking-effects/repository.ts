@@ -5,8 +5,8 @@ import { z } from 'zod';
 import type { Prisma } from '@scheduler/db';
 import { fromDbInstant, toDbInstant } from '@scheduler/scheduling';
 import type { EpochMs } from '@scheduler/scheduling';
-import { locationSchema } from '@scheduler/shared';
-import type { Location } from '@scheduler/shared';
+import { locationSchema, parseStoredChannels } from '@scheduler/shared';
+import type { Location, NotificationChannels } from '@scheduler/shared';
 
 import { systemClock } from '../../lib/clock';
 import type { Clock } from '../../lib/clock';
@@ -22,6 +22,12 @@ const snapshotSchema = z.object({
   location: locationSchema.nullable(),
   inviteePhone: z.string().nullable(),
 });
+
+/** A booking's stored location JSON; anything unreadable is "no location". */
+export function locationSnapshotOf(json: unknown): LocationSnapshot {
+  const snapshot = snapshotSchema.safeParse(json);
+  return snapshot.success ? snapshot.data : { location: null, inviteePhone: null };
+}
 
 /** What every booking side effect (calendar, emails, .ics) is built from. */
 export interface EffectsView {
@@ -47,6 +53,8 @@ export interface EffectsView {
   cancelledBy: 'owner' | 'invitee' | null;
   hostUsername: string;
   hostTimeFormat: 'H12' | 'H24';
+  /** Phase 10 M5: which booking changes the owner wants by email (and push). */
+  ownerChannels: NotificationChannels;
   eventSlug: string;
   /** The replaced booking's time (reschedule emails show it struck through). */
   previous: { start: EpochMs; end: EpochMs } | null;
@@ -88,7 +96,16 @@ const viewSelect = {
   meetingUrl: true,
   cancelReason: true,
   cancelledBy: true,
-  host: { select: { name: true, email: true, timeZone: true, username: true, timeFormat: true } },
+  host: {
+    select: {
+      name: true,
+      email: true,
+      timeZone: true,
+      username: true,
+      timeFormat: true,
+      notificationPreference: { select: { channels: true } },
+    },
+  },
   eventType: {
     select: { slug: true, settings: { select: { feedbackMode: true, feedbackUrl: true } } },
   },
@@ -144,7 +161,6 @@ export function createBookingEffectsRepository(prisma: Database, clock: Clock = 
         rootOf(row.icsUid),
         prisma.calendar.count({ where: { userId: row.hostId, isDestination: true } }),
       ]);
-      const snapshot = snapshotSchema.safeParse(row.location);
       return {
         id: row.id,
         uid: row.uid,
@@ -161,13 +177,14 @@ export function createBookingEffectsRepository(prisma: Database, clock: Clock = 
         hostEmail: row.host.email,
         hostTimeZone: row.host.timeZone,
         inviteeTimeZone: row.inviteeTimeZone,
-        location: snapshot.success ? snapshot.data : { location: null, inviteePhone: null },
+        location: locationSnapshotOf(row.location),
         meetingUrl: row.meetingUrl,
         cancelReason: row.cancelReason,
         cancelledBy:
           row.cancelledBy === 'owner' || row.cancelledBy === 'invitee' ? row.cancelledBy : null,
         hostUsername: row.host.username,
         hostTimeFormat: row.host.timeFormat,
+        ownerChannels: parseStoredChannels(row.host.notificationPreference?.channels ?? null),
         eventSlug: row.eventType.slug,
         previous:
           row.rescheduledFrom === null

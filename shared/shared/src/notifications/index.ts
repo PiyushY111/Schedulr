@@ -7,6 +7,19 @@ export {
 } from './channels';
 export type { NotificationChannel, NotificationChannels, NotificationKind } from './channels';
 export {
+  DEFAULT_DIGEST_SETTINGS,
+  digestLocalTimeSchema,
+  digestSettingsOf,
+  digestSettingsSchema,
+  isoWeekdaySchema,
+  notificationPreferencesSchema,
+} from './preferences';
+export type {
+  DigestSettings,
+  NotificationPreferencesInput,
+  NotificationPreferencesView,
+} from './preferences';
+export {
   isTemplateSlot,
   NOTIFICATION_AUDIENCES,
   NOTIFICATION_TRIGGERS,

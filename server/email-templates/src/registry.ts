@@ -3,6 +3,7 @@ import { createElement } from 'react';
 import type { FunctionComponent, ReactElement } from 'react';
 import type { z } from 'zod';
 
+import { formatLocalDate } from './format';
 import * as schemas from './schemas';
 import { AccountEmailChange } from './templates/account-email-change';
 import { AccountEmailChangedNotice } from './templates/account-email-changed-notice';
@@ -18,9 +19,11 @@ import { BookingNeedsAttention } from './templates/booking-needs-attention';
 import { BookingReminder } from './templates/booking-reminder';
 import { BookingRescheduleRequested } from './templates/booking-reschedule-requested';
 import { BookingRescheduled } from './templates/booking-rescheduled';
+import { DigestAgenda } from './templates/digest-agenda';
+import { DigestWeekly } from './templates/digest-weekly';
 
 /** Same values as the Prisma `EmailCategory` enum; templates do not depend on the database. */
-export type EmailCategory = 'ACCOUNT' | 'TRANSACTIONAL' | 'REMINDER';
+export type EmailCategory = 'ACCOUNT' | 'TRANSACTIONAL' | 'REMINDER' | 'DIGEST';
 
 export interface RenderedBody {
   html: string;
@@ -61,6 +64,9 @@ const withWhom = (data: {
   hostName: string;
   inviteeName: string;
 }) => (data.audience === 'invitee' ? data.hostName : data.inviteeName);
+
+const meetingCount = (count: number, none: string) =>
+  count === 0 ? none : count === 1 ? '1 meeting' : `${String(count)} meetings`;
 
 export const registry = {
   'booking.confirmed.invitee': def(
@@ -148,6 +154,20 @@ export const registry = {
     schemas.accountHolidaysReviewSchema,
     'ACCOUNT',
     (d) => `Review your ${String(d.year)} holidays`,
+  ),
+  'digest.agenda': def(
+    DigestAgenda,
+    schemas.digestAgendaSchema,
+    'DIGEST',
+    (d) =>
+      `Your agenda for ${formatLocalDate(d.date, d.locale)}: ${meetingCount(d.meetings.length, 'no meetings')}`,
+  ),
+  'digest.weekly': def(
+    DigestWeekly,
+    schemas.digestWeeklySchema,
+    'DIGEST',
+    (d) =>
+      `Your week: ${meetingCount(d.lastWeek.meetings, 'no meetings')} last week, ${d.nextWeek.length === 0 ? 'none' : String(d.nextWeek.length)} coming up`,
   ),
   // Pre-rendered mail submitted through MailerPort.send() (M6 engine adapter): passed through.
   raw: {

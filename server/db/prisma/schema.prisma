@@ -767,6 +767,8 @@ enum EmailCategory {
   ACCOUNT
   TRANSACTIONAL
   REMINDER
+  /// Phase 10 M5: the owner's daily agenda and weekly summary (lowest priority).
+  DIGEST
 
   @@map("email_category")
 }

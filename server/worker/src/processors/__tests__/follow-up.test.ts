@@ -1,8 +1,8 @@
 import type { Job } from 'bullmq';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { SendEmail } from '@scheduler/email-engine';
 import { verifyUnsubscribeToken } from '@scheduler/email-engine/unsubscribe';
+import { DEFAULT_NOTIFICATION_CHANNELS } from '@scheduler/shared';
 
 import type { EffectsView } from '../booking-effects/repository';
 import { createRemindersProcessor } from '../reminders';
@@ -34,6 +34,7 @@ const view = (overrides: Partial<EffectsView> = {}): EffectsView => ({
   cancelledBy: null,
   hostUsername: 'asha',
   hostTimeFormat: 'H24',
+  ownerChannels: DEFAULT_NOTIFICATION_CHANNELS,
   eventSlug: 'intro',
   previous: null,
   attendees: [{ name: 'Sam Lee', email: 'sam@example.test', isGuest: false, noShow: false }],
@@ -53,7 +54,7 @@ function setup(current: EffectsView | null) {
   const createFeedbackToken = vi.fn(() => Promise.resolve('feedback-token'));
   const processor = createRemindersProcessor({
     repository: { load: vi.fn(() => Promise.resolve(current)), createFeedbackToken },
-    sendEmail: sendEmail as unknown as SendEmail,
+    sendEmail: sendEmail,
     store: { markStatus },
     scheduler: { recover: vi.fn() },
     clock: { now: () => NOW },

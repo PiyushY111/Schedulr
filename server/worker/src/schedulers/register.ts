@@ -194,3 +194,31 @@ export async function registerPushCleanup(
   );
   logger.info({ scheduler: PUSH_CLEANUP_SCHEDULER_ID }, 'Registered push subscription cleanup');
 }
+
+export const DIGEST_RECONCILE_SCHEDULER_ID = 'maintenance:digest-reconcile';
+/** The run on worker boot (a fixed id: concurrent boots queue it once). */
+export const DIGEST_RECONCILE_BOOT_JOB_ID = 'digest-reconcile-boot';
+
+/**
+ * Phase 10 M5: the owners' agenda/summary schedulers are rebuilt from the database nightly
+ * (02:45 UTC) and on boot, so a Redis flush or a missed sync costs at most one digest.
+ */
+export async function registerDigestReconcile(
+  maintenanceQueue: Pick<Queue, 'upsertJobScheduler' | 'add'>,
+  logger: Logger,
+): Promise<void> {
+  await maintenanceQueue.upsertJobScheduler(
+    DIGEST_RECONCILE_SCHEDULER_ID,
+    { pattern: '45 2 * * *', tz: 'UTC' },
+    { name: 'digest-reconcile', data: {}, opts: { removeOnComplete: true, removeOnFail: 100 } },
+  );
+  await maintenanceQueue.add(
+    'digest-reconcile',
+    {},
+    { jobId: DIGEST_RECONCILE_BOOT_JOB_ID, removeOnComplete: true, removeOnFail: true },
+  );
+  logger.info(
+    { scheduler: DIGEST_RECONCILE_SCHEDULER_ID },
+    'Registered digest scheduler reconcile (and queued a run for this boot)',
+  );
+}

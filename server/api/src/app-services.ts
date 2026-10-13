@@ -1,7 +1,13 @@
 import { createDateHolidaysProvider, createGoogleIdentityClient } from '@scheduler/integrations';
 import type { GoogleIdentityClient } from '@scheduler/integrations';
-import { enqueueBookingEmail, enqueuePush, nudgeRelay, QueueName } from '@scheduler/jobs';
-import type { NotificationsQueueLike } from '@scheduler/jobs';
+import {
+  enqueueBookingEmail,
+  enqueuePush,
+  nudgeRelay,
+  QueueName,
+  syncDigestSchedulers,
+} from '@scheduler/jobs';
+import type { DigestSchedulerQueue, NotificationsQueueLike } from '@scheduler/jobs';
 import { createTokenCipher, parseKeyring } from '@scheduler/shared/crypto';
 import type { ApiEnv } from '@scheduler/shared/env';
 
@@ -100,6 +106,9 @@ import { createCalendarOAuthStateStore } from './modules/integrations/oauth-stat
 import type { CalendarSyncQueue, OAuthService } from './modules/integrations/oauth.service';
 import { createOAuthService } from './modules/integrations/oauth.service';
 import { createIntegrationsRepository } from './modules/integrations/repository';
+import { createNotificationPreferencesRepository } from './modules/notification-preferences/notification-preferences.repository';
+import { createNotificationPreferencesService } from './modules/notification-preferences/notification-preferences.service';
+import type { NotificationPreferencesService } from './modules/notification-preferences/notification-preferences.service';
 import { createNotificationTemplateRepository } from './modules/notification-templates/notification-template.repository';
 import { createNotificationTemplateService } from './modules/notification-templates/notification-templates.service';
 import type { NotificationTemplateService } from './modules/notification-templates/notification-templates.service';
@@ -181,6 +190,8 @@ export interface AppServices {
   rescheduleRequests: RescheduleRequestService;
   /** Phase 10 M4: the owner's browser push subscriptions. */
   push: PushService;
+  /** Phase 10 M5: notification channels and the digest schedule. */
+  notificationPreferences: NotificationPreferencesService;
   /** Phase 7: reminder unsubscribe links (RFC 8058). */
   unsubscribe: UnsubscribeService;
   /** Phase 10 M2: the owner's email wording, editor preview and reset. */
@@ -242,6 +253,16 @@ function notificationsQueueFrom(deps: AppDeps): NotificationsQueueLike {
   const queue = deps.queues.find((q) => q.name === QueueName.NOTIFICATIONS);
   if (queue !== undefined) return queue as unknown as NotificationsQueueLike;
   return { name: QueueName.NOTIFICATIONS, add: () => Promise.resolve(undefined) };
+}
+
+/** Phase 10 M5: digest schedulers live on the maintenance queue; a no-op stub without one. */
+function maintenanceQueueFrom(deps: AppDeps): DigestSchedulerQueue {
+  const queue = deps.queues.find((q) => q.name === QueueName.MAINTENANCE);
+  if (queue !== undefined) return queue;
+  return {
+    upsertJobScheduler: () => Promise.resolve(undefined as never),
+    removeJobScheduler: () => Promise.resolve(false),
+  };
 }
 
 /** Google sign-in is off unless both credentials are set (env schema enforces the pair). */
@@ -354,6 +375,12 @@ export function buildServices(deps: AppDeps): AppServices {
   const questionRepository = createQuestionRepository(prisma);
 
   const profiles = createProfileRepository(prisma);
+  const maintenanceQueue = maintenanceQueueFrom(deps);
+  const notificationPreferences = createNotificationPreferencesService({
+    repository: createNotificationPreferencesRepository(prisma),
+    syncDigests: (userId, input) => syncDigestSchedulers(maintenanceQueue, userId, input),
+    logger,
+  });
   const media = deps.media ?? selectMedia(env, logger);
   const views = createUserViews((publicId, version) => media.deliveryUrl(publicId, version));
 
@@ -561,7 +588,13 @@ export function buildServices(deps: AppDeps): AppServices {
       emails,
       logger,
     }),
-    profile: createProfileService({ profiles, logger, onAvailabilityChange }),
+    profile: createProfileService({
+      profiles,
+      logger,
+      onAvailabilityChange,
+      onTimeZoneChange: (userId) => notificationPreferences.resyncDigests(userId),
+    }),
+    notificationPreferences,
     publicProfile: createPublicProfileService(profiles, views),
     views,
     avatars: createAvatarService({

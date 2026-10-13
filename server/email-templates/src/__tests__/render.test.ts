@@ -220,6 +220,8 @@ describe('registry', () => {
       'booking.reminder': 'REMINDER',
       'account.verify-email': 'ACCOUNT',
       'account.reset-password': 'ACCOUNT',
+      'digest.agenda': 'DIGEST',
+      'digest.weekly': 'DIGEST',
       raw: null,
     });
   });

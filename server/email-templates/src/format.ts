@@ -98,3 +98,15 @@ export function describeDuration(minutes: number): string {
   if (hours === 0) return plural(rest, 'minute');
   return rest === 0 ? plural(hours, 'hour') : `${plural(hours, 'hour')} ${plural(rest, 'minute')}`;
 }
+
+/** `Tue, 6 Oct`: a zone-free local date (digest subjects and headings). */
+export function formatLocalDate(date: string, locale = DEFAULT_LOCALE): string {
+  // Noon UTC is the same calendar date everywhere the formatter could look.
+  const format = new Intl.DateTimeFormat(locale, {
+    timeZone: 'UTC',
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  });
+  return tidy(format.format(fromIsoUtc(`${date}T12:00:00Z`)));
+}

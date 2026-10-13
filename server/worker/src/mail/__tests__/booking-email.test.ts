@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { DEFAULT_NOTIFICATION_CHANNELS } from '@scheduler/shared';
+
 import type { EffectsView } from '../../processors/booking-effects/repository';
 import { bookingEmailInput } from '../booking-email';
 
@@ -26,6 +28,7 @@ const view: EffectsView = {
   cancelledBy: 'owner',
   hostUsername: 'jane',
   hostTimeFormat: 'H24',
+  ownerChannels: DEFAULT_NOTIFICATION_CHANNELS,
   eventSlug: 'intro',
   previous: null,
   attendees: [{ name: 'Sam Lee', email: 'sam@example.com', isGuest: false, noShow: false }],

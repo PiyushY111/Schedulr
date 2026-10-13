@@ -23,11 +23,14 @@ export function createProfileService({
   profiles,
   logger,
   onAvailabilityChange = noInvalidation,
+  onTimeZoneChange = () => Promise.resolve(),
 }: {
   profiles: ProfileRepository;
   logger: Logger;
   /** Runs after a preferences save: the week start decides weekly limits. */
   onAvailabilityChange?: AvailabilityInvalidator;
+  /** Phase 10 M5: the digests keep their local times in the new zone (never throws). */
+  onTimeZoneChange?: (userId: string) => Promise<void>;
 }) {
   return {
     async updateProfile(auth: AuthContext, patch: ProfileUpdate): Promise<UserRecord> {
@@ -49,6 +52,7 @@ export function createProfileService({
     async updatePreferences(auth: AuthContext, patch: PreferencesUpdate): Promise<UserRecord> {
       const user = await profiles.updatePreferences(auth.userId, patch);
       await onAvailabilityChange(auth.userId);
+      if (patch.timeZone !== undefined) await onTimeZoneChange(auth.userId);
       return user;
     },
 
