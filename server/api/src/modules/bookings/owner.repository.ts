@@ -30,6 +30,8 @@ export interface AttentionRow {
 }
 
 export interface OwnerBookingRow extends BookingRecord {
+  /** Phase 10 M3: the CSV export's "Created at". */
+  createdAt: EpochMs;
   ownerNotes: string | null;
   cancelledAt: EpochMs | null;
   emailIssue: { kind: 'BOUNCED' | 'COMPLAINED' | 'SUPPRESSED' | 'FAILED'; at: EpochMs } | null;
@@ -56,6 +58,7 @@ export interface BookingEmailRow {
 
 const ownerSelect = {
   ...recordSelect,
+  createdAt: true,
   ownerNotes: true,
   emailIssue: true,
   emailIssueAt: true,
@@ -150,6 +153,7 @@ const toOwnerRow = (
   row: Prisma.BookingGetPayload<{ select: typeof ownerSelect }>,
 ): OwnerBookingRow => ({
   ...toRecord(row),
+  createdAt: fromDbInstant(row.createdAt),
   ownerNotes: row.ownerNotes,
   cancelledAt: row.cancelledAt === null ? null : fromDbInstant(row.cancelledAt),
   emailIssue:
@@ -307,6 +311,27 @@ export function createOwnerBookingRepository(prisma: Database) {
         data: { ownerNotes, events: { create: { type: 'NOTE_UPDATED', actor: 'owner' } } },
       });
     },
+
+    /**
+     * Phase 10 M3: the questions of the owner's event types (one, when filtered) for the CSV
+     * export's answer columns, in event then form order (inactive ones too: old answers stay).
+     */
+    questionsFor: (
+      hostId: string,
+      eventTypeId?: string,
+    ): Promise<{ id: string; label: string }[]> =>
+      prisma.question.findMany({
+        where: {
+          eventType: { ownerId: hostId, ...(eventTypeId === undefined ? {} : { id: eventTypeId }) },
+        },
+        orderBy: [{ eventTypeId: 'asc' }, { position: 'asc' }],
+        select: { id: true, label: true },
+      }),
+
+    /** Phase 10 M3: where "Resend confirmation" sends the owner's copy. */
+    ownerEmail: async (hostId: string) =>
+      (await prisma.user.findUniqueOrThrow({ where: { id: hostId }, select: { email: true } }))
+        .email,
 
     ownerTimeZone: async (hostId: string) =>
       (await prisma.user.findUnique({ where: { id: hostId }, select: { timeZone: true } }))

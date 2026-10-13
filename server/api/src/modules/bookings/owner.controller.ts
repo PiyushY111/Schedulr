@@ -1,19 +1,95 @@
+import { once } from 'node:events';
+
 import type { RequestHandler } from 'express';
 
+import { toIsoUtc } from '@scheduler/scheduling';
 import { apiSuccess } from '@scheduler/shared';
-import type { AttentionAction, OwnerBookingsQuery } from '@scheduler/shared';
+import type {
+  AttentionAction,
+  EditLocation,
+  OwnerBookingsQuery,
+  RequestReschedule,
+  ResendConfirmation,
+} from '@scheduler/shared';
 
+import type { Clock } from '../../lib/clock';
 import { authOf } from '../../lib/request';
 
 import type { BookingService } from './booking.service';
+import type { BookingExport } from './export/export.service';
 import type { OwnerBookingService } from './owner.service';
+
+/** Phase 10 M3: the owner's actions on one booking (each returns nothing; the detail follows). */
+export interface BookingActions {
+  requestReschedule: (hostId: string, uid: string, body: RequestReschedule) => Promise<void>;
+  markNoShow: (hostId: string, uid: string, attendeeId: string, noShow: boolean) => Promise<void>;
+  editLocation: (hostId: string, uid: string, body: EditLocation) => Promise<void>;
+  resendConfirmation: (
+    hostId: string,
+    uid: string,
+    audience: ResendConfirmation['audience'],
+  ) => Promise<void>;
+}
 
 const uidOf = (value: unknown) => (typeof value === 'string' ? value : '');
 
 export function createOwnerBookingsController(
   bookings: OwnerBookingService,
   booker: Pick<BookingService, 'createForOwner'>,
+  actions: BookingActions,
+  exporter: BookingExport,
+  clock: Clock,
 ) {
+  /** Runs an action, then answers with the booking as it is now. */
+  const acting =
+    (
+      run: (hostId: string, uid: string, req: Parameters<RequestHandler>[0]) => Promise<void>,
+    ): RequestHandler =>
+    async (req, res) => {
+      const hostId = authOf(req).userId;
+      const uid = uidOf(req.params.uid);
+      await run(hostId, uid, req);
+      res.json(apiSuccess(await bookings.detail(hostId, uid)));
+    };
+
+  const requestReschedule = acting((hostId, uid, req) =>
+    actions.requestReschedule(hostId, uid, req.valid.body as RequestReschedule),
+  );
+  const noShow = acting((hostId, uid, req) =>
+    actions.markNoShow(
+      hostId,
+      uid,
+      uidOf(req.params.attendeeId),
+      (req.valid.body as { noShow: boolean }).noShow,
+    ),
+  );
+  const editLocation = acting((hostId, uid, req) =>
+    actions.editLocation(hostId, uid, req.valid.body as EditLocation),
+  );
+  const resendConfirmation = acting((hostId, uid, req) =>
+    actions.resendConfirmation(hostId, uid, (req.valid.body as ResendConfirmation).audience),
+  );
+
+  /**
+   * Phase 10 M3: streamed CSV with the list's filters. A client that goes away stops the paging;
+   * backpressure waits for the socket to drain.
+   */
+  const exportCsv: RequestHandler = async (req, res) => {
+    const abort = new AbortController();
+    req.on('close', () => {
+      abort.abort();
+    });
+    const day = toIsoUtc(clock.now()).slice(0, 10);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="bookings-${day}.csv"`);
+    res.setHeader('Cache-Control', 'no-store');
+    const query = req.valid.query as OwnerBookingsQuery;
+    for await (const chunk of exporter(authOf(req).userId, query, abort.signal)) {
+      if (!res.write(chunk)) await once(res, 'drain');
+    }
+    res.end();
+  };
+
   /** Phase 9 M9: the owner books someone (the body is validated against the event's form). */
   const create: RequestHandler = async (req, res) => {
     const confirmation = await booker.createForOwner({
@@ -60,7 +136,19 @@ export function createOwnerBookingsController(
     );
   };
 
-  return { list, create, detail, cancel, notes, resolveAttention };
+  return {
+    list,
+    create,
+    detail,
+    cancel,
+    notes,
+    resolveAttention,
+    requestReschedule,
+    noShow,
+    editLocation,
+    resendConfirmation,
+    exportCsv,
+  };
 }
 
 export type OwnerBookingsController = ReturnType<typeof createOwnerBookingsController>;

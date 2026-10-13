@@ -32,6 +32,7 @@ import { createEventSettingsController } from './modules/event-types/event-setti
 import { createEventTypesController } from './modules/event-types/event-types.controller';
 import { createEventTypeViews } from './modules/event-types/event-types.mapper';
 import { eventTypesRoutes } from './modules/event-types/event-types.routes';
+import { feedbackRoutes } from './modules/feedback/feedback.routes';
 import { createGlobalRulesController } from './modules/global-rules/global-rules.controller';
 import { globalRulesRoutes } from './modules/global-rules/global-rules.routes';
 import { createHoldsController } from './modules/holds/controller';
@@ -41,13 +42,17 @@ import { holidaysRoutes } from './modules/holidays/holidays.routes';
 import { devFakeCalendarRoutes } from './modules/integrations/dev-fake.routes';
 import { integrationsCallbackRoutes, integrationsRoutes } from './modules/integrations/routes';
 import { metaRoutes } from './modules/meta/routes';
+import { createNotificationTemplatesController } from './modules/notification-templates/notification-templates.controller';
+import { notificationTemplatesRoutes } from './modules/notification-templates/notification-templates.routes';
 import { createOwnerCalendarController } from './modules/owner-calendar/controller';
 import { ownerCalendarRoutes } from './modules/owner-calendar/routes';
 import { profileRoutes } from './modules/profile/profile.routes';
 import { publicRoutes } from './modules/public/routes';
 import { publicProfileRoutes } from './modules/public-profile/public-profile.routes';
+import { pushRoutes } from './modules/push/push.routes';
 import { createQuestionsController } from './modules/questions/controller';
 import { questionsRoutes } from './modules/questions/routes';
+import { rescheduleRequestRoutes } from './modules/reschedule-requests/reschedule-requests.routes';
 import { createOverridesController } from './modules/schedules/overrides.controller';
 import { createSchedulesController } from './modules/schedules/schedules.controller';
 import { schedulesRoutes } from './modules/schedules/schedules.routes';
@@ -123,6 +128,10 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
     }),
   );
   mount(router, '/public', manageRoutes(createManageController(services.manage), manageLimiters));
+  // Phase 10 M3: the follow-up's feedback page and the "pick a new time" prefill.
+  const feedbackLimiters = { token: limits.publicFeedbackToken, ip: limits.publicFeedbackIp };
+  mount(router, '/public', feedbackRoutes(services.feedback, feedbackLimiters));
+  mount(router, '/public', rescheduleRequestRoutes(services.rescheduleRequests, manageLimiters));
   mount(
     router,
     '/public',
@@ -190,13 +199,30 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
   mount(owner, '/vacations', vacationsRoutes(createVacationsController(services.vacations)));
   mount(
     owner,
+    '/notification-templates',
+    notificationTemplatesRoutes(
+      createNotificationTemplatesController(services.notificationTemplates),
+      limits.ownerTemplatePreviewUser,
+    ),
+  );
+  mount(owner, '/push', pushRoutes(services.push, limits.ownerPushTestUser));
+  mount(
+    owner,
     '/calendar',
     ownerCalendarRoutes(createOwnerCalendarController(services.ownerCalendar)),
   );
   mount(
     owner,
     '/bookings',
-    ownerBookingRoutes(createOwnerBookingsController(services.ownerBookings, services.bookings)),
+    ownerBookingRoutes(
+      createOwnerBookingsController(
+        services.ownerBookings,
+        services.bookings,
+        services.bookingActions,
+        services.bookingExport,
+        clock,
+      ),
+    ),
   );
   mount(
     owner,

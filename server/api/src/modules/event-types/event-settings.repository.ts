@@ -31,6 +31,10 @@ export const SETTINGS_FIELDS = {
   reminderOffsetsMin: true,
   remindInvitee: true,
   remindOwner: true,
+  followUpEnabled: true,
+  followUpOffsetMin: true,
+  feedbackMode: true,
+  feedbackUrl: true,
 } as const satisfies Prisma.EventTypeSettingsSelect;
 
 type SettingsColumns = Omit<EventTypeSettings, 'eventTypeId' | 'updatedAt'>;

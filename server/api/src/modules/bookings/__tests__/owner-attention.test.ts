@@ -10,6 +10,7 @@ const HOST = '11111111-1111-4111-8111-111111111111';
 const row = (overrides: Partial<OwnerBookingRow> = {}): OwnerBookingRow => ({
   id: 'b1',
   uid: 'Uid1',
+  createdAt: 0,
   icsUid: 'ics1',
   icsSequence: 0,
   version: 3,
@@ -32,7 +33,16 @@ const row = (overrides: Partial<OwnerBookingRow> = {}): OwnerBookingRow => ({
   cancelReason: null,
   cancelledBy: null,
   cancelledAt: null,
-  attendees: [{ name: 'Sam', email: 'sam@example.com', isGuest: false, timeZone: null }],
+  attendees: [
+    {
+      id: 'att-1',
+      name: 'Sam',
+      email: 'sam@example.com',
+      isGuest: false,
+      timeZone: null,
+      noShow: false,
+    },
+  ],
   answers: [],
   ownerNotes: null,
   emailIssue: null,

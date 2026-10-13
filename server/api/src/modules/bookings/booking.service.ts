@@ -267,13 +267,23 @@ export function createBookingService(deps: BookingServiceDeps) {
             google,
           });
           if (outcome !== 'ok') throw refusalFor(outcome);
-          const { id } = await tx.insert(
-            newBooking(
+          // Phase 10 M3 (D2): a used or stale link still books, just without the link back.
+          const requestedFrom =
+            request.rescheduleRequestToken === undefined
+              ? null
+              : await tx.consumeRescheduleRequest(
+                  hashToken(request.rescheduleRequestToken),
+                  eventType.id,
+                  deps.clock.now(),
+                );
+          const { id } = await tx.insert({
+            ...newBooking(
               request,
               { eventType, event, questions, location },
               { uid, key: key.data, hash, tokens: tokens.rows },
             ),
-          );
+            rescheduleRequestedFromId: requestedFrom,
+          });
           await tx.outbox('booking.created', {
             bookingId: id,
             hostId: eventType.ownerId,

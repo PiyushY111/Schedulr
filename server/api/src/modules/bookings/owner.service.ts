@@ -1,5 +1,4 @@
-import { addDays, parseZone, startOfLocalDay, toIsoUtc } from '@scheduler/scheduling';
-import type { LocalDate } from '@scheduler/scheduling';
+import { toIsoUtc } from '@scheduler/scheduling';
 import { resolveLocation } from '@scheduler/shared';
 import type {
   AttentionAction,
@@ -7,7 +6,6 @@ import type {
   BookingDetail,
   BookingEmailView,
   BookingListItem,
-  BookingTab,
   OwnerBookingsQuery,
 } from '@scheduler/shared';
 
@@ -15,13 +13,9 @@ import type { Clock } from '../../lib/clock';
 import { NotFoundError } from '../../lib/errors';
 
 import { decodeCursor, encodeCursor } from './cursor';
+import { listFilterOf, sortKeyOf } from './list-filter';
 import type { ManageService } from './manage.service';
-import type {
-  BookingEmailRow,
-  OwnerBookingRepository,
-  OwnerBookingRow,
-  OwnerListFilter,
-} from './owner.repository';
+import type { BookingEmailRow, OwnerBookingRepository, OwnerBookingRow } from './owner.repository';
 
 export interface OwnerBookingServiceDeps {
   repository: OwnerBookingRepository;
@@ -106,9 +100,6 @@ function emailOf(row: BookingEmailRow): BookingEmailView {
   };
 }
 
-const sortKeyOf = (tab: BookingTab, row: OwnerBookingRow) =>
-  toIsoUtc(tab === 'cancelled' ? (row.cancelledAt ?? row.start) : row.start);
-
 export function createOwnerBookingService({
   repository,
   manage,
@@ -122,7 +113,13 @@ export function createOwnerBookingService({
     ]);
     return {
       ...itemOf(row),
-      attendees: row.attendees.map(({ name, email, isGuest }) => ({ name, email, isGuest })),
+      attendees: row.attendees.map(({ id, name, email, isGuest, noShow }) => ({
+        id,
+        name,
+        email,
+        isGuest,
+        noShow,
+      })),
       answers: row.answers.map((answer) => ({ label: answer.labelSnapshot, value: answer.value })),
       meetingUrl: row.meetingUrl,
       ownerNotes: row.ownerNotes,
@@ -147,25 +144,12 @@ export function createOwnerBookingService({
   return {
     /** A tab of bookings, newest-relevant first, with a keyset cursor and per-tab counts. */
     async list(hostId: string, query: OwnerBookingsQuery) {
-      const zone = parseZone(await repository.ownerTimeZone(hostId));
-      const range =
-        query.from === undefined && query.to === undefined
-          ? undefined
-          : {
-              start: query.from === undefined ? 0 : startOfLocalDay(query.from as LocalDate, zone),
-              end:
-                query.to === undefined
-                  ? Number.MAX_SAFE_INTEGER
-                  : startOfLocalDay(addDays(query.to as LocalDate, 1), zone),
-            };
-      const filter: OwnerListFilter = {
+      const filter = listFilterOf(
         hostId,
-        now: clock.now(),
-        eventTypeId: query.eventTypeId,
-        range,
-        q: query.q,
-        needsAttention: query.needsAttention,
-      };
+        query,
+        await repository.ownerTimeZone(hostId),
+        clock.now(),
+      );
       const cursor = query.cursor === undefined ? undefined : decodeCursor(query.cursor, query.tab);
       const [rows, counts, attention] = await Promise.all([
         repository.page(query.tab, filter, cursor, query.limit),

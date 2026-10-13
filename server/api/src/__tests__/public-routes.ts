@@ -42,4 +42,9 @@ export const PUBLIC_ROUTES = new Set([
   'GET /integrations/google/callback',
   // CSP violation reports (Phase 8 M0): browsers send them without cookies; rate limited per IP.
   'POST /csp-reports',
+  // The follow-up's feedback page (Phase 10 M3): the FEEDBACK token in the path is the credential.
+  'GET /public/feedback/:token',
+  'POST /public/feedback/:token',
+  // "Pick a new time" prefill (Phase 10 M3): the RESCHEDULE_REQUEST token is the credential.
+  'GET /public/reschedule-requests/:token',
 ]);

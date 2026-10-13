@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import type { Prisma } from '@scheduler/db';
+import type { BookingEventType as HistoryType, BookingTokenPurpose, Prisma } from '@scheduler/db';
 import type { BookingEventPayload, BookingEventType } from '@scheduler/jobs';
 import { fromDbInstant, toDbInstant } from '@scheduler/scheduling';
 import type { EpochMs } from '@scheduler/scheduling';
@@ -64,6 +64,8 @@ export interface NewBooking {
   guests: string[];
   answers: { questionId: string; value: Prisma.InputJsonValue; labelSnapshot: string }[];
   tokens: { purpose: 'MANAGE' | 'ICS'; tokenHash: string; expiresAt: EpochMs }[];
+  /** Phase 10 M3 (D2): booked through the owner's "please pick a new time" link. */
+  rescheduleRequestedFromId?: string | null;
   /** Set for a reschedule: the new row continues the old one's chain (same UID and event). */
   chain?: {
     rescheduledFromId: string;
@@ -95,6 +97,37 @@ export interface BookingTx {
     change: { reason: string | null; by: 'owner' | 'invitee'; now: EpochMs },
   ): Promise<void>;
   outbox<T extends BookingEventType>(type: T, payload: BookingEventPayload<T>): Promise<void>;
+  /** Phase 10 M3: a link token for this booking (only the hash is stored). */
+  addToken(
+    bookingId: string,
+    token: { purpose: BookingTokenPurpose; tokenHash: string; expiresAt: EpochMs },
+  ): Promise<void>;
+  /** Phase 10 M3: one entry in the booking's history. */
+  addHistory(
+    bookingId: string,
+    type: HistoryType,
+    actor: 'owner' | 'invitee' | 'system',
+    detail?: Prisma.InputJsonValue,
+  ): Promise<void>;
+  /** Phase 10 M3: a new place, same time; bumps SEQUENCE and version (calendar update). */
+  changeLocation(
+    bookingId: string,
+    location: LocationSnapshot,
+    meetingUrl: string | null,
+  ): Promise<void>;
+  /** Phase 10 M3: false when the attendee is not one of this booking's. */
+  setNoShow(bookingId: string, attendeeId: string, noShow: boolean): Promise<boolean>;
+  /**
+   * Phase 10 M3 (D2): uses up a live RESCHEDULE_REQUEST token for this event type and returns the
+   * cancelled booking it came from; null for an unknown, used, expired or other event's token.
+   */
+  consumeRescheduleRequest(
+    tokenHash: string,
+    eventTypeId: string,
+    now: EpochMs,
+  ): Promise<string | null>;
+  /** Phase 10 M3: how many history entries of `type` (with `detail.audience`) exist. */
+  countHistory(bookingId: string, type: HistoryType, audience?: string): Promise<number>;
 }
 
 const confirmationSelect = {
@@ -157,7 +190,14 @@ export interface BookingRecord {
   cancelReason: string | null;
   cancelledBy: string | null;
   cancelledAt: EpochMs | null;
-  attendees: { name: string; email: string; isGuest: boolean; timeZone: string | null }[];
+  attendees: {
+    id: string;
+    name: string;
+    email: string;
+    isGuest: boolean;
+    timeZone: string | null;
+    noShow: boolean;
+  }[];
   answers: { questionId: string; value: Prisma.JsonValue; labelSnapshot: string }[];
 }
 
@@ -186,7 +226,7 @@ export const recordSelect = {
   host: { select: { name: true, username: true } },
   eventType: { select: { slug: true } },
   attendees: {
-    select: { name: true, email: true, isGuest: true, timeZone: true },
+    select: { id: true, name: true, email: true, isGuest: true, timeZone: true, noShow: true },
     orderBy: { isGuest: 'asc' },
   },
   answers: { select: { questionId: true, value: true, labelSnapshot: true } },
@@ -332,6 +372,7 @@ function bookingTx(tx: Prisma.TransactionClient): BookingTx {
           rescheduledFromId: booking.chain?.rescheduledFromId ?? null,
           externalEventId: booking.chain?.externalEventId ?? null,
           meetingUrl: booking.chain?.meetingUrl ?? null,
+          rescheduleRequestedFromId: booking.rescheduleRequestedFromId ?? null,
           idempotencyKey: booking.idempotencyKey,
           requestHash: booking.requestHash,
           attendees: {
@@ -420,6 +461,66 @@ function bookingTx(tx: Prisma.TransactionClient): BookingTx {
         data: { type, aggregateId: payload.bookingId, payload: payload },
       });
     },
+
+    async addToken(bookingId, { purpose, tokenHash, expiresAt }) {
+      await tx.bookingToken.create({
+        data: { bookingId, purpose, tokenHash, expiresAt: toDbInstant(expiresAt) },
+      });
+    },
+
+    async addHistory(bookingId, type, actor, detail) {
+      await tx.bookingEvent.create({
+        data: { bookingId, type, actor, ...(detail === undefined ? {} : { detail }) },
+      });
+    },
+
+    async changeLocation(bookingId, location, meetingUrl) {
+      await tx.booking.update({
+        where: { id: bookingId },
+        data: {
+          location: location as unknown as Prisma.InputJsonValue,
+          meetingUrl,
+          icsSequence: { increment: 1 },
+          version: { increment: 1 },
+        },
+      });
+    },
+
+    async consumeRescheduleRequest(tokenHash, eventTypeId, now) {
+      const { count } = await tx.bookingToken.updateMany({
+        where: {
+          tokenHash,
+          purpose: 'RESCHEDULE_REQUEST',
+          revokedAt: null,
+          expiresAt: { gt: toDbInstant(now) },
+          booking: { eventTypeId },
+        },
+        data: { revokedAt: toDbInstant(now) },
+      });
+      if (count === 0) return null;
+      const token = await tx.bookingToken.findUnique({
+        where: { tokenHash },
+        select: { bookingId: true },
+      });
+      return token?.bookingId ?? null;
+    },
+
+    async setNoShow(bookingId, attendeeId, noShow) {
+      const { count } = await tx.attendee.updateMany({
+        where: { id: attendeeId, bookingId },
+        data: { noShow },
+      });
+      return count > 0;
+    },
+
+    countHistory: (bookingId, type, audience) =>
+      tx.bookingEvent.count({
+        where: {
+          bookingId,
+          type,
+          ...(audience === undefined ? {} : { detail: { path: ['audience'], equals: audience } }),
+        },
+      }),
   };
 }
 

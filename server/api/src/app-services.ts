@@ -1,6 +1,7 @@
 import { createDateHolidaysProvider, createGoogleIdentityClient } from '@scheduler/integrations';
 import type { GoogleIdentityClient } from '@scheduler/integrations';
-import { nudgeRelay, QueueName } from '@scheduler/jobs';
+import { enqueueBookingEmail, enqueuePush, nudgeRelay, QueueName } from '@scheduler/jobs';
+import type { NotificationsQueueLike } from '@scheduler/jobs';
 import { createTokenCipher, parseKeyring } from '@scheduler/shared/crypto';
 import type { ApiEnv } from '@scheduler/shared/env';
 
@@ -10,6 +11,7 @@ import type { BackgroundTasks } from './lib/background';
 import { systemClock } from './lib/clock';
 import type { Clock } from './lib/clock';
 import { isSecureCookieEnv } from './lib/cookies';
+import { NotFoundError } from './lib/errors';
 import type { Logger } from './lib/logger';
 import { createCloudinaryMedia } from './lib/media/cloudinary-media';
 import { createFakeMedia } from './lib/media/fake-media';
@@ -47,16 +49,23 @@ import type { AvailabilityService } from './modules/availability/service';
 import { createAvailabilityService } from './modules/availability/service';
 import type { AvatarService } from './modules/avatar/avatar.service';
 import { createAvatarService } from './modules/avatar/avatar.service';
+import { createEditLocation } from './modules/bookings/actions/edit-location.service';
+import { createMarkNoShow } from './modules/bookings/actions/no-show.service';
+import { createRequestReschedule } from './modules/bookings/actions/request-reschedule.service';
+import { createResendConfirmation } from './modules/bookings/actions/resend-confirmation.service';
 import { createBookingRepository } from './modules/bookings/booking.repository';
-import { createBookingService } from './modules/bookings/booking.service';
 import type { BookingService, BookingServiceDeps } from './modules/bookings/booking.service';
-import type { BotGuard } from './modules/bookings/bot-guard';
+import { createBookingService } from './modules/bookings/booking.service';
 import { createBotGuard, disabledBotGuard } from './modules/bookings/bot-guard';
-import { createIcsService } from './modules/bookings/ics.service';
+import type { BotGuard } from './modules/bookings/bot-guard';
+import { createBookingExport } from './modules/bookings/export/export.service';
+import type { BookingExport } from './modules/bookings/export/export.service';
 import type { IcsService } from './modules/bookings/ics.service';
+import { createIcsService } from './modules/bookings/ics.service';
 import { createIdempotencyStore } from './modules/bookings/idempotency';
-import { createManageService } from './modules/bookings/manage.service';
 import type { ManageService, ManageServiceDeps } from './modules/bookings/manage.service';
+import { createManageService } from './modules/bookings/manage.service';
+import type { BookingActions } from './modules/bookings/owner.controller';
 import { createOwnerBookingRepository } from './modules/bookings/owner.repository';
 import { createOwnerBookingService } from './modules/bookings/owner.service';
 import type { OwnerBookingService } from './modules/bookings/owner.service';
@@ -71,6 +80,9 @@ import type { EventSettingsService } from './modules/event-types/event-settings.
 import { createEventTypeRepository } from './modules/event-types/event-types.repository';
 import { createEventTypeService } from './modules/event-types/event-types.service';
 import type { EventTypeService } from './modules/event-types/event-types.service';
+import { createFeedbackRepository } from './modules/feedback/feedback.repository';
+import type { FeedbackService } from './modules/feedback/feedback.service';
+import { createFeedbackService } from './modules/feedback/feedback.service';
 import { createGlobalRuleRepository } from './modules/global-rules/global-rule.repository';
 import { createGlobalRuleService } from './modules/global-rules/global-rules.service';
 import type { GlobalRuleService } from './modules/global-rules/global-rules.service';
@@ -88,6 +100,10 @@ import { createCalendarOAuthStateStore } from './modules/integrations/oauth-stat
 import type { CalendarSyncQueue, OAuthService } from './modules/integrations/oauth.service';
 import { createOAuthService } from './modules/integrations/oauth.service';
 import { createIntegrationsRepository } from './modules/integrations/repository';
+import { createNotificationTemplateRepository } from './modules/notification-templates/notification-template.repository';
+import { createNotificationTemplateService } from './modules/notification-templates/notification-templates.service';
+import type { NotificationTemplateService } from './modules/notification-templates/notification-templates.service';
+import { createPreviewBookingSource } from './modules/notification-templates/preview-booking';
 import { createOwnerCalendarRepository } from './modules/owner-calendar/repository';
 import { createOwnerCalendarService } from './modules/owner-calendar/service';
 import type { OwnerCalendarService } from './modules/owner-calendar/service';
@@ -99,10 +115,16 @@ import { createPublicService } from './modules/public/service';
 import type { PublicService } from './modules/public/service';
 import type { PublicProfileService } from './modules/public-profile/public-profile.service';
 import { createPublicProfileService } from './modules/public-profile/public-profile.service';
+import { createPushSubscriptionRepository } from './modules/push/push.repository';
+import type { PushService } from './modules/push/push.service';
+import { createPushService } from './modules/push/push.service';
 import { createQuestionRepository } from './modules/questions/repository';
 import type { QuestionRepository } from './modules/questions/repository';
 import { createQuestionService } from './modules/questions/service';
 import type { QuestionService } from './modules/questions/service';
+import { createRescheduleRequestRepository } from './modules/reschedule-requests/reschedule-requests.repository';
+import type { RescheduleRequestService } from './modules/reschedule-requests/reschedule-requests.service';
+import { createRescheduleRequestService } from './modules/reschedule-requests/reschedule-requests.service';
 import { createOverrideRepository } from './modules/schedules/overrides.repository';
 import { createOverrideService } from './modules/schedules/overrides.service';
 import type { OverrideService } from './modules/schedules/overrides.service';
@@ -151,8 +173,18 @@ export interface AppServices {
   ics: IcsService;
   manage: ManageService;
   ownerBookings: OwnerBookingService;
+  /** Phase 10 M3: request reschedule, no-show, edit location, resend; CSV export. */
+  bookingActions: BookingActions;
+  bookingExport: BookingExport;
+  /** Phase 10 M3: the built-in feedback page and the "pick a new time" link. */
+  feedback: FeedbackService;
+  rescheduleRequests: RescheduleRequestService;
+  /** Phase 10 M4: the owner's browser push subscriptions. */
+  push: PushService;
   /** Phase 7: reminder unsubscribe links (RFC 8058). */
   unsubscribe: UnsubscribeService;
+  /** Phase 10 M2: the owner's email wording, editor preview and reset. */
+  notificationTemplates: NotificationTemplateService;
   questionRepository: QuestionRepository;
   calendarOAuth: OAuthService;
   calendars: CalendarsService;
@@ -203,6 +235,13 @@ function calendarSyncQueueFrom(deps: AppDeps): CalendarSyncQueue {
     deps.calendarSyncQueue ?? deps.queues.find((q) => q.name === QueueName.CALENDAR_SYNC);
   if (queue !== undefined) return queue as CalendarSyncQueue;
   return { name: QueueName.CALENDAR_SYNC, add: () => Promise.resolve(undefined) };
+}
+
+/** Phase 10 M4: push jobs go to the worker; a stub queue when none was given (unit tests). */
+function notificationsQueueFrom(deps: AppDeps): NotificationsQueueLike {
+  const queue = deps.queues.find((q) => q.name === QueueName.NOTIFICATIONS);
+  if (queue !== undefined) return queue as unknown as NotificationsQueueLike;
+  return { name: QueueName.NOTIFICATIONS, add: () => Promise.resolve(undefined) };
 }
 
 /** Google sign-in is off unless both credentials are set (env schema enforces the pair). */
@@ -369,6 +408,35 @@ export function buildServices(deps: AppDeps): AppServices {
   };
 
   const manage = createManageService(bookingDeps);
+  const ownerBookingRepository = createOwnerBookingRepository(prisma);
+  const actionDeps = {
+    bookings: bookingRepository,
+    owned: async (hostId: string, uid: string) => {
+      const row = await ownerBookingRepository.findByUid(hostId, uid);
+      if (row === null) throw new NotFoundError('Booking not found');
+      return row;
+    },
+    clock,
+    cipher,
+    links: bookingDeps.links,
+    onAvailabilityChange,
+    afterCommit: bookingDeps.afterCommit,
+  };
+  const bookingActions: BookingActions = {
+    requestReschedule: createRequestReschedule(actionDeps),
+    markNoShow: createMarkNoShow(actionDeps),
+    editLocation: createEditLocation({
+      ...actionDeps,
+      meetReady: (ownerId) => integrations.meetReady(ownerId),
+    }),
+    resendConfirmation: createResendConfirmation({
+      ...actionDeps,
+      enqueueEmail: (payload) =>
+        enqueueBookingEmail(deps.emailQueue as Parameters<typeof enqueueBookingEmail>[0], payload),
+      limit: (bookingId) => enforce(rateLimits.ownerResendBooking, bookingId),
+      hostEmail: (hostId) => ownerBookingRepository.ownerEmail(hostId),
+    }),
+  };
   const holidayProvider = createDateHolidaysProvider();
   const vacations = createVacationService({
     vacations: createVacationRepository(prisma, logger),
@@ -432,12 +500,36 @@ export function buildServices(deps: AppDeps): AppServices {
     }),
     bookings: createBookingService(bookingDeps),
     manage,
+    bookingActions,
+    bookingExport: createBookingExport({ repository: ownerBookingRepository, clock }),
+    feedback: createFeedbackService({
+      repository: createFeedbackRepository(prisma, logger),
+      clock,
+    }),
+    push: createPushService({
+      repository: createPushSubscriptionRepository(prisma),
+      publicKey: env.VAPID_PUBLIC_KEY,
+      enqueueTest: (userId) => enqueuePush(notificationsQueueFrom(deps), { userId, kind: 'test' }),
+      testLimit: (userId) => enforce(rateLimits.ownerPushTestUser, userId),
+    }),
+    rescheduleRequests: createRescheduleRequestService({
+      repository: createRescheduleRequestRepository(prisma),
+      clock,
+    }),
     ownerBookings: createOwnerBookingService({
-      repository: createOwnerBookingRepository(prisma),
+      repository: ownerBookingRepository,
       manage,
       clock,
       ...(bookingDeps.afterCommit === undefined ? {} : { afterCommit: bookingDeps.afterCommit }),
     }),
+    notificationTemplates: (() => {
+      const repository = createNotificationTemplateRepository(prisma, logger);
+      return createNotificationTemplateService({
+        templates: repository,
+        bookings: createPreviewBookingSource(repository, env.WEB_PUBLIC_URL),
+        clock,
+      });
+    })(),
     unsubscribe: createUnsubscribeService({
       repository: createUnsubscribeRepository(prisma),
       secret: env.EMAIL_UNSUBSCRIBE_SECRET,

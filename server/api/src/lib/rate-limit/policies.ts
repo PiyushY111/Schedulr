@@ -48,6 +48,9 @@ export const POLICIES = {
   /** Reminder unsubscribe: open so an outage never blocks an opt-out. */
   emailUnsubscribeIp: policy('email-unsubscribe-ip', 30, 10 * MINUTE_MS, 'open'),
   cspReportsIp: policy('csp-reports-ip', 30, MINUTE_MS, 'open'),
+  /** Phase 10 M3: the built-in feedback page, by token hash and by IP. */
+  publicFeedbackToken: policy('public-feedback-token', 10, 10 * MINUTE_MS, 'closed'),
+  publicFeedbackIp: policy('public-feedback-ip', 30, 10 * MINUTE_MS, 'closed'),
   /** Reserved for Phase 9 Google push callbacks (keyed by channel ID). */
   webhooksIn: policy('webhooks-in', 120, MINUTE_MS, 'closed'),
 
@@ -57,6 +60,12 @@ export const POLICIES = {
   ownerCalendarConnectUser: policy('owner-calendar-connect-user', 10, HOUR_MS, 'open'),
   /** "Refresh now": each enqueues an import per calendar. */
   ownerCalendarRefreshUser: policy('owner-calendar-refresh-user', 2, MINUTE_MS, 'open'),
+  /** Phase 10 M2: the template editor's live preview (debounced, but it renders a whole email). */
+  ownerTemplatePreviewUser: policy('owner-template-preview-user', 60, MINUTE_MS, 'open'),
+  /** Phase 10 M3: "Resend confirmation" sends real mail; keyed by booking. */
+  ownerResendBooking: policy('owner-resend-booking', 3, HOUR_MS, 'closed'),
+  /** Phase 10 M4: "Send test" pushes to every device of the owner. */
+  ownerPushTestUser: policy('owner-push-test-user', 5, MINUTE_MS, 'open'),
 } as const satisfies Record<string, RateLimitPolicy>;
 
 export type PolicyName = keyof typeof POLICIES;
