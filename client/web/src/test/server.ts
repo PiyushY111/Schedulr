@@ -1,7 +1,11 @@
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 
-import { DEFAULT_DIGEST_SETTINGS, DEFAULT_NOTIFICATION_CHANNELS } from '@scheduler/shared';
+import {
+  DEFAULT_DIGEST_SETTINGS,
+  DEFAULT_EMAIL_TRACKING,
+  DEFAULT_NOTIFICATION_CHANNELS,
+} from '@scheduler/shared';
 
 import { API, failure, janeProfilePage, janePublic, noIntegrations, owner } from './fixtures.ts';
 
@@ -54,6 +58,8 @@ export const defaultHandlers = [
       data: {
         channels: DEFAULT_NOTIFICATION_CHANNELS,
         ...DEFAULT_DIGEST_SETTINGS,
+        emailTracking: DEFAULT_EMAIL_TRACKING,
+        trackingAvailable: false,
         timeZone: 'Asia/Kolkata',
       },
     }),

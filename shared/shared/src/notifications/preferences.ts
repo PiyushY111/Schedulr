@@ -4,6 +4,8 @@ import { isoWeekdaySchema } from '../schemas/schedule';
 
 import { notificationChannelsSchema } from './channels';
 import type { NotificationChannels } from './channels';
+import { emailTrackingSchema } from './tracking';
+import type { EmailTrackingSettings } from './tracking';
 
 /** `HH:mm` on a 15-minute step (00:00 … 23:45): when a digest goes out, in the owner's zone. */
 export const digestLocalTimeSchema = z
@@ -24,12 +26,17 @@ export type DigestSettings = z.infer<typeof digestSettingsSchema>;
 /** `PUT /notification-preferences`: every setting, replaced as a whole. */
 export const notificationPreferencesSchema = digestSettingsSchema.extend({
   channels: notificationChannelsSchema,
+  /** Phase 10 M8: open/click tracking per kind of email (all off by default). */
+  emailTracking: emailTrackingSchema,
 });
 export type NotificationPreferencesInput = z.infer<typeof notificationPreferencesSchema>;
 
 /** `GET /notification-preferences`; `timeZone` is the owner's zone the local times are in. */
 export interface NotificationPreferencesView extends DigestSettings {
   channels: NotificationChannels;
+  emailTracking: EmailTrackingSettings;
+  /** EMAIL_TRACKING_ENABLED: false hides the tracking switches (they would do nothing). */
+  trackingAvailable: boolean;
   timeZone: string;
 }
 

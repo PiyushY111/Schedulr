@@ -5,6 +5,7 @@ import { axe } from 'vitest-axe';
 
 import {
   DEFAULT_DIGEST_SETTINGS,
+  DEFAULT_EMAIL_TRACKING,
   DEFAULT_NOTIFICATION_CHANNELS,
   TEMPLATE_SLOTS,
 } from '@scheduler/shared';
@@ -20,12 +21,14 @@ const PATH = '/app/settings/notifications';
 const stored: NotificationPreferencesView = {
   channels: DEFAULT_NOTIFICATION_CHANNELS,
   ...DEFAULT_DIGEST_SETTINGS,
+  emailTracking: DEFAULT_EMAIL_TRACKING,
+  trackingAvailable: true,
   timeZone: 'Asia/Kolkata',
 };
 
 const saved: unknown[] = [];
 
-function serve({ failSave = false } = {}) {
+function serve({ failSave = false, trackingAvailable = true } = {}) {
   saved.length = 0;
   server.use(
     http.get(`${API}/notification-templates`, () =>
@@ -43,14 +46,16 @@ function serve({ failSave = false } = {}) {
     ),
     http.get(`${API}/push/subscriptions`, () => HttpResponse.json(ok([]))),
     http.get(`${API}/push/public-key`, () => HttpResponse.json(ok({ publicKey: null }))),
-    http.get(`${API}/notification-preferences`, () => HttpResponse.json(ok(stored))),
+    http.get(`${API}/notification-preferences`, () =>
+      HttpResponse.json(ok({ ...stored, trackingAvailable })),
+    ),
     http.put(`${API}/notification-preferences`, async ({ request }) => {
       const body = (await request.json()) as Record<string, unknown>;
       saved.push(body);
       if (failSave) {
         return HttpResponse.json(failure('INTERNAL', 'Something went wrong'), { status: 500 });
       }
-      return HttpResponse.json(ok({ ...body, timeZone: 'Asia/Kolkata' }));
+      return HttpResponse.json(ok({ ...body, trackingAvailable, timeZone: 'Asia/Kolkata' }));
     }),
   );
 }
@@ -86,6 +91,7 @@ describe('booking alerts', () => {
       expect(lastSaved()).toEqual({
         channels: { ...DEFAULT_NOTIFICATION_CHANNELS, cancelled: { email: false, push: true } },
         ...DEFAULT_DIGEST_SETTINGS,
+        emailTracking: DEFAULT_EMAIL_TRACKING,
       });
     });
     expect(
@@ -166,5 +172,42 @@ describe('daily agenda and weekly summary', () => {
     await screen.findByRole('region', { name: 'Weekly summary' });
 
     expect((await axe(container)).violations).toEqual([]);
+  });
+});
+
+describe('email tracking (Phase 10 M8)', () => {
+  it('offers a switch per kind of email, all off by default', async () => {
+    renderRoute(PATH);
+    const tracking = await screen.findByRole('region', { name: 'Open and click tracking' });
+
+    for (const name of ['Track booking emails', 'Track reminders', 'Track digests']) {
+      expect(within(tracking).getByRole('switch', { name })).not.toBeChecked();
+    }
+    expect(within(tracking).getByText(/approximate/i)).toBeInTheDocument();
+  });
+
+  it('saves one kind right away and never sends the read-only flag back', async () => {
+    const { user } = renderRoute(PATH);
+    const tracking = await screen.findByRole('region', { name: 'Open and click tracking' });
+
+    await user.click(within(tracking).getByRole('switch', { name: 'Track reminders' }));
+
+    await waitFor(() => {
+      expect(lastSaved()).toMatchObject({
+        emailTracking: { TRANSACTIONAL: false, REMINDER: true, DIGEST: false },
+      });
+    });
+    expect(lastSaved()).not.toHaveProperty('trackingAvailable');
+    expect(within(tracking).getByRole('switch', { name: 'Track reminders' })).toBeChecked();
+  });
+
+  it('is hidden when tracking is not enabled on the server', async () => {
+    serve({ trackingAvailable: false });
+    renderRoute(PATH);
+    await screen.findByRole('region', { name: 'Weekly summary' });
+
+    expect(
+      screen.queryByRole('region', { name: 'Open and click tracking' }),
+    ).not.toBeInTheDocument();
   });
 });

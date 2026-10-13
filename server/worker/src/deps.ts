@@ -9,6 +9,7 @@ import {
   createReminderScheduler,
   createSendEmail,
   createSendLockProbe,
+  createEmailTracker,
   createTemplateCustomizer,
   templateRenderer,
 } from '@scheduler/email-engine';
@@ -41,6 +42,7 @@ import { createAdminEmailJobs } from './mail/admin-email';
 import { createAdminEmailRepository } from './mail/admin-email.repository';
 import { createAttentionNotifier } from './mail/attention-email';
 import { createNotificationTemplateRepository } from './mail/notification-template.repository';
+import { createTrackingPolicy } from './mail/tracking-policy.repository';
 import {
   createEmailProcessor,
   createMaintenanceProcessor,
@@ -59,6 +61,8 @@ import { createCalendarWriteProcessor } from './processors/calendar-write/proces
 import { createDestinationRepository } from './processors/calendar-write/repository';
 import { createDigestJobs } from './processors/digests/digests';
 import { createDigestRepository } from './processors/digests/digests.repository';
+import { createEmailRetention } from './processors/email-retention/email-retention';
+import { createEmailRetentionRepository } from './processors/email-retention/email-retention.repository';
 import { createAlertNotifier } from './processors/email-stats/alert-notifier';
 import { createEmailStats } from './processors/email-stats/email-stats';
 import { createEmailStatsRepository } from './processors/email-stats/email-stats.repository';
@@ -77,6 +81,7 @@ import {
   registerOutboxRelay,
   registerDigestReconcile,
   registerEmailStatsRollup,
+  registerEmailRetention,
   registerPushCleanup,
   registerSchedulers,
 } from './schedulers/register';
@@ -169,6 +174,17 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
     customizer: createTemplateCustomizer({
       lookup: createNotificationTemplateRepository(prisma),
     }),
+    // Phase 10 M8: open/click tracking behind EMAIL_TRACKING_ENABLED, then per owner and category.
+    tracker:
+      env.EMAIL_TRACKING_ENABLED && env.EMAIL_TRACKING_SECRET !== undefined
+        ? createEmailTracker({
+            policy: createTrackingPolicy(prisma),
+            keys: { active: env.EMAIL_TRACKING_SECRET },
+            apiUrl: env.API_PUBLIC_URL,
+            webUrl: env.WEB_PUBLIC_URL,
+            clock,
+          })
+        : undefined,
   });
   const reminderStore = createPrismaReminderStore(prisma);
   const reminderScheduler = createReminderScheduler({
@@ -314,6 +330,12 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
         clock,
         logger,
       }),
+      emailRetention: createEmailRetention({
+        repository: createEmailRetentionRepository(prisma),
+        retentionDays: env.EMAIL_BODY_RETENTION_DAYS,
+        clock,
+        logger,
+      }),
       digests: createDigestJobs({
         repository: createDigestRepository(prisma),
         sendEmail,
@@ -375,6 +397,7 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
     await registerSchedulers(maintenanceQueue, logger);
     await registerDigestReconcile(maintenanceQueue, logger);
     await registerEmailStatsRollup(maintenanceQueue, logger);
+    await registerEmailRetention(maintenanceQueue, logger);
     await registerOutboxRelay(queueFor(QueueName.DOMAIN_EVENTS) as unknown as Queue, logger);
     await registerEmailSweeper(queueFor(QueueName.EMAIL) as unknown as Queue, logger);
     await registerReminderRecovery(queueFor(QueueName.REMINDERS) as unknown as Queue, logger);

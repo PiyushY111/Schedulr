@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 import { buildMime } from '@scheduler/email-engine';
 import type { MimeSource } from '@scheduler/email-engine';
+import { rewriteForTracking } from '@scheduler/email-engine/tracking';
 
 import { DkimSignError, signMessage } from '../sign';
 import type { DkimKey } from '../sign';
@@ -99,6 +100,30 @@ describe('signMessage', () => {
       expect.arrayContaining(['list-unsubscribe', 'list-unsubscribe-post', 'feedback-id']),
     );
     expect(signature).not.toMatch(/;\s*l=/);
+  });
+
+  it('verifies a tracked message: the rewrite happens before signing (Phase 10 M8)', async () => {
+    const { html } = rewriteForTracking(
+      '<html><body><p>Soon</p><a href="https://meet.google.com/abc-defg-hij">Join</a></body></html>',
+      {
+        skipOrigins: ['https://scheduler.example.com', 'https://api.example.com'],
+        clickUrl: (index) => `https://api.example.com/api/v1/email/t/c/tok${String(index)}`,
+        pixelUrl: 'https://api.example.com/api/v1/email/t/o/pix.gif',
+      },
+    );
+    const tracked = await buildMime(
+      { ...source, htmlBody: html },
+      {
+        date: SIGN_TIME.getTime(),
+        defaultFromName: 'Scheduler',
+        apiUrl: 'https://api.example.com',
+      },
+    );
+
+    const signed = signMessage(tracked, [rsaKey()], SIGN_TIME);
+
+    expect(await statusOf(signed)).toEqual(['pass']);
+    expect(signed.toString()).toContain('/api/v1/email/t/c/tok0');
   });
 
   it('fails verification when the body is tampered with', async () => {

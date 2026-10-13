@@ -241,3 +241,25 @@ export async function registerEmailStatsRollup(
     'Registered the email stats rollup',
   );
 }
+
+export const EMAIL_RETENTION_SCHEDULER_ID = 'email:retention';
+
+/** Phase 10 M8 (D7): drop email bodies past EMAIL_BODY_RETENTION_DAYS, daily at 03:30 UTC. */
+export async function registerEmailRetention(
+  maintenanceQueue: Pick<Queue, 'upsertJobScheduler'>,
+  logger: Logger,
+): Promise<void> {
+  await maintenanceQueue.upsertJobScheduler(
+    EMAIL_RETENTION_SCHEDULER_ID,
+    { pattern: '30 3 * * *', tz: 'UTC' },
+    {
+      name: 'email-body-retention',
+      data: {},
+      opts: { removeOnComplete: true, removeOnFail: 100 },
+    },
+  );
+  logger.info(
+    { scheduler: EMAIL_RETENTION_SCHEDULER_ID },
+    'Registered the email body retention job',
+  );
+}

@@ -9,6 +9,7 @@ import {
 
 const valid = {
   channels: DEFAULT_NOTIFICATION_CHANNELS,
+  emailTracking: { TRANSACTIONAL: false, REMINDER: true, DIGEST: false },
   agendaEnabled: true,
   agendaLocalTime: '07:30',
   agendaSkipEmpty: true,

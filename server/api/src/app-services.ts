@@ -161,6 +161,9 @@ import { createSessionCache } from './modules/sessions/session.cache';
 import { createSessionRepository } from './modules/sessions/session.repository';
 import { createSessionService } from './modules/sessions/session.service';
 import type { SessionService } from './modules/sessions/session.service';
+import { createTrackingRepository } from './modules/tracking/tracking.repository';
+import { createTrackingService } from './modules/tracking/tracking.service';
+import type { TrackingService } from './modules/tracking/tracking.service';
 import { createVacationRepository } from './modules/vacations/vacation.repository';
 import type { VacationService } from './modules/vacations/vacations.service';
 import { createVacationService } from './modules/vacations/vacations.service';
@@ -218,6 +221,8 @@ export interface AppServices {
   };
   /** Phase 7: reminder unsubscribe links (RFC 8058). */
   unsubscribe: UnsubscribeService;
+  /** Phase 10 M8: the open pixel and click redirects of tracked emails. */
+  tracking: TrackingService;
   /** Phase 10 M2: the owner's email wording, editor preview and reset. */
   notificationTemplates: NotificationTemplateService;
   questionRepository: QuestionRepository;
@@ -411,6 +416,7 @@ export function buildServices(deps: AppDeps): AppServices {
     repository: createNotificationPreferencesRepository(prisma),
     syncDigests: (userId, input) => syncDigestSchedulers(maintenanceQueue, userId, input),
     logger,
+    trackingAvailable: env.EMAIL_TRACKING_ENABLED,
   });
   const media = deps.media ?? selectMedia(env, logger);
   const views = createUserViews((publicId, version) => media.deliveryUrl(publicId, version));
@@ -591,6 +597,17 @@ export function buildServices(deps: AppDeps): AppServices {
     unsubscribe: createUnsubscribeService({
       repository: createUnsubscribeRepository(prisma),
       secret: env.EMAIL_UNSUBSCRIBE_SECRET,
+    }),
+    tracking: createTrackingService({
+      repository: createTrackingRepository(prisma),
+      keys:
+        env.EMAIL_TRACKING_SECRET === undefined
+          ? null
+          : {
+              active: env.EMAIL_TRACKING_SECRET,
+              previous: env.EMAIL_TRACKING_SECRET_PREVIOUS,
+            },
+      clock,
     }),
     questions: createQuestionService(questionRepository),
     publicPages: createPublicService({

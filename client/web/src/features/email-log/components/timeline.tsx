@@ -2,12 +2,12 @@ import type { EmailEventView } from '@scheduler/shared';
 
 import { formatRelative, formatStamp } from '../lib/format.ts';
 import type { Display } from '../lib/format.ts';
-import { eventLabel } from '../lib/labels.ts';
+import { approximateReasonLabel, eventLabel } from '../lib/labels.ts';
 
 const str = (value: unknown) =>
   typeof value === 'string' || typeof value === 'number' ? String(value) : null;
 
-/** The detail lines worth showing for an event (SMTP code, MX, next attempt, DSN status). */
+/** The detail lines worth showing (SMTP code, MX, next attempt, DSN status, tracking source). */
 function facts(event: EmailEventView, display: Display): [string, string][] {
   const detail = event.detail ?? {};
   const next = str(detail.nextAttemptAt);
@@ -16,6 +16,11 @@ function facts(event: EmailEventView, display: Display): [string, string][] {
     ['Status code', str(detail.enhancedStatus)],
     ['Mail server', str(detail.mxHost)],
     ['Next attempt', next === null ? null : formatStamp(next, display)],
+    // Phase 10 M8: an open/click that was probably not the recipient.
+    [
+      'Likely',
+      detail.approximate === true ? approximateReasonLabel(str(detail.reason) ?? '') : null,
+    ],
   ];
   return rows.filter((row): row is [string, string] => row[1] !== null);
 }

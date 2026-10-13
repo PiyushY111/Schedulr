@@ -58,6 +58,7 @@ import { rescheduleRequestRoutes } from './modules/reschedule-requests/reschedul
 import { createOverridesController } from './modules/schedules/overrides.controller';
 import { createSchedulesController } from './modules/schedules/schedules.controller';
 import { schedulesRoutes } from './modules/schedules/schedules.routes';
+import { trackingRoutes } from './modules/tracking/tracking.routes';
 import { createVacationsController } from './modules/vacations/vacations.controller';
 import { vacationsRoutes } from './modules/vacations/vacations.routes';
 
@@ -75,7 +76,7 @@ const userKey = (req: { auth?: { userId: string } }) => req.auth?.userId ?? 'ano
 
 /**
  * Everything under /api/v1. Secure by default: only the routers mounted before the owner guard
- * (`/meta`, `/auth/*`, `/public/*`, `/email/unsubscribe/*`, `/csp-reports`) are reachable
+ * (`/meta`, `/auth/*`, `/public/*`, `/email/unsubscribe/*`, `/email/t/*`, `/csp-reports`) are reachable
  * anonymously; every other path, including unknown ones, needs the owner session and a CSRF
  * token for unsafe methods. Attach nested routers with `mount()` so the route audit
  * (route-audit.test.ts) can see them; every anonymous route also needs its own rate limit
@@ -145,6 +146,8 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
     '/email',
     unsubscribeRoutes(createUnsubscribeController(services.unsubscribe), limits.emailUnsubscribeIp),
   );
+  // Open pixel and click redirects (Phase 10 M8): the signed token names a stored link.
+  mount(router, '/email', trackingRoutes(services.tracking, limits.emailTrackingIp, deps.logger));
   // Browsers POST violation reports here (Phase 8 M0): no cookies, no CSRF token.
   mount(router, '/', cspReportRoutes(services.cspReports, limits.cspReportsIp));
   // Google redirects here; outcomes are redirects to the web app (see integrationsCallbackRoutes).

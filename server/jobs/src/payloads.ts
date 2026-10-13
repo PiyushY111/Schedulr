@@ -125,6 +125,8 @@ export const jobPayloadSchemas = {
     'digest-reconcile': z.strictObject({}),
     /** Phase 10 M7, every 15 min: today's and yesterday's stats, then the alert rules. */
     'email-stats-rollup': z.strictObject({}),
+    /** Phase 10 M8, daily: drop HTML/text bodies past EMAIL_BODY_RETENTION_DAYS. */
+    'email-body-retention': z.strictObject({}),
   },
   'domain-events': {
     relay: z.strictObject({}),

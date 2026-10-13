@@ -54,6 +54,24 @@ describe('prisma email store', () => {
     expect(events).toMatchObject([{ type: 'QUEUED', detail: { via: 'test' } }]);
   });
 
+  it('stores the tracking flag and the click targets with the message (Phase 10 M8)', async () => {
+    const links = [
+      { index: 0, url: 'https://meet.google.com/abc-defg-hij' },
+      { index: 1, url: 'https://example.org/docs?a=1&b=2' },
+    ];
+
+    const ref = await h.store.insertMessage(newMessage({ trackingEnabled: true, links }), {
+      type: 'QUEUED',
+    });
+
+    const row = await h.prisma.emailMessage.findUniqueOrThrow({
+      where: { id: ref.id },
+      select: { trackingEnabled: true, links: { orderBy: { index: 'asc' } } },
+    });
+    expect(row.trackingEnabled).toBe(true);
+    expect(row.links.map(({ index, url }) => ({ index, url }))).toEqual(links);
+  });
+
   it('stores a resend link and the raw headers of a sent message (Phase 10 M6)', async () => {
     const { store } = h;
     const original = await store.insertMessage(newMessage(), { type: 'QUEUED' });

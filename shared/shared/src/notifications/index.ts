@@ -45,5 +45,14 @@ export type {
   TemplateUpsert,
   TemplateVariableView,
 } from './templates';
+export {
+  DEFAULT_EMAIL_TRACKING,
+  emailTrackingSchema,
+  parseStoredTracking,
+  storedTrackingOf,
+  TRACKABLE_EMAIL_CATEGORIES,
+  trackingEnabledFor,
+} from './tracking';
+export type { EmailTrackingSettings, TrackableEmailCategory } from './tracking';
 export { pushSubscriptionSchema, pushUnsubscribeSchema } from './push';
 export type { PushDeviceView, PushPublicKeyView, PushSubscriptionInput } from './push';

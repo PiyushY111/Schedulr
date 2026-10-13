@@ -118,13 +118,18 @@ const deliverySelect = {
 
 export function createPrismaEmailStore(prisma: PrismaClient): EmailStore {
   return {
-    async insertMessage(message, event) {
+    async insertMessage({ links = [], trackingEnabled = false, ...message }, event) {
       try {
+        // Phase 10 M8: tracked links go in with the message (one insert, one transaction).
         const created = await prisma.emailMessage.create({
           data: {
             ...message,
+            trackingEnabled,
             nextAttemptAt: toDate(message.nextAttemptAt),
             events: { create: { type: event.type, ...detailOf(event.detail) } },
+            ...(links.length === 0
+              ? {}
+              : { links: { create: links.map((link) => ({ ...link })) } }),
           },
           select: { id: true, status: true },
         });

@@ -1,6 +1,7 @@
 import {
   BookingAlertsSection,
   DigestSection,
+  EmailTrackingSection,
 } from '../../../features/notification-preferences/components/notification-preferences.tsx';
 import { TemplatesOverview } from '../../../features/notification-templates/components/templates-overview.tsx';
 import { PushSettings } from '../../../features/push/components/push-settings.tsx';
@@ -8,7 +9,7 @@ import { useDocumentTitle } from '../../../lib/use-document-title.ts';
 
 /**
  * `/app/settings/notifications` (Phase 10): booking alerts and digests (M5), browser
- * notifications (M4) and email wording (M2).
+ * notifications (M4), email wording (M2) and open/click tracking (M8).
  */
 export function NotificationsSettings() {
   useDocumentTitle('Notifications');
@@ -22,6 +23,7 @@ export function NotificationsSettings() {
       <PushSettings />
       <DigestSection />
       <TemplatesOverview />
+      <EmailTrackingSection />
     </div>
   );
 }

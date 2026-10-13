@@ -6,6 +6,7 @@ import { useNotificationPreferences } from '../api.ts';
 
 import { BookingAlerts } from './booking-alerts.tsx';
 import { DigestSettings } from './digest-settings.tsx';
+import { EmailTracking } from './email-tracking.tsx';
 
 /** Loads the preferences once for the booking-alert and digest sections. */
 function usePreferencesSection() {
@@ -27,4 +28,10 @@ export function DigestSection() {
   const { data } = usePreferencesSection();
   // The booking-alert section above shows the loading and error states once.
   return data === undefined ? null : <DigestSettings preferences={data} />;
+}
+
+/** Phase 10 M8: only when the server has tracking enabled (otherwise the switches do nothing). */
+export function EmailTrackingSection() {
+  const { data } = usePreferencesSection();
+  return data?.trackingAvailable === true ? <EmailTracking preferences={data} /> : null;
 }

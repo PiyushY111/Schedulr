@@ -71,4 +71,8 @@ describe('alert pushes and the stats rollup (Phase 10 M7)', () => {
   it('the rollup is a maintenance job without data', () => {
     expect(parseJobPayload(QueueName.MAINTENANCE, 'email-stats-rollup', {})).toEqual({});
   });
+
+  it('the body retention is a maintenance job without data (Phase 10 M8)', () => {
+    expect(parseJobPayload(QueueName.MAINTENANCE, 'email-body-retention', {})).toEqual({});
+  });
 });

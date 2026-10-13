@@ -19,6 +19,8 @@ import type {
 } from './ports';
 import { providerGroupOf } from './stats/provider-group';
 import { isSuppressed } from './suppression';
+import type { RewriteResult } from './tracking/rewrite';
+import type { EmailTracker, TrackInput } from './tracking/tracker';
 import type { EmailCategory, EmailStatus } from './types';
 
 export interface SendEmailInput<K extends TemplateKey> {
@@ -61,6 +63,8 @@ export interface SendEmailDeps {
   sender: { fromEmail: string; fromName: string; domain: string };
   /** Phase 10 M2: the owner's wording for booking emails; without it, always the built-in. */
   customizer?: Pick<TemplateCustomizer, 'customize'> | undefined;
+  /** Phase 10 M8: optional open/click tracking; without it, mail is never tracked. */
+  tracker?: EmailTracker | undefined;
 }
 
 export type SendEmail = <K extends TemplateKey>(
@@ -83,7 +87,7 @@ const deduped = ({ id, status }: MessageRef): SendEmailResult => ({
  * its result and the message stays QUEUED; the outbox sweeper enqueues it within a minute or two.
  */
 export function createSendEmail(deps: SendEmailDeps): SendEmail {
-  const { store, queue, renderer, clock, logger, sender, customizer } = deps;
+  const { store, queue, renderer, clock, logger, sender, customizer, tracker } = deps;
 
   async function insertOnce(
     message: NewMessage,
@@ -117,6 +121,20 @@ export function createSendEmail(deps: SendEmailDeps): SendEmail {
     );
   }
 
+  /** A failed lookup never holds mail back: it goes out untracked (Phase 10 M8). */
+  async function track(input: TrackInput): Promise<RewriteResult | null> {
+    if (tracker === undefined) return null;
+    try {
+      return await tracker.apply(input);
+    } catch (error) {
+      logger.error(
+        { err: error, messageId: input.messageId },
+        'Could not decide email tracking; sending this message untracked',
+      );
+      return null;
+    }
+  }
+
   return async function sendEmail(input) {
     renderer.parse(input.template, input.data);
     const expected = renderer.categoryOf(input.template);
@@ -148,6 +166,15 @@ export function createSendEmail(deps: SendEmailDeps): SendEmail {
     const status = suppressed ? 'SUPPRESSED' : 'QUEUED';
     const sendAt = input.sendAt?.getTime() ?? now;
     const id = randomUUID();
+    const tracked = suppressed
+      ? null
+      : await track({
+          messageId: id,
+          category: input.category,
+          bookingId: input.bookingId,
+          to: input.to.email,
+          html: rendered.html,
+        });
     const stored = await insertOnce(
       {
         id,
@@ -163,7 +190,7 @@ export function createSendEmail(deps: SendEmailDeps): SendEmail {
         dedupeKey: input.dedupeKey ?? null,
         status,
         nextAttemptAt: suppressed ? null : sendAt,
-        htmlBody: rendered.html,
+        htmlBody: tracked?.html ?? rendered.html,
         textBody: rendered.text,
         icsMethod: input.calendar?.method ?? null,
         icsBody: input.calendar?.ics ?? null,
@@ -171,6 +198,8 @@ export function createSendEmail(deps: SendEmailDeps): SendEmail {
         bookingId: input.bookingId ?? null,
         resentFromId: input.resentFromId ?? null,
         providerGroup: providerGroupOf(input.to.email),
+        trackingEnabled: tracked !== null,
+        links: tracked?.links ?? [],
       },
       firstEventOf(status, custom),
     );

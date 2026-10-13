@@ -9,7 +9,8 @@
     "./unsubscribe": "./src/unsubscribe-token.ts",
     "./reminder-store": "./src/store/prisma-reminder-store.ts",
     "./custom-templates": "./src/custom-templates/index.ts",
-    "./customization": "./src/customization/index.ts"
+    "./customization": "./src/customization/index.ts",
+    "./tracking": "./src/tracking/index.ts"
   },
   "scripts": {
     "lint": "eslint .",

@@ -97,6 +97,36 @@ describe('message detail', () => {
     expect(within(timeline).getByText(/Opened \(approximate\)/)).toBeInTheDocument();
   });
 
+  it('says why an open or click may not be a person (Phase 10 M8)', async () => {
+    const event = (id: string, type: string, minute: number, extra: Record<string, unknown>) => ({
+      id,
+      type,
+      at: `2026-10-12T05:${String(minute).padStart(2, '0')}:00.000Z`,
+      summary: null,
+      detail: extra,
+    });
+    serve(
+      detail({
+        events: [
+          event('o1', 'OPENED', 0, { approximate: true, reason: 'gmail_image_proxy' }),
+          event('c1', 'CLICKED', 1, {
+            index: 0,
+            approximate: true,
+            reason: 'prefetch_on_delivery',
+          }),
+          event('o2', 'OPENED', 2, { approximate: false }),
+        ],
+      }),
+    );
+    renderRoute(PATH);
+    const timeline = await screen.findByRole('list', { name: 'Delivery timeline' });
+
+    const items = within(timeline).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('Gmail image proxy');
+    expect(items[1]).toHaveTextContent('Security scanner (right after sending)');
+    expect(items[2]).not.toHaveTextContent('Likely');
+  });
+
   it('shows the raw headers on their tab, with a copy button', async () => {
     const { user } = renderRoute(PATH);
     await screen.findByRole('heading', { name: 'Confirmed: Intro with Asha Rao' });

@@ -20,6 +20,8 @@ export interface MaintenanceJobs {
   };
   /** Phase 10 M7: the 15-minute stats rollup and alert evaluation. */
   emailStats?: { rollup: () => Promise<unknown> };
+  /** Phase 10 M8: the nightly email body retention. */
+  emailRetention?: { run: () => Promise<unknown> };
 }
 
 export function createMaintenanceProcessor(redis: Redis, jobs: MaintenanceJobs = {}): JobProcessor {
@@ -106,6 +108,10 @@ export function createMaintenanceProcessor(redis: Redis, jobs: MaintenanceJobs =
 
     if (job.name === 'email-stats-rollup' && jobs.emailStats !== undefined) {
       return jobs.emailStats.rollup();
+    }
+
+    if (job.name === 'email-body-retention' && jobs.emailRetention !== undefined) {
+      return jobs.emailRetention.run();
     }
 
     if (jobs.digests !== undefined) {

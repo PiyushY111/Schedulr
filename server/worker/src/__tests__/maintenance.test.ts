@@ -1,6 +1,6 @@
 import type { Job } from 'bullmq';
 import type { Redis } from 'ioredis';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PrismaClient } from '@scheduler/db';
 import { createOwner, flushTestRedis, truncateAll } from '@scheduler/testing';
@@ -178,6 +178,19 @@ describe('maintenance processor', () => {
 
     const result = await processor(mockJob, { prisma, logger: silentLogger });
     expect(result).toEqual({ status: 'unknown_job' });
+  });
+
+  it('email-body-retention runs the retention job (Phase 10 M8)', async () => {
+    const run = vi.fn(() => Promise.resolve({ purged: 3 }));
+    const processor = createMaintenanceProcessor(redis, { emailRetention: { run } });
+
+    const result = await processor({ name: 'email-body-retention', data: {} } as Job, {
+      prisma,
+      logger: silentLogger,
+    });
+
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({ purged: 3 });
   });
 
   it('availability-invalidate bumps the host version (the backup of the API bump)', async () => {

@@ -38,6 +38,10 @@ export const PUBLIC_ROUTES = new Set([
   // POSTs come from mail providers without cookies, so no CSRF; rate limited per IP.
   'GET /email/unsubscribe/:token',
   'POST /email/unsubscribe/:token',
+  // Open/click tracking (Phase 10 M8): the HMAC token names a stored link (no open redirect);
+  // the pixel always answers the same GIF; rate limited per IP.
+  'GET /email/t/o/:token.gif',
+  'GET /email/t/c/:token',
   // Google Calendar connect (Phase 5 M3): single-use state bound to the signed-in owner.
   'GET /integrations/google/callback',
   // CSP violation reports (Phase 8 M0): browsers send them without cookies; rate limited per IP.

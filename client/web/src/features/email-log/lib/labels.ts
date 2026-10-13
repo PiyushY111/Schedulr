@@ -59,6 +59,19 @@ export const EVENT_LABELS: Record<string, string> = {
 
 export const eventLabel = (type: string) => EVENT_LABELS[type] ?? 'Other event';
 
+/** Phase 10 M8: why an open or click was flagged approximate (server `approximateReason`). */
+const APPROXIMATE_REASONS: Record<string, string> = {
+  gmail_image_proxy: 'Gmail image proxy',
+  apple_privacy_proxy: 'Apple Mail Privacy Protection',
+  yahoo_proxy: 'Yahoo image proxy',
+  security_scanner: 'Security scanner',
+  no_user_agent: 'An automated fetch',
+  prefetch_on_delivery: 'Security scanner (right after sending)',
+};
+
+export const approximateReasonLabel = (reason: string) =>
+  APPROXIMATE_REASONS[reason] ?? 'An automated fetch';
+
 const TEMPLATE_LABELS: Record<string, string> = {
   'booking.confirmed.invitee': 'Confirmation',
   'booking.confirmed.owner': 'New-booking notice',

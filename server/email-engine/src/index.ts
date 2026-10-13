@@ -145,3 +145,5 @@ export type {
 } from './domain/dns-check';
 export { createTemplateCustomizer } from './customization/customizer';
 export type { Customization, TemplateCustomizer, TemplateLookup } from './customization/customizer';
+export { createEmailTracker, TRACKABLE_CATEGORIES } from './tracking/tracker';
+export type { EmailTracker, TrackableCategory, TrackingPolicy } from './tracking/tracker';

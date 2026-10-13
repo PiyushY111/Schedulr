@@ -44,6 +44,10 @@ export interface NewMessage {
   resentFromId: string | null;
   /** Phase 10 M7: by recipient domain at enqueue; the mailer refines custom domains by MX. */
   providerGroup: string;
+  /** Phase 10 M8: `htmlBody` was rewritten for open/click tracking (decided at enqueue). */
+  trackingEnabled?: boolean | undefined;
+  /** Phase 10 M8: the click targets the tracked hrefs point at (stored with the message). */
+  links?: readonly { index: number; url: string }[] | undefined;
 }
 
 export interface MessageRef {

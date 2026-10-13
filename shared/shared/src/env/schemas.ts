@@ -28,6 +28,7 @@ import {
 } from './parsers';
 import { apiPushShape, refineWorkerPush, workerPushShape } from './push';
 import { refineTokenKeys, tokenKeysShape, withTokenKeyDefaults } from './token-keys';
+import { refineTracking, retentionShape, trackingShape, withTrackingDefault } from './tracking';
 
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 10_000;
 const DEFAULT_WORKER_CONCURRENCY = 5;
@@ -64,6 +65,8 @@ const CLOUDINARY_CREDENTIALS = [
 const apiEnvObject = baseEnvSchema.extend({
   ...unsubscribeShape,
   ...apiPushShape,
+  // Phase 10 M8: verifies open/click tokens; the flag tells the settings page tracking exists.
+  ...trackingShape,
   API_PORT: port.default(3100),
   API_PUBLIC_URL: httpUrl,
   WEB_PUBLIC_URL: httpUrl,
@@ -204,6 +207,7 @@ export const apiEnvSchema = apiEnvObject
   .superRefine(refineTokenKeys)
   .superRefine(refineCalendar)
   .superRefine(refineBot)
+  .superRefine(refineTracking)
   .superRefine((env, ctx) => {
     if (env.NODE_ENV !== 'production') return;
 
@@ -223,7 +227,7 @@ export const apiEnvSchema = apiEnvObject
   // A wrong hop count lets clients spoof their IP (too high) or share one bucket (too low),
   // so production must state it; development defaults to the Vite proxy.
   .transform((env) => ({
-    ...withBotDefaults(withUnsubscribeDefault(withTokenKeyDefaults(env))),
+    ...withTrackingDefault(withBotDefaults(withUnsubscribeDefault(withTokenKeyDefaults(env)))),
     TRUST_PROXY: env.TRUST_PROXY ?? DEFAULT_TRUST_PROXY_HOPS,
   }));
 
@@ -247,9 +251,14 @@ export const workerEnvSchema = baseEnvSchema
 
     // Phase 10 M4: browser notifications (Web Push, VAPID).
     ...workerPushShape,
+
+    // Phase 10 M8: open/click tracking (signs the tokens) and email body retention.
+    ...trackingShape,
+    ...retentionShape,
   })
   .superRefine(refineTokenKeys)
   .superRefine(refineWorkerPush)
+  .superRefine(refineTracking)
   .superRefine(refineCalendar)
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production') {
@@ -261,7 +270,7 @@ export const workerEnvSchema = baseEnvSchema
     }
   })
   .superRefine(refineEmail)
-  .transform((env) => withEmailDefaults(withTokenKeyDefaults(env)));
+  .transform((env) => withTrackingDefault(withEmailDefaults(withTokenKeyDefaults(env))));
 
 /** server/mailer (Phase 7): outbound delivery and the bounce listener. */
 export const mailerEnvSchema = baseEnvSchema

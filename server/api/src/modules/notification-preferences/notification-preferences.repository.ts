@@ -1,3 +1,4 @@
+import { storedTrackingOf } from '@scheduler/shared';
 import type { NotificationPreferencesInput } from '@scheduler/shared';
 
 import type { Database } from '../../lib/db';
@@ -33,6 +34,7 @@ export function createNotificationPreferencesRepository(
               weeklyEnabled: true,
               weeklyWeekday: true,
               weeklyLocalTime: true,
+              emailTracking: true,
             },
           },
         },
@@ -41,16 +43,17 @@ export function createNotificationPreferencesRepository(
       const row = user.notificationPreference;
       return {
         timeZone: user.timeZone,
-        // `channels` is JSON: the service reads it through the tolerant parser.
+        // `channels` and `emailTracking` are JSON: the service reads them through tolerant parsers.
         preferences: row === null ? null : ({ ...row } as NotificationPreferencesInput),
       };
     },
 
-    async save(userId, input) {
+    async save(userId, { emailTracking, ...input }) {
+      const data = { ...input, emailTracking: storedTrackingOf(emailTracking) };
       await prisma.notificationPreference.upsert({
         where: { userId },
-        create: { userId, ...input },
-        update: input,
+        create: { userId, ...data },
+        update: data,
       });
     },
   };

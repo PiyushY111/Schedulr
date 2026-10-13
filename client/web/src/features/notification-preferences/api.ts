@@ -12,9 +12,10 @@ export const notificationPreferencesQuery = queryOptions({
 
 export const useNotificationPreferences = () => useQuery(notificationPreferencesQuery);
 
-/** The PUT body: every setting, without the read-only zone. */
+/** The PUT body: every setting, without the read-only zone and tracking flag. */
 export const inputOf = ({
   timeZone: _zone,
+  trackingAvailable: _available,
   ...input
 }: NotificationPreferencesView): NotificationPreferencesInput => input;
 
