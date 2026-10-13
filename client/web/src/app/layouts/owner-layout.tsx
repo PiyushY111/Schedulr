@@ -7,6 +7,7 @@ import {
   Clock,
   LayoutDashboard,
   LogOut,
+  Mail,
   Menu,
   Plug,
   Settings,
@@ -91,6 +92,7 @@ const navItems = [
   { label: 'Event types', href: '/app/event-types', icon: CalendarClock },
   { label: 'Bookings', href: '/app/bookings', icon: CalendarCheck },
   { label: 'Availability', href: '/app/availability', icon: Clock },
+  { label: 'Email', href: '/app/email', icon: Mail },
   { label: 'Integrations', href: '/app/integrations', icon: Plug },
   { label: 'Settings', href: '/app/settings', icon: Settings },
 ];

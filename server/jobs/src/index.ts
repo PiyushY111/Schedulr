@@ -109,3 +109,7 @@ export type {
   DigestScheduleInput,
   DigestSchedulerQueue,
 } from './digests';
+export { resendMessageSchema, testSendSchema } from './email-admin';
+export type { ResendMessagePayload, TestSendPayload } from './email-admin';
+export { enqueueResend, enqueueTestSend, resendJobId } from './producers/email-admin';
+export type { AdminEmailQueueLike } from './producers/email-admin';

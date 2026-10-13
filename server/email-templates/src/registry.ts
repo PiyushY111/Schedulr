@@ -23,7 +23,7 @@ import { DigestAgenda } from './templates/digest-agenda';
 import { DigestWeekly } from './templates/digest-weekly';
 
 /** Same values as the Prisma `EmailCategory` enum; templates do not depend on the database. */
-export type EmailCategory = 'ACCOUNT' | 'TRANSACTIONAL' | 'REMINDER' | 'DIGEST';
+export type EmailCategory = 'ACCOUNT' | 'TRANSACTIONAL' | 'REMINDER' | 'DIGEST' | 'TEST';
 
 export interface RenderedBody {
   html: string;

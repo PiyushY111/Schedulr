@@ -264,7 +264,10 @@ describe('owner bookings /app/bookings', () => {
     const drawer = await screen.findByRole('dialog', { name: 'Invitee 1' });
     const emails = within(drawer).getByRole('region', { name: 'Emails' });
     expect(within(drawer).getByText(/address may be wrong/)).toBeInTheDocument();
-    expect(within(emails).getByText('Confirmation')).toBeInTheDocument();
+    expect(within(emails).getByRole('link', { name: /Confirmation/ })).toHaveAttribute(
+      'href',
+      expect.stringMatching(/^\/app\/email\/messages\//),
+    );
     expect(within(emails).getByText('Bounced')).toBeInTheDocument();
     expect(within(emails).getByText('550 5.1.1 User unknown')).toBeInTheDocument();
     expect((await axe(drawer)).violations).toEqual([]);

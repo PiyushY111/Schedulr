@@ -21,6 +21,8 @@ const SENSITIVE_ROUTES = [
   'POST /integrations/google/connect',
   'DELETE /integrations/connections/:id',
   'PUT /integrations/destination',
+  // Phase 10 M6: lifting a suppression lets mail reach someone who bounced or complained.
+  'DELETE /email/suppressions/:id',
 ];
 
 const deps = stubDeps();

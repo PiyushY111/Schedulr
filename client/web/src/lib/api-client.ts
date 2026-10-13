@@ -258,6 +258,32 @@ export class ApiClient {
     return this.request<T>('GET', path, options);
   }
 
+  /**
+   * A plain-text GET (e.g. an email's raw headers). Failures still come back as the JSON
+   * envelope and become ApiError like everywhere else.
+   */
+  async getText(path: string, options: RequestOptions = {}): Promise<string> {
+    let response: Response;
+    try {
+      response = await fetch(this.buildUrl(path, options.query), {
+        method: 'GET',
+        credentials: 'include',
+        headers: { Accept: 'text/plain, application/json' },
+        ...(options.signal ? { signal: options.signal } : {}),
+      });
+    } catch (err: unknown) {
+      if (err instanceof Error && err.name === 'AbortError') throw err;
+      throw new ApiError({ message: 'Network request failed', code: 'INTERNAL', status: 0 });
+    }
+    if (response.ok) return response.text();
+    const parsed = apiFailureSchema.safeParse(await response.json().catch(() => null));
+    throw new ApiError({
+      message: parsed.success ? parsed.data.error.message : `HTTP ${String(response.status)}`,
+      code: parsed.success ? parsed.data.error.code : 'INTERNAL',
+      status: response.status,
+    });
+  }
+
   /** GET keeping the envelope's `meta` (cursors, counts) next to the data. */
   getWithMeta<T>(path: string, options?: RequestOptions): Promise<WithMeta<T>> {
     return this.request<WithMeta<T>>('GET', path, { ...options, withMeta: true });

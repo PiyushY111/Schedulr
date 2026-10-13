@@ -11,7 +11,6 @@ export {
   digestLocalTimeSchema,
   digestSettingsOf,
   digestSettingsSchema,
-  isoWeekdaySchema,
   notificationPreferencesSchema,
 } from './preferences';
 export type {

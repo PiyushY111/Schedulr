@@ -2,13 +2,15 @@ import type { EmailCategory, SuppressionReason, SuppressionScope } from './types
 
 /**
  * BullMQ priority (lower runs first): password resets never wait behind reminders, and the
- * owner's digests (Phase 10 M5) wait behind everything.
+ * owner's digests (Phase 10 M5) wait behind everything else.
  */
 export const CATEGORY_PRIORITY: Readonly<Record<EmailCategory, number>> = {
   ACCOUNT: 1,
   TRANSACTIONAL: 2,
   REMINDER: 3,
   DIGEST: 4,
+  /** Phase 10 M6: the owner is waiting for their "Send test". */
+  TEST: 2,
 };
 
 /**

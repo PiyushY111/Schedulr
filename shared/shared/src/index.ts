@@ -226,3 +226,4 @@ export type {
   QuickBlockResult,
 } from './calendar/calendar-item.schema';
 export * from './notifications';
+export * from './email-log';

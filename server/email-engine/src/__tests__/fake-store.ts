@@ -23,6 +23,7 @@ export function fakeStore(suppressions: SuppressionRecord[] = []): FakeStore {
     countSoftBounces: vi.fn<EmailStore['countSoftBounces']>().mockResolvedValue(0),
     cancelPending: vi.fn<EmailStore['cancelPending']>().mockResolvedValue(0),
     findByMessageIdHeader: vi.fn<EmailStore['findByMessageIdHeader']>().mockResolvedValue(null),
+    saveRawHeaders: vi.fn<EmailStore['saveRawHeaders']>().mockResolvedValue(undefined),
   };
 }
 

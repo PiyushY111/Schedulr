@@ -170,6 +170,33 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
             },
             availabilityRoutes,
             {
+              // Phase 10 M6: message log, one email, suppressions.
+              path: 'email',
+              children: [
+                {
+                  index: true,
+                  lazy: async () => ({
+                    Component: (await import('../routes/owner/email/messages.tsx'))
+                      .EmailMessagesPage,
+                  }),
+                },
+                {
+                  path: 'messages/:id',
+                  lazy: async () => ({
+                    Component: (await import('../routes/owner/email/message-detail.tsx'))
+                      .EmailMessageDetailPage,
+                  }),
+                },
+                {
+                  path: 'suppressions',
+                  lazy: async () => ({
+                    Component: (await import('../routes/owner/email/suppressions.tsx'))
+                      .EmailSuppressionsPage,
+                  }),
+                },
+              ],
+            },
+            {
               path: 'integrations',
               lazy: async () => ({
                 Component: (

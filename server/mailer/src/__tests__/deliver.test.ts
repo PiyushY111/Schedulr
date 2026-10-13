@@ -78,6 +78,18 @@ describe('deliver: 250', () => {
     expect(received?.raw.toString()).toContain(`Message-ID: ${message.messageIdHdr}`);
   });
 
+  it('stores the signed headers for the message log, never the body (Phase 10 M6)', async () => {
+    await h.startSmtp();
+    const message = await queue();
+
+    await h.deliver()(message.id);
+
+    const row = await reload(message.id);
+    expect(row.rawHeaders).toContain(`Message-ID: ${message.messageIdHdr}`);
+    expect(row.rawHeaders).toContain('DKIM-Signature:');
+    expect(row.rawHeaders).not.toContain(row.textBody ?? 'unreachable');
+  });
+
   it('uses STARTTLS when offered and records it', async () => {
     await h.startSmtp({ tls: true });
     const message = await queue();

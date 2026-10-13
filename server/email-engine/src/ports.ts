@@ -40,6 +40,8 @@ export interface NewMessage {
   icsBody: string | null;
   unsubscribeToken: string | null;
   bookingId: string | null;
+  /** Phase 10 M6: the message this one resends. */
+  resentFromId: string | null;
 }
 
 export interface MessageRef {
@@ -157,6 +159,8 @@ export interface EmailStore {
   cancelPending(bookingId: string, templateKeys: readonly string[], at: EpochMs): Promise<number>;
   /** The message a bounce/complaint names by its Message-ID header (M5 fallback matching). */
   findByMessageIdHeader(messageIdHdr: string): Promise<MessageRef | null>;
+  /** Phase 10 M6: the header section as sent (no body), for the message log. */
+  saveRawHeaders(id: string, headers: string): Promise<void>;
 }
 
 export interface EmailQueue {

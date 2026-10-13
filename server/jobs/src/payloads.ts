@@ -18,6 +18,7 @@ import {
   watchStopSchema,
 } from './calendar';
 import { digestJobSchema } from './digests';
+import { resendMessageSchema, testSendSchema } from './email-admin';
 import type { QueueName } from './names';
 import { pushSendSchema } from './producers/notifications';
 
@@ -58,6 +59,10 @@ export const jobPayloadSchemas = {
     'booking-email': bookingEmailSchema,
     /** Phase 7: re-enqueue orphaned QUEUED / DEFERRED / stuck SENDING messages (every minute). */
     'sweep-outbox': z.strictObject({}),
+    /** Phase 10 M6: the message log's "Resend" (job id `resend_<messageId>_<n>`). */
+    'resend-message': resendMessageSchema,
+    /** Phase 10 M6: "Send test" with sample data (category TEST). */
+    'test-send': testSendSchema,
   },
   reminders: {
     /** Phase 7 M7: one reminder (job id `rem_<bookingId>_<audience>_<offsetMin>_<startUtcMs>`). */

@@ -1,36 +1,12 @@
+import { Link } from 'react-router-dom';
+
 import type { BookingEmailView } from '@scheduler/shared';
 import { Badge } from '@scheduler/ui';
 
 import { formatSlotTime } from '../../../lib/time.ts';
 import type { IanaZone } from '../../../lib/time.ts';
 import { describeWhen } from '../../booking/lib/when.ts';
-
-const TEMPLATE_LABELS: Record<string, string> = {
-  'booking.confirmed.invitee': 'Confirmation',
-  'booking.confirmed.owner': 'New-booking notice',
-  'booking.rescheduled': 'Reschedule notice',
-  'booking.cancelled': 'Cancellation notice',
-  'booking.reminder': 'Reminder',
-};
-
-const STATUS_LABELS: Record<BookingEmailView['status'], string> = {
-  QUEUED: 'Queued',
-  SENDING: 'Sending',
-  DEFERRED: 'Retrying',
-  SENT: 'Sent',
-  BOUNCED: 'Bounced',
-  COMPLAINED: 'Spam report',
-  FAILED: 'Failed',
-  SUPPRESSED: 'Not sent',
-  CANCELLED: 'Cancelled',
-};
-
-const PROBLEMS = new Set<BookingEmailView['status']>([
-  'BOUNCED',
-  'COMPLAINED',
-  'FAILED',
-  'SUPPRESSED',
-]);
+import { PROBLEM_STATUSES, STATUS_LABELS, templateLabel } from '../../email-log/lib/labels.ts';
 
 interface BookingEmailsProps {
   emails: BookingEmailView[];
@@ -39,7 +15,7 @@ interface BookingEmailsProps {
   locale: string;
 }
 
-/** Read-only list of the booking's emails (Phase 7 M6; the full log is Phase 10). */
+/** The booking's emails; each opens its timeline in the message log (Phase 10 M6). */
 export function BookingEmails({ emails, zone, hour12, locale }: BookingEmailsProps) {
   if (emails.length === 0) return null;
   return (
@@ -51,11 +27,16 @@ export function BookingEmails({ emails, zone, hour12, locale }: BookingEmailsPro
         {emails.map((email) => {
           const { day } = describeWhen(email.createdAt, email.createdAt, zone, hour12, locale);
           const time = formatSlotTime(email.createdAt, zone, hour12, locale);
-          const problem = PROBLEMS.has(email.status);
+          const problem = PROBLEM_STATUSES.has(email.status);
           return (
             <li key={email.id} className="rounded-md border p-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-medium">{TEMPLATE_LABELS[email.template] ?? 'Email'}</span>
+                <Link
+                  to={`/app/email/messages/${email.id}`}
+                  className="font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {templateLabel(email.template)}
+                </Link>
                 <Badge
                   variant={
                     problem ? 'destructive' : email.status === 'SENT' ? 'success' : 'outline'

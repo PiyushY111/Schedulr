@@ -28,6 +28,7 @@ import { publicBookingRoutes } from './modules/bookings/public.routes';
 import { cspReportRoutes } from './modules/csp-reports/routes';
 import { createUnsubscribeController } from './modules/email/unsubscribe.controller';
 import { unsubscribeRoutes } from './modules/email/unsubscribe.routes';
+import { emailAdminRoutes } from './modules/email-admin/email-admin.routes';
 import { createEventSettingsController } from './modules/event-types/event-settings.controller';
 import { createEventTypesController } from './modules/event-types/event-types.controller';
 import { createEventTypeViews } from './modules/event-types/event-types.mapper';
@@ -207,6 +208,15 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
     ),
   );
   mount(owner, '/push', pushRoutes(services.push, limits.ownerPushTestUser));
+  mount(
+    owner,
+    '/email',
+    emailAdminRoutes({
+      ...services.emailAdmin,
+      resendLimiter: limits.ownerEmailResendUser,
+      recentAuth,
+    }),
+  );
   mount(
     owner,
     '/notification-preferences',

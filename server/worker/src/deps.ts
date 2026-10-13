@@ -37,6 +37,8 @@ import { createWorkerCalendarBackend } from './calendar-backend';
 import { systemClock } from './lib/clock';
 import { createDatabase, type Database } from './lib/db';
 import { createLogger, type Logger } from './logger';
+import { createAdminEmailJobs } from './mail/admin-email';
+import { createAdminEmailRepository } from './mail/admin-email.repository';
 import { createAttentionNotifier } from './mail/attention-email';
 import { createNotificationTemplateRepository } from './mail/notification-template.repository';
 import {
@@ -236,6 +238,11 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
         },
       }),
       sweepOutbox,
+      adminEmail: createAdminEmailJobs({
+        ...createAdminEmailRepository(prisma),
+        sendEmail,
+        logger,
+      }),
     }),
     [QueueName.REMINDERS]: createRemindersProcessor({
       repository: bookingEffects,

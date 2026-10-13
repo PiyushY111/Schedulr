@@ -7,7 +7,7 @@ import {
   TemplateDataError,
 } from '@scheduler/email-engine';
 import type { SendEmail } from '@scheduler/email-engine';
-import type { SendAuthEmailPayload } from '@scheduler/jobs';
+import type { ResendMessagePayload, SendAuthEmailPayload, TestSendPayload } from '@scheduler/jobs';
 
 import { sendAuthEmail } from '../mail/auth-email';
 import type { JobProcessor, WorkerContext } from '../worker-factory';
@@ -17,6 +17,11 @@ export interface EmailProcessorDeps {
   bookingEmail?: (job: Job, context: WorkerContext) => Promise<unknown>;
   /** Phase 7 outbox sweeper (`sweep-outbox`, every minute). */
   sweepOutbox?: () => Promise<unknown>;
+  /** Phase 10 M6: the message log's resend and test send. */
+  adminEmail?: {
+    resend: (payload: ResendMessagePayload) => Promise<unknown>;
+    testSend: (payload: TestSendPayload) => Promise<unknown>;
+  };
 }
 
 /** Errors that retrying cannot fix: a bug in the payload or template data. */
@@ -34,11 +39,18 @@ export function createEmailProcessor({
   sendEmail,
   bookingEmail,
   sweepOutbox,
+  adminEmail,
 }: EmailProcessorDeps): JobProcessor {
   return async (job: Job, context: WorkerContext) => {
     if (job.name === 'booking-email' && bookingEmail !== undefined)
       return bookingEmail(job, context);
     if (job.name === 'sweep-outbox' && sweepOutbox !== undefined) return sweepOutbox();
+    if (job.name === 'resend-message' && adminEmail !== undefined) {
+      return adminEmail.resend(job.data as ResendMessagePayload);
+    }
+    if (job.name === 'test-send' && adminEmail !== undefined) {
+      return adminEmail.testSend(job.data as TestSendPayload);
+    }
     if (job.name !== 'send-auth') {
       context.logger.warn({ jobName: job.name }, 'Unknown email job name received');
       return { status: 'unknown_job' };

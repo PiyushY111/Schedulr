@@ -66,6 +66,10 @@ export const POLICIES = {
   ownerResendBooking: policy('owner-resend-booking', 3, HOUR_MS, 'closed'),
   /** Phase 10 M4: "Send test" pushes to every device of the owner. */
   ownerPushTestUser: policy('owner-push-test-user', 5, MINUTE_MS, 'open'),
+  /** Phase 10 M6: the message log's "Send test" sends real mail. */
+  ownerEmailTestSendUser: policy('owner-email-test-send-user', 10, HOUR_MS, 'closed'),
+  /** Phase 10 M6: "Resend" from the message log. */
+  ownerEmailResendUser: policy('owner-email-resend-user', 30, HOUR_MS, 'closed'),
 } as const satisfies Record<string, RateLimitPolicy>;
 
 export type PolicyName = keyof typeof POLICIES;

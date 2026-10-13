@@ -3,11 +3,17 @@ import type { GoogleIdentityClient } from '@scheduler/integrations';
 import {
   enqueueBookingEmail,
   enqueuePush,
+  enqueueResend,
+  enqueueTestSend,
   nudgeRelay,
   QueueName,
   syncDigestSchedulers,
 } from '@scheduler/jobs';
-import type { DigestSchedulerQueue, NotificationsQueueLike } from '@scheduler/jobs';
+import type {
+  AdminEmailQueueLike,
+  DigestSchedulerQueue,
+  NotificationsQueueLike,
+} from '@scheduler/jobs';
 import { createTokenCipher, parseKeyring } from '@scheduler/shared/crypto';
 import type { ApiEnv } from '@scheduler/shared/env';
 
@@ -80,6 +86,14 @@ import { createCspReportService } from './modules/csp-reports/service';
 import { createUnsubscribeRepository } from './modules/email/unsubscribe.repository';
 import { createUnsubscribeService } from './modules/email/unsubscribe.service';
 import type { UnsubscribeService } from './modules/email/unsubscribe.service';
+import { createMessagesRepository } from './modules/email-admin/messages.repository';
+import { createMessagesService } from './modules/email-admin/messages.service';
+import type { MessagesService } from './modules/email-admin/messages.service';
+import { createSuppressionsRepository } from './modules/email-admin/suppressions.repository';
+import { createSuppressionsService } from './modules/email-admin/suppressions.service';
+import type { SuppressionsService } from './modules/email-admin/suppressions.service';
+import { createTestSendService } from './modules/email-admin/test-send.service';
+import type { TestSendService } from './modules/email-admin/test-send.service';
 import { createEventSettingsRepository } from './modules/event-types/event-settings.repository';
 import { createEventSettingsService } from './modules/event-types/event-settings.service';
 import type { EventSettingsService } from './modules/event-types/event-settings.service';
@@ -192,6 +206,12 @@ export interface AppServices {
   push: PushService;
   /** Phase 10 M5: notification channels and the digest schedule. */
   notificationPreferences: NotificationPreferencesService;
+  /** Phase 10 M6: the message log, test send and suppressions. */
+  emailAdmin: {
+    messages: MessagesService;
+    suppressions: SuppressionsService;
+    testSend: TestSendService;
+  };
   /** Phase 7: reminder unsubscribe links (RFC 8058). */
   unsubscribe: UnsubscribeService;
   /** Phase 10 M2: the owner's email wording, editor preview and reset. */
@@ -253,6 +273,13 @@ function notificationsQueueFrom(deps: AppDeps): NotificationsQueueLike {
   const queue = deps.queues.find((q) => q.name === QueueName.NOTIFICATIONS);
   if (queue !== undefined) return queue as unknown as NotificationsQueueLike;
   return { name: QueueName.NOTIFICATIONS, add: () => Promise.resolve(undefined) };
+}
+
+/** Phase 10 M6: resend / test-send jobs go to the worker's email queue; a stub without one. */
+function adminEmailQueueFrom(deps: AppDeps): AdminEmailQueueLike {
+  const queue = deps.queues.find((q) => q.name === QueueName.EMAIL);
+  if (queue !== undefined) return queue as unknown as AdminEmailQueueLike;
+  return { name: QueueName.EMAIL, add: () => Promise.resolve(undefined) };
 }
 
 /** Phase 10 M5: digest schedulers live on the maintenance queue; a no-op stub without one. */
@@ -595,6 +622,25 @@ export function buildServices(deps: AppDeps): AppServices {
       onTimeZoneChange: (userId) => notificationPreferences.resyncDigests(userId),
     }),
     notificationPreferences,
+    emailAdmin: {
+      messages: createMessagesService({
+        repository: createMessagesRepository(prisma),
+        enqueueResend: (payload) => enqueueResend(adminEmailQueueFrom(deps), payload),
+      }),
+      suppressions: createSuppressionsService({
+        repository: createSuppressionsRepository(prisma),
+        logger,
+      }),
+      testSend: createTestSendService({
+        ownerEmail: async (userId) => {
+          const user = await users.findById(userId);
+          if (user === null) throw new NotFoundError('User not found');
+          return user.email;
+        },
+        enqueueTestSend: (payload) => enqueueTestSend(adminEmailQueueFrom(deps), payload),
+        limit: (userId) => enforce(rateLimits.ownerEmailTestSendUser, userId),
+      }),
+    },
     publicProfile: createPublicProfileService(profiles, views),
     views,
     avatars: createAvatarService({

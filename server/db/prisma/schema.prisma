@@ -769,6 +769,8 @@ enum EmailCategory {
   REMINDER
   /// Phase 10 M5: the owner's daily agenda and weekly summary (lowest priority).
   DIGEST
+  /// Phase 10 M6: "Send test" from the message log; kept out of delivery stats.
+  TEST
 
   @@map("email_category")
 }
@@ -792,6 +794,8 @@ enum EmailEventType {
   /// Phase 10 M8: optional open / click tracking.
   OPENED
   CLICKED
+  /// Phase 10 M6: the owner removed a suppression of this address (audit; on its latest message).
+  SUPPRESSION_REMOVED
 
   @@map("email_event_type")
 }

@@ -32,6 +32,7 @@ const newMessage = (overrides: Partial<NewMessage> = {}): NewMessage => ({
   icsBody: null,
   unsubscribeToken: null,
   bookingId: null,
+  resentFromId: null,
   ...overrides,
 });
 
@@ -50,6 +51,20 @@ describe('prisma email store', () => {
     const events = await h.prisma.emailEvent.findMany({ where: { messageId: ref.id } });
     expect(ref.status).toBe('QUEUED');
     expect(events).toMatchObject([{ type: 'QUEUED', detail: { via: 'test' } }]);
+  });
+
+  it('stores a resend link and the raw headers of a sent message (Phase 10 M6)', async () => {
+    const { store } = h;
+    const original = await store.insertMessage(newMessage(), { type: 'QUEUED' });
+    const resend = await store.insertMessage(newMessage({ resentFromId: original.id }), {
+      type: 'QUEUED',
+    });
+
+    await store.saveRawHeaders(resend.id, 'Subject: Hi\r\nMessage-ID: <x@mail.test>');
+
+    const row = await h.prisma.emailMessage.findUniqueOrThrow({ where: { id: resend.id } });
+    expect(row.resentFromId).toBe(original.id);
+    expect(row.rawHeaders).toBe('Subject: Hi\r\nMessage-ID: <x@mail.test>');
   });
 
   it('reports a dedupe-key clash as DedupeConflictError', async () => {

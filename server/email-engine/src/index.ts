@@ -56,6 +56,8 @@ export type {
 export { createUnsubscribeToken, verifyUnsubscribeToken } from './unsubscribe-token';
 export type { UnsubscribeClaims } from './unsubscribe-token';
 export { buildMime, MimeBuildError } from './mime/build-message';
+export { headerBlockOf } from './mime/header-block';
+export { isSampleTemplate, renderSample, SAMPLE_TEMPLATES } from './samples';
 export type { MimeContext, MimeSource } from './mime/build-message';
 export { decodeVerp, encodeVerp } from './verp';
 export {

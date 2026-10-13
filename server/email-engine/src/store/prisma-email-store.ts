@@ -186,6 +186,10 @@ export function createPrismaEmailStore(prisma: PrismaClient): EmailStore {
       };
     },
 
+    async saveRawHeaders(id, headers) {
+      await prisma.emailMessage.update({ where: { id }, data: { rawHeaders: headers } });
+    },
+
     async postpone(id, nextAttemptAt, event, at) {
       const now = toDbInstant(at);
       await prisma.$transaction([

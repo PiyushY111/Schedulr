@@ -41,6 +41,8 @@ export interface SendEmailInput<K extends TemplateKey> {
   calendar?: { method: 'REQUEST' | 'CANCEL'; ics: string } | undefined;
   /** REMINDER only: adds List-Unsubscribe / List-Unsubscribe-Post (createUnsubscribeToken). */
   unsubscribeToken?: string | undefined;
+  /** Phase 10 M6: the message this one resends (message log "Resend"). */
+  resentFromId?: string | undefined;
 }
 
 export interface SendEmailResult {
@@ -166,6 +168,7 @@ export function createSendEmail(deps: SendEmailDeps): SendEmail {
         icsBody: input.calendar?.ics ?? null,
         unsubscribeToken: input.unsubscribeToken ?? null,
         bookingId: input.bookingId ?? null,
+        resentFromId: input.resentFromId ?? null,
       },
       firstEventOf(status, custom),
     );

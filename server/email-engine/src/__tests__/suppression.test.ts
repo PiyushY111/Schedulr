@@ -23,6 +23,7 @@ describe('suppression matrix', () => {
     ['REMINDER', 'UNSUBSCRIBE', 'REMINDER', true],
     ['ALL', 'HARD_BOUNCE', 'DIGEST', true],
     ['REMINDER', 'UNSUBSCRIBE', 'DIGEST', false],
+    ['ALL', 'HARD_BOUNCE', 'TEST', true],
   ])('%s/%s × %s → blocked: %s', (scope, reason, category, blocked) => {
     expect(suppressionBlocks({ scope, reason }, category)).toBe(blocked);
   });
@@ -91,7 +92,13 @@ describe('suppress', () => {
 
 describe('categories and dedupe keys', () => {
   it('account mail runs before transactional, reminders last', () => {
-    expect(CATEGORY_PRIORITY).toEqual({ ACCOUNT: 1, TRANSACTIONAL: 2, REMINDER: 3, DIGEST: 4 });
+    expect(CATEGORY_PRIORITY).toEqual({
+      ACCOUNT: 1,
+      TRANSACTIONAL: 2,
+      REMINDER: 3,
+      DIGEST: 4,
+      TEST: 2,
+    });
   });
 
   it('builds the booking dedupe keys', () => {

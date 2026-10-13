@@ -2,6 +2,7 @@ import type { Logger } from 'pino';
 
 import {
   buildMime,
+  headerBlockOf,
   encodeVerp,
   isSuppressed,
   MimeBuildError,
@@ -17,6 +18,7 @@ import type {
   EmailStore,
   EventDetail,
 } from '@scheduler/email-engine';
+import { toIsoUtc } from '@scheduler/scheduling';
 
 import type { DkimKeyCache } from '../dkim/key-cache';
 import { DkimSignError, signMessage } from '../dkim/sign';
@@ -172,6 +174,15 @@ export function createDeliver(deps: DeliverDeps) {
     return signMessage(raw, await deps.keys.keysFor(fromDomain), new Date(now));
   }
 
+  /** Phase 10 M6: the message log shows the headers as sent; a failure here never stops delivery. */
+  async function keepHeaders(messageId: string, raw: Buffer): Promise<void> {
+    try {
+      await store.saveRawHeaders(messageId, headerBlockOf(raw));
+    } catch (error) {
+      logger.warn({ err: error, messageId }, 'Could not store the raw headers');
+    }
+  }
+
   async function settle(
     message: DeliverableMessage,
     attempts: number,
@@ -232,7 +243,8 @@ export function createDeliver(deps: DeliverDeps) {
           return { status: 'FAILED' };
         }
         await transition(stateDeps, message.id, ['SENDING'], 'DEFERRED', {
-          detail,
+          // Phase 10 M6: the message log shows when the next attempt is due.
+          detail: { ...detail, nextAttemptAt: toIsoUtc(decision.retryAt) },
           patch: {
             nextAttemptAt: decision.retryAt,
             mxHost: result.mxHost,
@@ -284,6 +296,7 @@ export function createDeliver(deps: DeliverDeps) {
         });
         return { status: 'FAILED' };
       }
+      await keepHeaders(message.id, raw);
       const returnPath = domain?.returnPathDomain ?? `bounce.${config.defaultDomain}`;
       const result = await deps.transport.deliver({
         envelopeFrom: encodeVerp(message.id, returnPath, config.verpSecret),

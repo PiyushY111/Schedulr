@@ -37,7 +37,9 @@ export type EmailEventType =
   | 'TEMPLATE_FALLBACK'
   /** Phase 10 M8 tracking. */
   | 'OPENED'
-  | 'CLICKED';
+  | 'CLICKED'
+  /** Phase 10 M6: the owner removed a suppression of this address (audit). */
+  | 'SUPPRESSION_REMOVED';
 
 export type SuppressionScope = 'ALL' | 'REMINDER';
 export type SuppressionReason = 'HARD_BOUNCE' | 'COMPLAINT' | 'UNSUBSCRIBE' | 'MANUAL';

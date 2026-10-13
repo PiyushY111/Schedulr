@@ -10,6 +10,7 @@ import type {
 } from '@scheduler/shared';
 
 import type { Clock } from '../../lib/clock';
+import { emailEventSummary } from '../../lib/email-summary';
 import { NotFoundError } from '../../lib/errors';
 
 import { decodeCursor, encodeCursor } from './cursor';
@@ -71,16 +72,6 @@ function itemOf(row: OwnerBookingRow): BookingListItem {
   };
 }
 
-/** A short, owner-readable reason from an email event's detail (SMTP reply or DSN diagnostic). */
-function summaryOf(detail: unknown): string | null {
-  if (typeof detail !== 'object' || detail === null) return null;
-  const fields = detail as Record<string, unknown>;
-  const text = [fields.diagnostic, fields.response, fields.reason].find(
-    (value) => typeof value === 'string',
-  );
-  return typeof text === 'string' ? text.slice(0, 200) : null;
-}
-
 function emailOf(row: BookingEmailRow): BookingEmailView {
   return {
     id: row.id,
@@ -95,7 +86,7 @@ function emailOf(row: BookingEmailRow): BookingEmailView {
         : {
             type: row.lastEvent.type,
             at: toIsoUtc(row.lastEvent.at),
-            summary: summaryOf(row.lastEvent.detail),
+            summary: emailEventSummary(row.lastEvent.detail),
           },
   };
 }
