@@ -75,9 +75,22 @@ export {
 } from './producers/email';
 export type { DeliveryOptions, EmailQueueLike, InboundPayload } from './producers/email';
 export {
+  enqueueFollowUp,
   enqueueReminder,
   reminderJobExists,
   reminderJobOptions,
   removeReminder,
 } from './producers/reminders';
-export type { RemindersQueueLike, SendReminderPayload } from './producers/reminders';
+export type {
+  RemindersQueueLike,
+  SendFollowUpPayload,
+  SendReminderPayload,
+} from './producers/reminders';
+export {
+  enqueuePush,
+  PUSH_KINDS,
+  pushJobIds,
+  pushJobOptions,
+  pushSendSchema,
+} from './producers/notifications';
+export type { NotificationsQueueLike, PushKind, PushSendPayload } from './producers/notifications';

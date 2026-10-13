@@ -18,6 +18,7 @@ import {
   watchStopSchema,
 } from './calendar';
 import type { QueueName } from './names';
+import { pushSendSchema } from './producers/notifications';
 
 const MAX_DEAD_LETTER_AGE_DAYS = 365;
 const MAX_SESSION_RETENTION_DAYS = 365;
@@ -65,6 +66,11 @@ export const jobPayloadSchemas = {
       offsetMin: z.int().min(1).max(10_080),
       startUtcMs: z.int().nonnegative(),
     }),
+    /**
+     * Phase 10 M3: the follow-up after the meeting (job id `fu_<bookingId>_<endUtcMs>`); the end
+     * time makes a moved meeting's follow-up stale.
+     */
+    'send-follow-up': z.strictObject({ bookingId: z.uuid(), endUtcMs: z.int().nonnegative() }),
     /** Re-queue reminders Redis lost and schedule bookings that have none (every 15 min). */
     recover: z.strictObject({}),
   },
@@ -109,6 +115,12 @@ export const jobPayloadSchemas = {
   },
   'domain-events': {
     relay: z.strictObject({}),
+  },
+  notifications: {
+    /** Phase 10 M4: one browser push to all of a user's devices. */
+    'push-send': pushSendSchema,
+    /** Daily: drop subscriptions past `expiresAt` or with 5 failures. */
+    'push-cleanup': z.strictObject({}),
   },
   'email-delivery': {
     /** Deliver one stored EmailMessage (job id `deliver_<messageId>`). */

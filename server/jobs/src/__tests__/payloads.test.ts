@@ -4,7 +4,7 @@ import { QUEUE_NAMES, QueueName } from '../names';
 import { JobPayloadError, parseJobPayload } from '../payloads';
 
 describe('queue names', () => {
-  it('declares the queues (Phase 1, plus the Phase 6 outbox relay)', () => {
+  it('declares the queues (Phase 1, the Phase 6 outbox relay, Phase 10 notifications)', () => {
     expect([...QUEUE_NAMES].sort()).toEqual([
       'calendar-sync',
       'calendar-write',
@@ -12,6 +12,7 @@ describe('queue names', () => {
       'email',
       'email-delivery',
       'maintenance',
+      'notifications',
       'reminders',
     ]);
   });

@@ -17,6 +17,7 @@ export interface RemindersQueueLike {
 }
 
 export type SendReminderPayload = JobPayload<typeof QueueName.REMINDERS, 'send-reminder'>;
+export type SendFollowUpPayload = JobPayload<typeof QueueName.REMINDERS, 'send-follow-up'>;
 
 const LIVE_STATES = new Set([
   'waiting',
@@ -42,11 +43,12 @@ export async function reminderJobExists(
   return job !== undefined && LIVE_STATES.has(await job.getState());
 }
 
-/** Adds a delayed reminder under its deterministic id: a no-op while one is pending. */
-export async function enqueueReminder(
+/** A delayed job under its deterministic id: a no-op while one is pending. */
+async function enqueueOnce<J extends 'send-reminder' | 'send-follow-up'>(
   queue: RemindersQueueLike,
+  name: J,
   jobId: string,
-  payload: SendReminderPayload,
+  payload: JobPayload<typeof QueueName.REMINDERS, J>,
   delayMs: number,
 ): Promise<void> {
   const existing = await queue.getJob(jobId);
@@ -54,8 +56,24 @@ export async function enqueueReminder(
     if (LIVE_STATES.has(await existing.getState())) return;
     await existing.remove();
   }
-  await enqueue(queue, 'send-reminder', payload, { ...reminderJobOptions, jobId, delay: delayMs });
+  await enqueue(queue, name, payload, { ...reminderJobOptions, jobId, delay: delayMs });
 }
+
+/** Adds a delayed reminder under its deterministic id: a no-op while one is pending. */
+export const enqueueReminder = (
+  queue: RemindersQueueLike,
+  jobId: string,
+  payload: SendReminderPayload,
+  delayMs: number,
+): Promise<void> => enqueueOnce(queue, 'send-reminder', jobId, payload, delayMs);
+
+/** Phase 10 M3: the post-meeting follow-up, on the same queue and terms as reminders. */
+export const enqueueFollowUp = (
+  queue: RemindersQueueLike,
+  jobId: string,
+  payload: SendFollowUpPayload,
+  delayMs: number,
+): Promise<void> => enqueueOnce(queue, 'send-follow-up', jobId, payload, delayMs);
 
 /** Removes a pending reminder; a missing (or already running) job is fine. */
 export async function removeReminder(queue: RemindersQueueLike, jobId: string): Promise<void> {

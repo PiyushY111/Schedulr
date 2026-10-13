@@ -12,6 +12,8 @@ export const QueueName = {
    * `email` (worker jobs): BullMQ cannot split one queue between two consumers by job name.
    */
   EMAIL_DELIVERY: 'email-delivery',
+  /** Phase 10 M4: browser push (Web Push) to the owner's devices. */
+  NOTIFICATIONS: 'notifications',
 } as const;
 
 export type QueueName = (typeof QueueName)[keyof typeof QueueName];
