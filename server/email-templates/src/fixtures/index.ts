@@ -47,6 +47,17 @@ export const fixtures = {
     previousStartUtc: '2026-10-05T04:30:00Z',
     previousEndUtc: '2026-10-05T05:00:00Z',
   } satisfies Input<typeof schemas.bookingRescheduledSchema>,
+  'booking.follow-up': {
+    ...meeting,
+    feedbackUrl: 'https://scheduler.example.com/f/preview-token',
+    rebookUrl: 'https://scheduler.example.com/asha/intro',
+    unsubscribeUrl: 'https://scheduler.example.com/unsubscribe/preview-token',
+  } satisfies Input<typeof schemas.bookingFollowUpSchema>,
+  'booking.reschedule-requested': {
+    ...meeting,
+    rescheduleUrl: 'https://scheduler.example.com/asha/intro?rescheduleRequest=preview-token',
+    ownerMessage: 'Something came up on my side, sorry! Could you pick another time?',
+  } satisfies Input<typeof schemas.bookingRescheduleRequestedSchema>,
   'booking.needs-attention': {
     ...meeting,
     recipientTimeZone: 'Asia/Kolkata',

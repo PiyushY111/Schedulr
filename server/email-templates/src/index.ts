@@ -8,6 +8,23 @@ export type {
 } from './registry';
 export { categoryOf, parseTemplateData, renderTemplate, TemplateDataError } from './render';
 export type { RenderedEmail } from './render';
-export { describeLeadTime, formatMeetingTime } from './format';
-export type { MeetingTimeOptions, TimeFormat } from './format';
+export {
+  describeDuration,
+  describeLeadTime,
+  formatMeetingParts,
+  formatMeetingTime,
+} from './format';
+export type { MeetingParts, MeetingTimeOptions, TimeFormat } from './format';
 export { fixtures } from './fixtures';
+export { CustomMessage, renderCustomMessage } from './custom/CustomMessage';
+export type { CustomMessageProps } from './custom/CustomMessage';
+export type {
+  BookingCancelledData,
+  BookingConfirmedInviteeData,
+  BookingConfirmedOwnerData,
+  BookingFollowUpData,
+  BookingRescheduleRequestedData,
+  BookingReminderData,
+  BookingRescheduledData,
+  MeetingData,
+} from './schemas';

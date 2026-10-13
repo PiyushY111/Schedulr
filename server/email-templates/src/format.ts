@@ -37,6 +37,35 @@ function zoneName(zone: IanaZone, instant: EpochMs, locale: string): string {
   return parts.find((part) => part.type === 'timeZoneName')?.value ?? zone;
 }
 
+export interface MeetingParts {
+  /** `Tue, 6 Oct 2026`: the local start date. */
+  date: string;
+  /** `10:00–10:30`, or `23:30 – Wed, 7 Oct 2026, 00:30` across local midnight. */
+  time: string;
+  /** `India Standard Time`: the zone's name in force at the start. */
+  zoneName: string;
+}
+
+/** The pieces of a meeting time in the recipient's zone (custom template variables, Phase 10). */
+export function formatMeetingParts(
+  startUtc: string,
+  endUtc: string,
+  timeZone: string,
+  { timeFormat = 'H24', locale = DEFAULT_LOCALE }: MeetingTimeOptions = {},
+): MeetingParts {
+  const zone = parseZone(timeZone);
+  const start = fromIsoUtc(startUtc);
+  const end = fromIsoUtc(endUtc);
+  const hour12 = timeFormat === 'H12';
+  const clock = (iso: string) => formatSlotTime(iso, zone, hour12, locale).toUpperCase();
+  const date = formatLongDate(start, zone, locale);
+  const time =
+    localDateOf(start, zone) === localDateOf(end, zone)
+      ? `${clock(startUtc)}–${clock(endUtc)}`
+      : `${clock(startUtc)} – ${formatLongDate(end, zone, locale)}, ${clock(endUtc)}`;
+  return { date, time, zoneName: zoneName(zone, start, locale) };
+}
+
 /**
  * A meeting as the recipient reads it, in their zone: `Tue, 6 Oct 2026, 10:00–10:30 (India
  * Standard Time)`. Both dates are shown when the meeting crosses local midnight.
@@ -45,21 +74,10 @@ export function formatMeetingTime(
   startUtc: string,
   endUtc: string,
   timeZone: string,
-  { timeFormat = 'H24', locale = DEFAULT_LOCALE }: MeetingTimeOptions = {},
+  options: MeetingTimeOptions = {},
 ): string {
-  const zone = parseZone(timeZone);
-  const start = fromIsoUtc(startUtc);
-  const end = fromIsoUtc(endUtc);
-  const hour12 = timeFormat === 'H12';
-  const time = (iso: string) => formatSlotTime(iso, zone, hour12, locale).toUpperCase();
-  const name = zoneName(zone, start, locale);
-  const startDay = formatLongDate(start, zone, locale);
-
-  if (localDateOf(start, zone) === localDateOf(end, zone)) {
-    return `${startDay}, ${time(startUtc)}–${time(endUtc)} (${name})`;
-  }
-  const endDay = formatLongDate(end, zone, locale);
-  return `${startDay}, ${time(startUtc)} – ${endDay}, ${time(endUtc)} (${name})`;
+  const { date, time, zoneName: name } = formatMeetingParts(startUtc, endUtc, timeZone, options);
+  return `${date}, ${time} (${name})`;
 }
 
 const plural = (count: number, unit: string) => `${String(count)} ${unit}${count === 1 ? '' : 's'}`;
@@ -71,4 +89,12 @@ export function describeLeadTime(minutes: number): string {
   }
   if (minutes % MINUTES_PER_HOUR === 0) return `in ${plural(minutes / MINUTES_PER_HOUR, 'hour')}`;
   return `in ${plural(minutes, 'minute')}`;
+}
+
+/** A meeting length: `30 minutes`, `1 hour`, `1 hour 30 minutes`. */
+export function describeDuration(minutes: number): string {
+  const hours = Math.floor(minutes / MINUTES_PER_HOUR);
+  const rest = minutes % MINUTES_PER_HOUR;
+  if (hours === 0) return plural(rest, 'minute');
+  return rest === 0 ? plural(hours, 'hour') : `${plural(hours, 'hour')} ${plural(rest, 'minute')}`;
 }

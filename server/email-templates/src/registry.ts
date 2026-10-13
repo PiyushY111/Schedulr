@@ -13,8 +13,10 @@ import { AccountVerifyEmail } from './templates/account-verify-email';
 import { BookingCancelled } from './templates/booking-cancelled';
 import { BookingConfirmedInvitee } from './templates/booking-confirmed-invitee';
 import { BookingConfirmedOwner } from './templates/booking-confirmed-owner';
+import { BookingFollowUp } from './templates/booking-follow-up';
 import { BookingNeedsAttention } from './templates/booking-needs-attention';
 import { BookingReminder } from './templates/booking-reminder';
+import { BookingRescheduleRequested } from './templates/booking-reschedule-requested';
 import { BookingRescheduled } from './templates/booking-rescheduled';
 
 /** Same values as the Prisma `EmailCategory` enum; templates do not depend on the database. */
@@ -77,7 +79,7 @@ export const registry = {
     BookingRescheduled,
     schemas.bookingRescheduledSchema,
     'TRANSACTIONAL',
-    (d) => `Rescheduled: ${d.eventTitle} with ${withWhom(d)}`,
+    (d) => `${d.locationOnly ? 'Updated' : 'Rescheduled'}: ${d.eventTitle} with ${withWhom(d)}`,
   ),
   'booking.cancelled': def(
     BookingCancelled,
@@ -97,6 +99,18 @@ export const registry = {
     schemas.bookingReminderSchema,
     'REMINDER',
     (d) => `Reminder: ${d.eventTitle} ${d.relative}`,
+  ),
+  'booking.follow-up': def(
+    BookingFollowUp,
+    schemas.bookingFollowUpSchema,
+    'REMINDER',
+    (d) => `How was ${d.eventTitle}?`,
+  ),
+  'booking.reschedule-requested': def(
+    BookingRescheduleRequested,
+    schemas.bookingRescheduleRequestedSchema,
+    'TRANSACTIONAL',
+    (d) => `${d.hostName} asked to reschedule ${d.eventTitle}`,
   ),
   'account.verify-email': def(
     AccountVerifyEmail,

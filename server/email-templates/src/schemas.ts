@@ -80,7 +80,11 @@ const ownerFields = {
   inviteeEmail: z.email(),
 };
 
-export const bookingConfirmedInviteeSchema = meeting({ manageUrl: linkSchema.optional() });
+/** `answers`: Phase 10 custom templates (`booking.answers.*`); the built-in email does not show them. */
+export const bookingConfirmedInviteeSchema = meeting({
+  manageUrl: linkSchema.optional(),
+  answers: z.array(answerSchema).max(50).default([]),
+});
 
 export const bookingConfirmedOwnerSchema = meeting({
   bookingUrl: linkSchema,
@@ -88,7 +92,12 @@ export const bookingConfirmedOwnerSchema = meeting({
   answers: z.array(answerSchema).max(50).default([]),
 });
 
-const previousTime = { previousStartUtc: instantSchema, previousEndUtc: instantSchema };
+const previousTime = {
+  previousStartUtc: instantSchema,
+  previousEndUtc: instantSchema,
+  /** Phase 10 M3: only the place changed ("details updated"); the time is the same. */
+  locationOnly: z.boolean().default(false),
+};
 
 export const bookingRescheduledSchema = z.discriminatedUnion('audience', [
   meeting({ ...inviteeFields, ...previousTime }),
@@ -116,6 +125,19 @@ export const bookingReminderSchema = z.discriminatedUnion('audience', [
   meeting({ ...inviteeFields, ...reminderFields }),
   meeting({ ...ownerFields, ...reminderFields }),
 ]);
+
+/** Phase 10 M3: after the meeting, to the invitee. Optional mail: it carries an unsubscribe link. */
+export const bookingFollowUpSchema = meeting({
+  feedbackUrl: linkSchema.optional(),
+  rebookUrl: linkSchema.optional(),
+  unsubscribeUrl: linkSchema,
+});
+
+/** Phase 10 M3 (D2): the owner cancelled and asked the invitee to pick a new time. */
+export const bookingRescheduleRequestedSchema = meeting({
+  rescheduleUrl: linkSchema,
+  ownerMessage: z.string().trim().max(1000).optional(),
+});
 
 /**
  * Phase 9 M3: the booking's Google event was moved or deleted outside the app. The meeting fields
@@ -173,6 +195,8 @@ export type BookingRescheduledData = z.output<typeof bookingRescheduledSchema>;
 export type BookingCancelledData = z.output<typeof bookingCancelledSchema>;
 export type BookingNeedsAttentionData = z.output<typeof bookingNeedsAttentionSchema>;
 export type BookingReminderData = z.output<typeof bookingReminderSchema>;
+export type BookingFollowUpData = z.output<typeof bookingFollowUpSchema>;
+export type BookingRescheduleRequestedData = z.output<typeof bookingRescheduleRequestedSchema>;
 export type AccountActionData = z.output<typeof accountVerifyEmailSchema>;
 export type AccountEmailChangeData = z.output<typeof accountEmailChangeSchema>;
 export type AccountNoticeData = z.output<typeof accountPasswordChangedSchema>;

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { describeLeadTime, formatMeetingTime } from '../format';
+import {
+  describeDuration,
+  describeLeadTime,
+  formatMeetingParts,
+  formatMeetingTime,
+} from '../format';
 
 describe('formatMeetingTime', () => {
   const start = '2026-10-06T04:30:00Z';
@@ -68,5 +73,44 @@ describe('describeLeadTime', () => {
     [1, 'in 1 minute'],
   ])('%i minutes → %s', (minutes, text) => {
     expect(describeLeadTime(minutes)).toBe(text);
+  });
+});
+
+describe('formatMeetingParts', () => {
+  it('splits the meeting into date, time and zone name for template variables', () => {
+    expect(
+      formatMeetingParts('2026-10-06T04:30:00Z', '2026-10-06T05:00:00Z', 'Asia/Kolkata'),
+    ).toEqual({ date: 'Tue, 6 Oct 2026', time: '10:00–10:30', zoneName: 'India Standard Time' });
+  });
+
+  it('honours the 12-hour format', () => {
+    expect(
+      formatMeetingParts('2026-10-06T04:30:00Z', '2026-10-06T05:00:00Z', 'Asia/Kolkata', {
+        timeFormat: 'H12',
+      }).time,
+    ).toBe('10:00 AM–10:30 AM');
+  });
+
+  it('names both days when the meeting crosses local midnight', () => {
+    expect(
+      formatMeetingParts('2026-10-06T18:00:00Z', '2026-10-06T19:00:00Z', 'Asia/Kolkata'),
+    ).toEqual({
+      date: 'Tue, 6 Oct 2026',
+      time: '23:30 – Wed, 7 Oct 2026, 00:30',
+      zoneName: 'India Standard Time',
+    });
+  });
+});
+
+describe('describeDuration', () => {
+  it.each([
+    [15, '15 minutes'],
+    [1, '1 minute'],
+    [60, '1 hour'],
+    [90, '1 hour 30 minutes'],
+    [120, '2 hours'],
+    [1440, '24 hours'],
+  ])('%i minutes → %s', (minutes, text) => {
+    expect(describeDuration(minutes)).toBe(text);
   });
 });
