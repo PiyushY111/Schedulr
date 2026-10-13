@@ -1,0 +1,207 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { axe } from 'vitest-axe';
+
+import type { BookingDetail } from '@scheduler/shared';
+
+import { API, eventTypeFixture, failure, ok } from '../../../test/fixtures.ts';
+import { renderRoute } from '../../../test/render.tsx';
+import { server } from '../../../test/server.ts';
+
+/** Phase 10 M3: the drawer's actions (request reschedule, location, resend, no-show) and CSV. */
+const clock = vi.hoisted(() => ({ at: Date.parse('2026-10-08T12:00:00Z') }));
+vi.mock('../../../lib/clock.ts', () => ({ now: () => clock.at }));
+
+const INTRO = eventTypeFixture({ title: 'Intro call' });
+const START = '2026-10-09T04:30:00Z';
+
+const detail = (overrides: Partial<BookingDetail> = {}): BookingDetail => ({
+  uid: 'bk_1',
+  status: 'CONFIRMED',
+  title: 'Intro call',
+  eventTypeId: INTRO.id,
+  startUtc: START,
+  endUtc: '2026-10-09T05:00:00Z',
+  durationMin: 30,
+  invitee: { name: 'Sam Lee', email: 'sam@example.com', timeZone: 'Europe/London' },
+  guestCount: 0,
+  location: { kind: 'google_meet', label: 'Google Meet', text: 'Google Meet', href: null },
+  cancelledAt: null,
+  cancelledBy: null,
+  emailIssue: null,
+  needsAttention: null,
+  attendees: [
+    { id: 'att-1', name: 'Sam Lee', email: 'sam@example.com', isGuest: false, noShow: false },
+  ],
+  answers: [],
+  meetingUrl: null,
+  ownerNotes: null,
+  cancelReason: null,
+  chain: [],
+  history: [],
+  emails: [],
+  ...overrides,
+});
+
+let current = detail();
+const sent: { path: string; method: string; body: unknown }[] = [];
+
+beforeEach(() => {
+  current = detail();
+  sent.length = 0;
+  clock.at = Date.parse('2026-10-08T12:00:00Z');
+  const record = async (request: Request, path: string) => {
+    const body = await request.json();
+    sent.push({ path, method: request.method, body });
+    return body;
+  };
+  server.use(
+    http.get(`${API}/event-types`, () => HttpResponse.json(ok([INTRO]))),
+    http.get(`${API}/bookings`, () =>
+      HttpResponse.json({
+        success: true,
+        data: [],
+        meta: { nextCursor: null, counts: { upcoming: 0, past: 0, cancelled: 0 } },
+      }),
+    ),
+    http.get(`${API}/bookings/:uid`, () => HttpResponse.json(ok(current))),
+    http.post(`${API}/bookings/:uid/request-reschedule`, async ({ request }) => {
+      const body = (await record(request, 'request-reschedule')) as { message?: string };
+      current = { ...current, status: 'CANCELLED', cancelReason: body.message ?? null };
+      return HttpResponse.json(ok(current));
+    }),
+    http.patch(`${API}/bookings/:uid/location`, async ({ request }) => {
+      await record(request, 'location');
+      current = {
+        ...current,
+        location: { kind: 'in_person', label: 'In person', text: '1 Main St', href: null },
+      };
+      return HttpResponse.json(ok(current));
+    }),
+    http.post(`${API}/bookings/:uid/resend-confirmation`, async ({ request }) => {
+      await record(request, 'resend');
+      return HttpResponse.json(ok(current));
+    }),
+    http.post(`${API}/bookings/:uid/attendees/:attendeeId/no-show`, async ({ request, params }) => {
+      const body = (await record(request, `no-show/${String(params.attendeeId)}`)) as {
+        noShow: boolean;
+      };
+      current = {
+        ...current,
+        attendees: current.attendees.map((attendee) => ({ ...attendee, noShow: body.noShow })),
+      };
+      return HttpResponse.json(ok(current));
+    }),
+  );
+});
+
+async function openDrawer() {
+  const view = renderRoute('/app/bookings?booking=bk_1');
+  const drawer = await screen.findByRole('dialog', { name: 'Sam Lee' });
+  return { ...view, drawer };
+}
+
+async function choose(user: ReturnType<typeof renderRoute>['user'], action: string) {
+  await user.click(screen.getByRole('button', { name: 'Booking actions' }));
+  await user.click(await screen.findByRole('menuitem', { name: action }));
+}
+
+describe('booking actions in the drawer', () => {
+  it('requests a reschedule with a note and shows the booking cancelled', async () => {
+    const { user, drawer } = await openDrawer();
+
+    await choose(user, 'Request reschedule');
+    const dialog = await screen.findByRole('alertdialog', {
+      name: /ask Sam Lee to pick a new time/i,
+    });
+    await user.type(within(dialog).getByLabelText('Note to the invitee (optional)'), 'Sorry!');
+    await user.click(within(dialog).getByRole('button', { name: 'Send request' }));
+
+    await waitFor(() => {
+      expect(sent).toEqual([
+        { path: 'request-reschedule', method: 'POST', body: { message: 'Sorry!' } },
+      ]);
+    });
+    expect(await within(drawer).findByText('Cancelled')).toBeInTheDocument();
+  });
+
+  it('edits the location without emailing', async () => {
+    const { user } = await openDrawer();
+
+    await choose(user, 'Edit location');
+    const dialog = await screen.findByRole('alertdialog', { name: 'Change the location' });
+    await user.selectOptions(within(dialog).getByLabelText('Where'), 'in_person');
+    await user.type(within(dialog).getByLabelText('Address'), '1 Main St');
+    await user.click(within(dialog).getByRole('checkbox', { name: /email the invitee/i }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save location' }));
+
+    await waitFor(() => {
+      expect(sent).toEqual([
+        {
+          path: 'location',
+          method: 'PATCH',
+          body: { location: { kind: 'in_person', address: '1 Main St' }, notify: false },
+        },
+      ]);
+    });
+  });
+
+  it('resends the confirmation and shows the limit message on 429', async () => {
+    const { user } = await openDrawer();
+
+    await choose(user, 'Resend confirmation to the invitee');
+    await waitFor(() => {
+      expect(sent).toEqual([{ path: 'resend', method: 'POST', body: { audience: 'invitee' } }]);
+    });
+
+    server.use(
+      http.post(`${API}/bookings/:uid/resend-confirmation`, () =>
+        HttpResponse.json(failure('RATE_LIMITED', 'Too many requests'), {
+          status: 429,
+          headers: { 'Retry-After': '1800' },
+        }),
+      ),
+    );
+    await choose(user, 'Resend confirmation to me');
+    expect(await screen.findByText(/resent too often/i)).toBeInTheDocument();
+  });
+
+  it('offers no-show only after the start, and toggles it per attendee', async () => {
+    const before = await openDrawer();
+    expect(within(before.drawer).queryByRole('button', { name: /no-show/i })).toBeNull();
+    before.unmount();
+
+    clock.at = Date.parse(START) + 60_000;
+    const { user, drawer } = await openDrawer();
+    await user.click(within(drawer).getByRole('button', { name: 'Mark Sam Lee as a no-show' }));
+
+    await waitFor(() => {
+      expect(sent).toEqual([{ path: 'no-show/att-1', method: 'POST', body: { noShow: true } }]);
+    });
+    expect(
+      await within(drawer).findByRole('button', { name: 'Sam Lee came after all' }),
+    ).toBeInTheDocument();
+  });
+
+  it('has no accessibility violations with the menu closed', async () => {
+    const { drawer } = await openDrawer();
+
+    expect((await axe(drawer)).violations).toEqual([]);
+  });
+});
+
+describe('CSV export', () => {
+  it('links to the export with the current filters', async () => {
+    renderRoute(`/app/bookings?tab=past&eventTypeId=${INTRO.id}&q=sam`);
+
+    const link = await screen.findByRole('link', { name: 'Export CSV' });
+    const url = new URL(link.getAttribute('href') ?? '', window.location.origin);
+    expect(url.pathname).toBe('/api/v1/bookings/export.csv');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      tab: 'past',
+      eventTypeId: INTRO.id,
+      q: 'sam',
+    });
+  });
+});

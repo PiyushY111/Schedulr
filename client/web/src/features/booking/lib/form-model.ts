@@ -97,3 +97,25 @@ export const fieldNameOf = (path: readonly (string | number)[]): string => path.
 
 /** DOM id of a form field, for labels and focusing. */
 export const fieldDomId = (name: string): string => `booking-${name.replaceAll('.', '-')}`;
+
+const isAnswer = (value: unknown): value is AnswerValue =>
+  typeof value === 'string' ||
+  typeof value === 'number' ||
+  typeof value === 'boolean' ||
+  (Array.isArray(value) && value.every((item) => typeof item === 'string'));
+
+/**
+ * Phase 10 M3 (D2): the form filled from the cancelled booking (name, email, answers to questions
+ * that still exist); everything else stays as it was.
+ */
+export function withRescheduleRequest(
+  values: BookingFormValues,
+  request: { name: string; email: string; answers: Record<string, unknown> },
+): BookingFormValues {
+  const answers = { ...values.form.answers };
+  for (const id of Object.keys(answers)) {
+    const previous = request.answers[id];
+    if (isAnswer(previous)) answers[id] = previous;
+  }
+  return { ...values, form: { ...values.form, name: request.name, email: request.email, answers } };
+}

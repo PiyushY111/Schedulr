@@ -109,6 +109,7 @@ export const defaultSettings: EventSettings = {
     maxReschedules: null,
   },
   reminders: { offsetsMin: [1440, 60], invitee: true, owner: true },
+  followUp: { enabled: false, offsetMin: 60, feedback: { mode: 'BUILTIN' } },
 };
 
 let eventTypeCount = 0;

@@ -240,7 +240,7 @@ export function EventEditor({
           <InviteeOptionsTab form={settingsForm} />
         </TabsContent>
         <TabsContent value="notifications" forceMount hidden={tab !== 'notifications'}>
-          <NotificationsTab form={settingsForm} />
+          <NotificationsTab form={settingsForm} eventTypeId={eventType.id} />
         </TabsContent>
         <TabsContent value={QUESTIONS_TAB} forceMount hidden={tab !== QUESTIONS_TAB}>
           {questionsOpened && <QuestionBuilder eventTypeId={eventType.id} />}

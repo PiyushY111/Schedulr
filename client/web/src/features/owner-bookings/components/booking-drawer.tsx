@@ -27,6 +27,7 @@ import { EMAIL_ISSUE_EXPLANATIONS } from '../email-issue.ts';
 import { isActive, STATUS_LABELS } from '../lib.ts';
 
 import { AttentionBadge, AttentionBanner } from './attention.tsx';
+import { Attendance, BookingActionsMenu } from './booking-actions.tsx';
 import { BookingEmails } from './booking-emails.tsx';
 import { BookingHistory } from './booking-history.tsx';
 import { EmailIssueBadge } from './email-issue-badge.tsx';
@@ -75,6 +76,9 @@ function Details({
         </Badge>
         <AttentionBadge attention={booking.needsAttention} />
         <EmailIssueBadge issue={booking.emailIssue} />
+        <div className="ml-auto">
+          <BookingActionsMenu booking={booking} />
+        </div>
       </div>
       <AttentionBanner
         booking={booking}
@@ -155,6 +159,7 @@ function Details({
           </ol>
         </section>
       )}
+      <Attendance booking={booking} />
       <PrivateNotes uid={booking.uid} initial={booking.ownerNotes} />
       <BookingEmails emails={booking.emails} zone={zone} hour12={hour12} locale={locale} />
       <BookingHistory history={booking.history} zone={zone} hour12={hour12} locale={locale} />

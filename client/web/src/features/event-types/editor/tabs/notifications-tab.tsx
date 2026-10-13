@@ -9,6 +9,7 @@ import { FieldMessage } from '../fields/field-message.tsx';
 import { UnitInput } from '../fields/unit-input.tsx';
 import { formatUnit } from '../fields/unit.ts';
 
+import { EventWordingSection, FollowUpSection } from './follow-up-section.tsx';
 import { settingsMessage } from './settings-form.ts';
 import type { SettingsForm } from './settings-form.ts';
 
@@ -139,8 +140,17 @@ function AudienceSwitch({
   );
 }
 
-/** Phase 7 M7: reminder emails before the meeting, for the invitee and the host. */
-export function NotificationsTab({ form }: { form: SettingsForm }) {
+/**
+ * Phase 7 M7: reminder emails before the meeting, for the invitee and the host. Phase 10: the
+ * follow-up after it, and this event's own email wording.
+ */
+export function NotificationsTab({
+  form,
+  eventTypeId,
+}: {
+  form: SettingsForm;
+  eventTypeId: string;
+}) {
   return (
     <div className="space-y-6">
       <OffsetsField form={form} />
@@ -151,6 +161,8 @@ export function NotificationsTab({ form }: { form: SettingsForm }) {
       <p className="text-sm text-muted-foreground">
         Every reminder has an unsubscribe link; confirmations and changes are always sent.
       </p>
+      <FollowUpSection form={form} />
+      <EventWordingSection eventTypeId={eventTypeId} />
     </div>
   );
 }

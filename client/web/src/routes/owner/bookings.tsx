@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { CalendarCheck, CalendarX2 } from 'lucide-react';
+import { CalendarCheck, CalendarX2, Download } from 'lucide-react';
 import * as React from 'react';
 
 import { BOOKING_TABS } from '@scheduler/shared';
@@ -16,7 +16,7 @@ import {
 } from '@scheduler/ui';
 
 import { meQueryOptions } from '../../features/auth/api.ts';
-import { bookingsQuery } from '../../features/owner-bookings/api/queries.ts';
+import { bookingsQuery, exportCsvUrl } from '../../features/owner-bookings/api/queries.ts';
 import { BookingDrawer } from '../../features/owner-bookings/components/booking-drawer.tsx';
 import { BookingsFilters } from '../../features/owner-bookings/components/bookings-filters.tsx';
 import { BookingsList } from '../../features/owner-bookings/components/bookings-list.tsx';
@@ -57,7 +57,18 @@ export function BookingsPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-3xl font-bold tracking-tight">Bookings</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-3xl font-bold tracking-tight">Bookings</h1>
+        {/* A plain link: the browser streams the file (Phase 10 M3), same filters as the list. */}
+        <a
+          href={exportCsvUrl(filters)}
+          download
+          className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Download aria-hidden className="size-4" />
+          Export CSV
+        </a>
+      </div>
       <Tabs
         value={filters.tab}
         onValueChange={(tab) => {

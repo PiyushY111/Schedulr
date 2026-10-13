@@ -38,7 +38,7 @@ export const TAB_FIELDS: Record<EditorTab, readonly string[]> = {
   ],
   limits: ['dailyLimit', 'weeklyLimit', 'reschedulePolicy'],
   invitee: ['guests', 'redirectUrl', 'timeZone'],
-  notifications: ['reminders'],
+  notifications: ['reminders', 'followUp'],
 };
 
 export const tabOf = (path: string): EditorTab =>

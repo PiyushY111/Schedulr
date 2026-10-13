@@ -38,7 +38,9 @@ const item = (overrides: Partial<BookingListItem> = {}): BookingListItem => ({
 
 const detail = (overrides: Partial<BookingDetail> = {}): BookingDetail => ({
   ...item(),
-  attendees: [{ name: 'Sam Lee', email: 'sam@example.com', isGuest: false }],
+  attendees: [
+    { id: 'att-1', name: 'Sam Lee', email: 'sam@example.com', isGuest: false, noShow: false },
+  ],
   answers: [],
   meetingUrl: null,
   ownerNotes: null,

@@ -22,10 +22,17 @@ import { useSecondsUntil } from '../../../lib/use-seconds-until.ts';
 import { nextSlotsOf, useCreateBooking } from '../api/bookings.ts';
 import type { NextSlot } from '../api/bookings.ts';
 import { publicEventQuery } from '../api/queries.ts';
+import { useRescheduleRequest } from '../api/reschedule-request.ts';
 import { redirectTarget } from '../lib/calendar-links.ts';
 import { saveConfirmation } from '../lib/confirmation-store.ts';
 import type { ConfirmedBooking } from '../lib/confirmation-store.ts';
-import { bookingFormSchema, defaultValuesFor, fieldDomId, fieldNameOf } from '../lib/form-model.ts';
+import {
+  bookingFormSchema,
+  defaultValuesFor,
+  fieldDomId,
+  fieldNameOf,
+  withRescheduleRequest,
+} from '../lib/form-model.ts';
 import type { BookingFormOutput, BookingFormValues } from '../lib/form-model.ts';
 import { locationChoiceLabels } from '../lib/format.ts';
 import { forgetHold } from '../lib/hold-store.ts';
@@ -121,6 +128,15 @@ export function BookingForm({
     defaultValues: defaultValuesFor(page, params),
   });
   const { register, control, formState, watch } = form;
+  // Phase 10 M3 (D2): booked from the owner's "please pick a new time" email.
+  const requestToken = params.get('rescheduleRequest');
+  const rescheduleRequest = useRescheduleRequest(requestToken);
+  const requestData = rescheduleRequest.data;
+  React.useEffect(() => {
+    // Fill in the cancelled booking's details once they arrive, unless the invitee started typing.
+    if (requestData === undefined || form.formState.isDirty) return;
+    form.reset(withRescheduleRequest(form.getValues(), requestData));
+  }, [requestData, form]);
   const locationIndex = watch('locationIndex');
   const kinds = event.locationKinds;
   const locationOptions = locationChoiceLabels(kinds);
@@ -187,6 +203,9 @@ export function BookingForm({
       locationIndex: values.locationIndex,
       ...(values.inviteePhone === undefined ? {} : { inviteePhone: values.inviteePhone }),
       ...(holdId === undefined ? {} : { holdId }),
+      ...(requestData === undefined || requestToken === null
+        ? {}
+        : { rescheduleRequestToken: requestToken }),
       form: values.form,
     };
     const idempotencyKey = attempt.current.for(body);
@@ -232,6 +251,19 @@ export function BookingForm({
 
   return (
     <form noValidate className="relative space-y-5" onSubmit={(e) => void submit(e)}>
+      {requestData !== undefined && (
+        <p role="status" className="rounded-md border bg-muted/40 p-3 text-sm">
+          {`${host.name} asked you to pick a new time. Your details are filled in.`}
+          {requestData.message !== null && (
+            <span className="mt-1 block italic">“{requestData.message}”</span>
+          )}
+        </p>
+      )}
+      {rescheduleRequest.isError && (
+        <p role="status" className="rounded-md border p-3 text-sm text-muted-foreground">
+          This link to pick a new time has expired. You can still book a time below.
+        </p>
+      )}
       <FormAlert message={formError} />
       <TextField
         id={fieldDomId('form.name')}

@@ -7,12 +7,14 @@ import {
 
 import type {
   AttentionAction,
+  EditLocation,
   BookingDetail,
   BookingListItem,
   BookingTab,
 } from '@scheduler/shared';
 
 import { apiClient } from '../../../lib/api-client.ts';
+import { env } from '../../../lib/env.ts';
 
 export interface BookingsFilters {
   tab: BookingTab;
@@ -92,4 +94,55 @@ export function useResolveAttention(uid: string) {
       void queryClient.invalidateQueries({ queryKey: BOOKINGS_KEY });
     },
   });
+}
+
+// --- Phase 10 M3: owner actions ---------------------------------------------------------------
+
+function useBookingAction<I>(
+  uid: string,
+  send: (path: string, input: I) => Promise<BookingDetail>,
+) {
+  const queryClient = useQueryClient();
+  const store = useStoreDetail();
+  return useMutation({
+    mutationFn: (input: I) => send(`/bookings/${encodeURIComponent(uid)}`, input),
+    onSuccess: (detail) => {
+      store(detail);
+      void queryClient.invalidateQueries({ queryKey: BOOKINGS_KEY });
+    },
+  });
+}
+
+export const useRequestReschedule = (uid: string) =>
+  useBookingAction(uid, (base, message: string | undefined) =>
+    apiClient.post<BookingDetail>(
+      `${base}/request-reschedule`,
+      message === undefined ? {} : { message },
+    ),
+  );
+
+export const useEditLocation = (uid: string) =>
+  useBookingAction(uid, (base, input: EditLocation) =>
+    apiClient.patch<BookingDetail>(`${base}/location`, input),
+  );
+
+export const useResendConfirmation = (uid: string) =>
+  useBookingAction(uid, (base, audience: 'invitee' | 'owner') =>
+    apiClient.post<BookingDetail>(`${base}/resend-confirmation`, { audience }),
+  );
+
+export const useMarkNoShow = (uid: string) =>
+  useBookingAction(uid, (base, { attendeeId, noShow }: { attendeeId: string; noShow: boolean }) =>
+    apiClient.post<BookingDetail>(`${base}/attendees/${encodeURIComponent(attendeeId)}/no-show`, {
+      noShow,
+    }),
+  );
+
+/** A plain link (the browser streams the download); same filters as the list. */
+export function exportCsvUrl({ tab, q, eventTypeId, from, to, needsAttention }: BookingsFilters) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries({ tab, eventTypeId, from, to, q, needsAttention })) {
+    if (value !== undefined) query.set(key, value);
+  }
+  return `${env.VITE_API_URL.replace(/\/+$/, '')}/bookings/export.csv?${query.toString()}`;
 }

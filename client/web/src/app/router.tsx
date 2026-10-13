@@ -59,6 +59,21 @@ const settingsRoutes: RouteObject = {
       }),
     },
     {
+      // Phase 10: email wording (M2) and browser notifications (M4).
+      path: 'notifications',
+      lazy: async () => ({
+        Component: (await import('../routes/owner/settings/notifications.tsx'))
+          .NotificationsSettings,
+      }),
+    },
+    {
+      path: 'notifications/templates/:trigger/:audience',
+      lazy: async () => ({
+        Component: (await import('../routes/owner/settings/notification-template.tsx'))
+          .NotificationTemplateSettings,
+      }),
+    },
+    {
       path: 'confirm-email',
       lazy: async () => ({
         Component: (await import('../routes/owner/settings/confirm-email.tsx')).ConfirmEmail,
@@ -180,6 +195,13 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
               path: 'manage/:token',
               lazy: async () => ({
                 Component: (await import('../routes/public/manage.tsx')).ManageRoute,
+              }),
+            },
+            {
+              // Phase 10 M3: the built-in feedback page behind the follow-up email.
+              path: 'f/:token',
+              lazy: async () => ({
+                Component: (await import('../routes/public/feedback.tsx')).FeedbackRoute,
               }),
             },
             {

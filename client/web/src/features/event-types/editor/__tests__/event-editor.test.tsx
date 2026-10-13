@@ -43,6 +43,11 @@ const FULL: EventSettings = {
   timeZone: { mode: 'FIXED', zone: 'Europe/Berlin' },
   reschedulePolicy: { rescheduleMinNoticeMin: 60, cancelMinNoticeMin: 2880, maxReschedules: 2 },
   reminders: { offsetsMin: [1440, 60], invitee: true, owner: true },
+  followUp: {
+    enabled: true,
+    offsetMin: 30,
+    feedback: { mode: 'EXTERNAL', url: 'https://example.com/feedback' },
+  },
 };
 
 interface Captured {
@@ -421,5 +426,57 @@ describe('notifications tab (Phase 7 reminders)', () => {
 
     expect(screen.getByText('No reminders are sent.')).toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
+  });
+});
+
+describe('notifications tab (Phase 10 follow-up and wording)', () => {
+  it('turns on a follow-up 2 hours after with an external feedback form and saves it', async () => {
+    const { user, captured } = await open(defaultSettings, 'notifications');
+
+    await user.click(screen.getByRole('switch', { name: 'Send a follow-up email' }));
+    await user.clear(screen.getByLabelText('Send after the meeting'));
+    await user.type(screen.getByLabelText('Send after the meeting'), '2');
+    await user.selectOptions(screen.getByLabelText('Send after the meeting unit'), 'hours');
+    await user.click(screen.getByRole('radio', { name: 'My own feedback form' }));
+    await user.type(screen.getByLabelText('Feedback form link'), 'https://forms.example.com/x');
+    await user.click(save());
+
+    await waitFor(() => {
+      expect(captured.put).toEqual([
+        {
+          ...defaultSettings,
+          followUp: {
+            enabled: true,
+            offsetMin: 120,
+            feedback: { mode: 'EXTERNAL', url: 'https://forms.example.com/x' },
+          },
+        },
+      ]);
+    });
+  });
+
+  it('refuses a feedback link that is not https', async () => {
+    const { user, captured } = await open(defaultSettings, 'notifications');
+
+    await user.click(screen.getByRole('switch', { name: 'Send a follow-up email' }));
+    await user.click(screen.getByRole('radio', { name: 'My own feedback form' }));
+    await user.type(screen.getByLabelText('Feedback form link'), 'http://forms.example.com');
+    await user.click(save());
+
+    expect(await screen.findByText('Use a full https:// link')).toBeVisible();
+    expect(captured.put).toEqual([]);
+  });
+
+  it('links to this event’s own wording for each email', async () => {
+    const { eventType } = await open(defaultSettings, 'notifications');
+
+    expect(
+      screen.getByRole('link', {
+        name: 'Edit wording: Follow-up after the meeting, to the invitee',
+      }),
+    ).toHaveAttribute(
+      'href',
+      `/app/settings/notifications/templates/FOLLOW_UP/INVITEE?eventTypeId=${eventType.id}`,
+    );
   });
 });

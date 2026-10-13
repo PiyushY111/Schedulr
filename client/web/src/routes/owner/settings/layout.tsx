@@ -7,6 +7,7 @@ const SECTIONS = [
   { to: 'profile', label: 'Profile' },
   { to: 'preferences', label: 'Preferences' },
   { to: 'scheduling-rules', label: 'Scheduling rules' },
+  { to: 'notifications', label: 'Notifications' },
   { to: 'security', label: 'Security' },
 ];
 
@@ -16,7 +17,7 @@ export function SettingsLayout() {
       <div>
         <h1 className="text-3xl font-bold tracking-tight">Settings</h1>
         <p className="text-muted-foreground">
-          Your public profile, preferences, scheduling rules and account security.
+          Your public profile, preferences, scheduling rules, notifications and account security.
         </p>
       </div>
       <div className="flex flex-col gap-6 md:flex-row">
