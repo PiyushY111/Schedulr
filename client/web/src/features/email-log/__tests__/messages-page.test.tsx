@@ -48,7 +48,7 @@ beforeEach(() => {
 
 describe('message log', () => {
   it('lists messages with recipient, subject, kind and status', async () => {
-    renderRoute('/app/email');
+    renderRoute('/app/email/messages');
     const table = await screen.findByRole('table', { name: 'Emails' });
 
     const row = within(table).getByRole('row', { name: /sam@example.test/ });
@@ -62,7 +62,7 @@ describe('message log', () => {
   });
 
   it('reads its filters from the URL (a shareable link)', async () => {
-    renderRoute('/app/email?status=BOUNCED&q=sam%40example');
+    renderRoute('/app/email/messages?status=BOUNCED&q=sam%40example');
     await screen.findByRole('table', { name: 'Emails' });
 
     expect(lastRequest().get('status')).toBe('BOUNCED');
@@ -72,7 +72,7 @@ describe('message log', () => {
   });
 
   it('writes filter changes to the URL and asks the API again', async () => {
-    const { user, router } = renderRoute('/app/email');
+    const { user, router } = renderRoute('/app/email/messages');
     await screen.findByRole('table', { name: 'Emails' });
 
     await user.selectOptions(screen.getByLabelText('Status'), 'BOUNCED');
@@ -87,7 +87,7 @@ describe('message log', () => {
   });
 
   it('searches only from 3 characters', async () => {
-    const { user } = renderRoute('/app/email');
+    const { user } = renderRoute('/app/email/messages');
     await screen.findByRole('table', { name: 'Emails' });
 
     await user.type(screen.getByLabelText('Search'), 'sa');
@@ -108,7 +108,7 @@ describe('message log', () => {
         nextCursor: null,
       },
     ]);
-    const { user } = renderRoute('/app/email');
+    const { user } = renderRoute('/app/email/messages');
     await screen.findByRole('table', { name: 'Emails' });
 
     await user.click(screen.getByRole('button', { name: 'Load more' }));
@@ -119,7 +119,7 @@ describe('message log', () => {
   });
 
   it('sends a test of a chosen template to the owner', async () => {
-    const { user } = renderRoute('/app/email');
+    const { user } = renderRoute('/app/email/messages');
     await screen.findByRole('table', { name: 'Emails' });
 
     await user.click(screen.getByRole('button', { name: 'Send test' }));
@@ -133,7 +133,7 @@ describe('message log', () => {
   });
 
   it('has no accessibility violations', async () => {
-    const { container } = renderRoute('/app/email');
+    const { container } = renderRoute('/app/email/messages');
     await screen.findByRole('table', { name: 'Emails' });
 
     expect((await axe(container)).violations).toEqual([]);

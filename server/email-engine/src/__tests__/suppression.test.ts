@@ -24,6 +24,9 @@ describe('suppression matrix', () => {
     ['ALL', 'HARD_BOUNCE', 'DIGEST', true],
     ['REMINDER', 'UNSUBSCRIBE', 'DIGEST', false],
     ['ALL', 'HARD_BOUNCE', 'TEST', true],
+    ['ALL', 'UNSUBSCRIBE', 'ALERT', false],
+    ['ALL', 'HARD_BOUNCE', 'ALERT', true],
+    ['REMINDER', 'UNSUBSCRIBE', 'ALERT', false],
   ])('%s/%s × %s → blocked: %s', (scope, reason, category, blocked) => {
     expect(suppressionBlocks({ scope, reason }, category)).toBe(blocked);
   });
@@ -98,6 +101,7 @@ describe('categories and dedupe keys', () => {
       REMINDER: 3,
       DIGEST: 4,
       TEST: 2,
+      ALERT: 1,
     });
   });
 

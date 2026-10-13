@@ -14,7 +14,7 @@ import { useDocumentTitle } from '../../../lib/use-document-title.ts';
 
 import { useDisplay } from './use-display.ts';
 
-/** `/app/email` (Phase 10 M6): every email the system stored, newest first, filterable. */
+/** `/app/email/messages` (Phase 10 M6): every email the system stored, newest first, filterable. */
 export function EmailMessagesPage() {
   useDocumentTitle('Email');
   const display = useDisplay();

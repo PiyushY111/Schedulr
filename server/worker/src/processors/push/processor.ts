@@ -6,7 +6,7 @@ import type { EpochMs } from '@scheduler/scheduling/time';
 import type { Clock } from '../../lib/clock';
 import type { JobProcessor, WorkerContext } from '../../worker-factory';
 
-import { bookingPushPayload, testPushPayload, topicOf } from './payload';
+import { alertPushPayload, bookingPushPayload, testPushPayload, topicOf } from './payload';
 import type { PushBooking, PushReader } from './payload';
 
 export interface StoredSubscription {
@@ -70,6 +70,11 @@ export function createPushProcessor(deps: {
 
   async function payloadOf(job: PushSendPayload) {
     if (job.kind === 'test') return { payload: testPushPayload(), topic: undefined };
+    if (job.kind === 'alert') {
+      return job.alert === undefined
+        ? null
+        : { payload: alertPushPayload(job.alert), topic: undefined };
+    }
     if (job.bookingId === undefined) return null;
     const booking = await repository.booking(job.bookingId);
     if (booking === null) return null;

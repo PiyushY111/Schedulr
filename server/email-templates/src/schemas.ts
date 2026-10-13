@@ -237,6 +237,15 @@ export const digestWeeklySchema = z.strictObject({
   nextWeek: z.array(digestMeetingSchema).max(DIGEST_MEETINGS_MAX),
 });
 
+/** Phase 10 M7: one delivery alert to the owner (wording from the shared `describeAlert`). */
+export const alertDeliverySchema = z.strictObject({
+  title: z.string().trim().min(1).max(200),
+  summary: z.string().trim().min(1).max(1000),
+  severity: z.enum(['WARNING', 'CRITICAL']),
+  overviewUrl: linkSchema,
+  runbookUrl: linkSchema.optional(),
+});
+
 export const rawSchema = z.strictObject({
   subject: z.string().min(1).max(998),
   html: z.string().min(1),
@@ -259,3 +268,4 @@ export type AccountHolidaysReviewData = z.output<typeof accountHolidaysReviewSch
 export type DigestMeeting = z.output<typeof digestMeetingSchema>;
 export type DigestAgendaData = z.output<typeof digestAgendaSchema>;
 export type DigestWeeklyData = z.output<typeof digestWeeklySchema>;
+export type AlertDeliveryData = z.output<typeof alertDeliverySchema>;

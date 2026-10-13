@@ -131,6 +131,26 @@ describe('push-send', () => {
   });
 });
 
+describe('alert pushes (Phase 10 M7)', () => {
+  it('sends the alert text, opening the email overview, one tag per alert key', async () => {
+    const alert = setup({ a: { statusCode: 201 } });
+
+    await alert.run({
+      userId: USER,
+      kind: 'alert',
+      alert: { key: 'bounce_rate', title: 'Bounce rate is high', body: '3 of 40 emails bounced.' },
+    });
+
+    const body = vi.mocked(alert.sender.send).mock.calls[0]?.[1] ?? '';
+    expect(JSON.parse(body)).toEqual({
+      title: 'Bounce rate is high',
+      body: '3 of 40 emails bounced.',
+      url: '/app/email',
+      tag: 'alert-bounce_rate',
+    });
+  });
+});
+
 describe('push-cleanup', () => {
   it('removes expired and failing subscriptions', async () => {
     const { repository, run } = setup({});

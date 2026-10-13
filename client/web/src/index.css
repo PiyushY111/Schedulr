@@ -1,1 +1,11 @@
 @import '@scheduler/ui/styles.css';
+
+/* Phase 10 M7 email overview chart: validated pair (blue = delivered, critical red = problems). */
+:root {
+  --chart-delivered: #2a78d6;
+  --chart-problem: #d03b3b;
+}
+.dark {
+  --chart-delivered: #3987e5;
+  --chart-problem: #d03b3b;
+}

@@ -40,6 +40,7 @@ function app(nowMs: number) {
       messages: {} as MessagesService,
       suppressions,
       testSend,
+      stats: {} as never,
       resendLimiter: {
         policy: POLICIES.ownerEmailResendUser,
         consume: vi.fn(),

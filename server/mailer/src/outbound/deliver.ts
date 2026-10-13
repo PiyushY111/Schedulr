@@ -3,6 +3,7 @@ import type { Logger } from 'pino';
 import {
   buildMime,
   headerBlockOf,
+  providerGroupOf,
   encodeVerp,
   isSuppressed,
   MimeBuildError,
@@ -101,6 +102,8 @@ function attemptDetail(result: DeliveryResult, outcome?: Outcome): EventDetail {
   };
 }
 
+const WARMUP_EXEMPT = new Set<DeliverableMessage['category']>(['ACCOUNT', 'ALERT']);
+
 /**
  * Delivers one stored message (Phase 7 M4 flow): re-check suppression and booking state, warm-up
  * and throttle, take the send lock, SENDING, build + DKIM-sign, deliver, record the outcome.
@@ -147,7 +150,8 @@ export function createDeliver(deps: DeliverDeps) {
     if (
       config.mode === 'direct' &&
       config.warmupEnabled &&
-      message.category !== 'ACCOUNT' &&
+      // Account mail and delivery alerts (Phase 10 M7) never wait for warm-up.
+      !WARMUP_EXEMPT.has(message.category) &&
       domain !== null
     ) {
       const cap = warmupCap(domain.warmupStartedAt, now);
@@ -213,6 +217,7 @@ export function createDeliver(deps: DeliverDeps) {
             sentAt: now,
             nextAttemptAt: null,
             mxHost: result.mxHost,
+            providerGroup: providerGroupOf(message.toEmail, result.mxHost),
             lastResponse: truncate(outcome.response),
           },
         });
@@ -248,6 +253,7 @@ export function createDeliver(deps: DeliverDeps) {
           patch: {
             nextAttemptAt: decision.retryAt,
             mxHost: result.mxHost,
+            providerGroup: providerGroupOf(message.toEmail, result.mxHost),
             lastResponse: truncate(outcome.response),
           },
         });

@@ -58,6 +58,12 @@ export type { UnsubscribeClaims } from './unsubscribe-token';
 export { buildMime, MimeBuildError } from './mime/build-message';
 export { headerBlockOf } from './mime/header-block';
 export { isSampleTemplate, renderSample, SAMPLE_TEMPLATES } from './samples';
+export { PROVIDER_GROUPS, providerGroupOf } from './stats/provider-group';
+export type { ProviderGroup } from './stats/provider-group';
+export { ALERT_THRESHOLDS, evaluateAlertRules, NO_SIGNALS } from './alerts/rules';
+export type { AlertFinding, AlertSeverity, AlertSignals } from './alerts/rules';
+export { ALERT_COOLDOWN_MS, CLEAN_RUNS_TO_RESOLVE, planAlerts } from './alerts/plan';
+export type { AlertPlan, LastNotified, OpenAlert } from './alerts/plan';
 export type { MimeContext, MimeSource } from './mime/build-message';
 export { decodeVerp, encodeVerp } from './verp';
 export {

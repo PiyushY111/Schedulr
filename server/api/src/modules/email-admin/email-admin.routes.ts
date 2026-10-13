@@ -2,8 +2,10 @@ import { Router } from 'express';
 import type { RequestHandler } from 'express';
 
 import {
+  alertsQuerySchema,
   apiSuccess,
   emailMessagesQuerySchema,
+  emailStatsQuerySchema,
   suppressionCreateSchema,
   suppressionDeleteQuerySchema,
   suppressionsQuerySchema,
@@ -11,6 +13,7 @@ import {
 } from '@scheduler/shared';
 import type {
   EmailMessagesQuery,
+  EmailStatsQuery,
   SuppressionCreate,
   SuppressionsQuery,
   TestSendRequest,
@@ -22,6 +25,7 @@ import type { PolicyLimiter } from '../../middleware/rate-limit';
 import { validate } from '../../middleware/validate';
 
 import type { MessagesService } from './messages.service';
+import type { StatsService } from './stats.service';
 import type { SuppressionsService } from './suppressions.service';
 import type { TestSendService } from './test-send.service';
 
@@ -29,6 +33,7 @@ export interface EmailAdminRoutesDeps {
   messages: MessagesService;
   suppressions: SuppressionsService;
   testSend: TestSendService;
+  stats: StatsService;
   resendLimiter: PolicyLimiter;
   /** The Phase 8 re-auth guard (removing a suppression; test mail to another address). */
   recentAuth: RequestHandler;
@@ -38,7 +43,7 @@ const userKey = (req: { auth?: { userId: string } }) => req.auth?.userId ?? 'ano
 
 /** Owner-only `/email` (Phase 10 M6): message log, test send, suppressions. */
 export function emailAdminRoutes(deps: EmailAdminRoutesDeps): Router {
-  const { messages, suppressions, testSend, recentAuth } = deps;
+  const { messages, suppressions, testSend, stats, recentAuth } = deps;
 
   const list: RequestHandler = async (req, res) => {
     res.json(apiSuccess(await messages.list(req.valid.query as EmailMessagesQuery)));
@@ -82,7 +87,17 @@ export function emailAdminRoutes(deps: EmailAdminRoutesDeps): Router {
     res.status(204).end();
   };
 
+  const statsHandler: RequestHandler = async (req, res) => {
+    res.json(apiSuccess(await stats.stats(req.valid.query as EmailStatsQuery)));
+  };
+  const alerts: RequestHandler = async (req, res) => {
+    const { state } = req.valid.query as { state: 'open' | 'resolved' };
+    res.json(apiSuccess(await stats.alerts(state)));
+  };
+
   const router = Router();
+  router.get('/stats', validate({ query: emailStatsQuerySchema }), statsHandler);
+  router.get('/alerts', validate({ query: alertsQuerySchema }), alerts);
   router.get('/messages', validate({ query: emailMessagesQuerySchema }), list);
   router.get('/messages/:id', detail);
   router.get('/messages/:id/headers', headers);

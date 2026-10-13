@@ -33,6 +33,7 @@ export const CATEGORY_LABELS: Record<EmailCategoryValue, string> = {
   REMINDER: 'Reminder',
   DIGEST: 'Digest',
   TEST: 'Test',
+  ALERT: 'Alert',
 };
 
 /** Every timeline event, in the owner's words. Tracking events are estimates (pixels, scanners). */

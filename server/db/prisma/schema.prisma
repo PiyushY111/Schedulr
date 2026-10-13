@@ -771,6 +771,8 @@ enum EmailCategory {
   DIGEST
   /// Phase 10 M6: "Send test" from the message log; kept out of delivery stats.
   TEST
+  /// Phase 10 M7: delivery alerts to the owner; never deferred by warm-up, like ACCOUNT.
+  ALERT
 
   @@map("email_category")
 }

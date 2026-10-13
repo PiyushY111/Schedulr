@@ -18,6 +18,8 @@ export interface MaintenanceJobs {
     weekly: (userId: string) => Promise<unknown>;
     reconcile: () => Promise<unknown>;
   };
+  /** Phase 10 M7: the 15-minute stats rollup and alert evaluation. */
+  emailStats?: { rollup: () => Promise<unknown> };
 }
 
 export function createMaintenanceProcessor(redis: Redis, jobs: MaintenanceJobs = {}): JobProcessor {
@@ -100,6 +102,10 @@ export function createMaintenanceProcessor(redis: Redis, jobs: MaintenanceJobs =
 
     if (job.name === 'holidays-yearly' && jobs.holidaysYearly !== undefined) {
       return jobs.holidaysYearly();
+    }
+
+    if (job.name === 'email-stats-rollup' && jobs.emailStats !== undefined) {
+      return jobs.emailStats.rollup();
     }
 
     if (jobs.digests !== undefined) {

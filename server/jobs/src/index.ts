@@ -86,14 +86,10 @@ export type {
   SendFollowUpPayload,
   SendReminderPayload,
 } from './producers/reminders';
-export {
-  enqueuePush,
-  PUSH_KINDS,
-  pushJobIds,
-  pushJobOptions,
-  pushSendSchema,
-} from './producers/notifications';
-export type { NotificationsQueueLike, PushKind, PushSendPayload } from './producers/notifications';
+export { enqueuePush, pushJobIds, pushJobOptions } from './producers/notifications';
+export type { NotificationsQueueLike } from './producers/notifications';
+export { BOOKING_PUSH_KINDS, PUSH_KINDS, pushSendSchema } from './notifications';
+export type { BookingPushKind, PushKind, PushSendPayload } from './notifications';
 export {
   DIGEST_JOB,
   digestJobSchema,

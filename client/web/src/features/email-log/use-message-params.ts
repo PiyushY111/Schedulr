@@ -19,7 +19,7 @@ const oneOf = (values: readonly string[], value: string | null) =>
   value !== null && values.includes(value) ? value : '';
 
 /**
- * `/app/email?status=&category=&q=&domain=&from=&to=&bookingId=`: every view of the log is a
+ * `/app/email/messages?status=&category=&q=&domain=&from=&to=&bookingId=`: every view of the log is a
  * link. Dates are the owner's local dates, sent to the API as instants in their zone.
  */
 export function useMessageParams(zone: IanaZone) {

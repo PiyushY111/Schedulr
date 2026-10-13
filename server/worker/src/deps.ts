@@ -59,6 +59,9 @@ import { createCalendarWriteProcessor } from './processors/calendar-write/proces
 import { createDestinationRepository } from './processors/calendar-write/repository';
 import { createDigestJobs } from './processors/digests/digests';
 import { createDigestRepository } from './processors/digests/digests.repository';
+import { createAlertNotifier } from './processors/email-stats/alert-notifier';
+import { createEmailStats } from './processors/email-stats/email-stats';
+import { createEmailStatsRepository } from './processors/email-stats/email-stats.repository';
 import { createHolidaysYearly } from './processors/maintenance/holidays-yearly';
 import { createHolidaysYearlyRepository } from './processors/maintenance/holidays-yearly.repository';
 import { createOutboxRelayProcessor } from './processors/outbox-relay';
@@ -73,6 +76,7 @@ import {
   registerReminderRecovery,
   registerOutboxRelay,
   registerDigestReconcile,
+  registerEmailStatsRollup,
   registerPushCleanup,
   registerSchedulers,
 } from './schedulers/register';
@@ -294,6 +298,22 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
         webUrl: env.WEB_PUBLIC_URL,
         logger,
       }),
+      emailStats: createEmailStats({
+        repository: createEmailStatsRepository(prisma),
+        notify: createAlertNotifier({
+          owners: () =>
+            prisma.user.findMany({
+              where: { role: 'OWNER' },
+              select: { id: true, email: true, name: true },
+            }),
+          sendEmail,
+          enqueuePush: (payload) => enqueuePush(notificationsQueue, payload),
+          pushEnabled: vapid !== null,
+          webUrl: env.WEB_PUBLIC_URL,
+        }),
+        clock,
+        logger,
+      }),
       digests: createDigestJobs({
         repository: createDigestRepository(prisma),
         sendEmail,
@@ -354,6 +374,7 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
     }
     await registerSchedulers(maintenanceQueue, logger);
     await registerDigestReconcile(maintenanceQueue, logger);
+    await registerEmailStatsRollup(maintenanceQueue, logger);
     await registerOutboxRelay(queueFor(QueueName.DOMAIN_EVENTS) as unknown as Queue, logger);
     await registerEmailSweeper(queueFor(QueueName.EMAIL) as unknown as Queue, logger);
     await registerReminderRecovery(queueFor(QueueName.REMINDERS) as unknown as Queue, logger);

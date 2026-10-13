@@ -1,7 +1,8 @@
 import { NavLink } from 'react-router-dom';
 
 const LINKS = [
-  { to: '/app/email', label: 'Messages', end: true },
+  { to: '/app/email', label: 'Overview', end: true },
+  { to: '/app/email/messages', label: 'Messages', end: false },
   { to: '/app/email/suppressions', label: 'Suppressions', end: false },
 ] as const;
 

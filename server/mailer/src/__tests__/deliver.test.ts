@@ -61,6 +61,8 @@ describe('deliver: 250', () => {
       attempts: 1,
       sentAt: new Date(h.now),
       mxHost: '127.0.0.1',
+      // Phase 10 M7: a custom domain on an unknown MX stays in the "other" group.
+      providerGroup: 'other',
     });
     expect(row.events.map((event) => event.type)).toEqual(['SENDING', 'SENT']);
     expect(row.events[1]?.detail).toMatchObject({ smtpCode: 250, tls: false });

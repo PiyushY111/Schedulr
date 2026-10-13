@@ -20,7 +20,7 @@ import {
 import { digestJobSchema } from './digests';
 import { resendMessageSchema, testSendSchema } from './email-admin';
 import type { QueueName } from './names';
-import { pushSendSchema } from './producers/notifications';
+import { pushSendSchema } from './notifications';
 
 const MAX_DEAD_LETTER_AGE_DAYS = 365;
 const MAX_SESSION_RETENTION_DAYS = 365;
@@ -123,6 +123,8 @@ export const jobPayloadSchemas = {
     'digest-weekly': digestJobSchema,
     /** Startup + nightly: digest schedulers match the database again. */
     'digest-reconcile': z.strictObject({}),
+    /** Phase 10 M7, every 15 min: today's and yesterday's stats, then the alert rules. */
+    'email-stats-rollup': z.strictObject({}),
   },
   'domain-events': {
     relay: z.strictObject({}),

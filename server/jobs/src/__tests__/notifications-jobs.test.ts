@@ -53,3 +53,22 @@ describe('notifications queue (Phase 10 M4)', () => {
     expect(pushJobIds.booking('cancelled', BOOKING)).not.toContain(':');
   });
 });
+
+describe('alert pushes and the stats rollup (Phase 10 M7)', () => {
+  it('an alert push carries its key and text, and needs no booking', () => {
+    const payload = {
+      userId: USER,
+      kind: 'alert',
+      alert: { key: 'bounce_rate', title: 'Bounce rate is high', body: '3 of 40 emails bounced.' },
+    };
+
+    expect(parseJobPayload(QueueName.NOTIFICATIONS, 'push-send', payload)).toEqual(payload);
+    expect(() =>
+      parseJobPayload(QueueName.NOTIFICATIONS, 'push-send', { userId: USER, kind: 'alert' }),
+    ).toThrow();
+  });
+
+  it('the rollup is a maintenance job without data', () => {
+    expect(parseJobPayload(QueueName.MAINTENANCE, 'email-stats-rollup', {})).toEqual({});
+  });
+});

@@ -106,6 +106,25 @@ Sent by Scheduler.",
 }
 `;
 
+exports[`every registry key > alert.delivery matches its reviewed snapshot 1`] = `
+{
+  "subject": "Critical: Bounce rate is high",
+  "text": "BOUNCE RATE IS HIGH
+
+3 of 40 emails (7.5%) hard-bounced in the last 24 hours.
+
+Act soon: the longer this lasts, the more providers distrust your mail.
+
+Open the email overview https://scheduler.example.com/app/email
+
+What to do: https://scheduler.example.com/docs/runbooks/alerts#bounce-rate
+
+You get this email because you run this scheduler. It is sent at most every 6 hours per problem.
+
+Sent by Scheduler.",
+}
+`;
+
 exports[`every registry key > booking.cancelled matches its reviewed snapshot 1`] = `
 {
   "subject": "Cancelled: 30-minute intro with Asha Rao",

@@ -29,6 +29,7 @@ import {
 
 import { ThemeToggle } from '../../components/theme-toggle.tsx';
 import { meQueryOptions, useLogout, useResendVerification } from '../../features/auth/api.ts';
+import { EmailAlertBanner } from '../../features/email-log/components/alert-banner.tsx';
 import { usePushSync } from '../../features/push/use-push-sync.ts';
 import { formErrorMessage } from '../../lib/form-errors.ts';
 
@@ -203,6 +204,7 @@ export function OwnerLayout() {
         </header>
 
         {/* Content body */}
+        <EmailAlertBanner />
         <main id="main" className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
           {me && !me.emailVerified && <UnverifiedBanner email={me.email} />}
           <Outlet />

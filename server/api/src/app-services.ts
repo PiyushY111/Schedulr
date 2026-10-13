@@ -89,6 +89,9 @@ import type { UnsubscribeService } from './modules/email/unsubscribe.service';
 import { createMessagesRepository } from './modules/email-admin/messages.repository';
 import { createMessagesService } from './modules/email-admin/messages.service';
 import type { MessagesService } from './modules/email-admin/messages.service';
+import { createStatsRepository } from './modules/email-admin/stats.repository';
+import { createStatsService } from './modules/email-admin/stats.service';
+import type { StatsService } from './modules/email-admin/stats.service';
 import { createSuppressionsRepository } from './modules/email-admin/suppressions.repository';
 import { createSuppressionsService } from './modules/email-admin/suppressions.service';
 import type { SuppressionsService } from './modules/email-admin/suppressions.service';
@@ -211,6 +214,7 @@ export interface AppServices {
     messages: MessagesService;
     suppressions: SuppressionsService;
     testSend: TestSendService;
+    stats: StatsService;
   };
   /** Phase 7: reminder unsubscribe links (RFC 8058). */
   unsubscribe: UnsubscribeService;
@@ -627,6 +631,7 @@ export function buildServices(deps: AppDeps): AppServices {
         repository: createMessagesRepository(prisma),
         enqueueResend: (payload) => enqueueResend(adminEmailQueueFrom(deps), payload),
       }),
+      stats: createStatsService({ repository: createStatsRepository(prisma) }),
       suppressions: createSuppressionsService({
         repository: createSuppressionsRepository(prisma),
         logger,

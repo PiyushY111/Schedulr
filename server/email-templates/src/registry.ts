@@ -11,6 +11,7 @@ import { AccountHolidaysReview } from './templates/account-holidays-review';
 import { AccountPasswordChanged } from './templates/account-password-changed';
 import { AccountResetPassword } from './templates/account-reset-password';
 import { AccountVerifyEmail } from './templates/account-verify-email';
+import { AlertDelivery } from './templates/alert-delivery';
 import { BookingCancelled } from './templates/booking-cancelled';
 import { BookingConfirmedInvitee } from './templates/booking-confirmed-invitee';
 import { BookingConfirmedOwner } from './templates/booking-confirmed-owner';
@@ -23,7 +24,7 @@ import { DigestAgenda } from './templates/digest-agenda';
 import { DigestWeekly } from './templates/digest-weekly';
 
 /** Same values as the Prisma `EmailCategory` enum; templates do not depend on the database. */
-export type EmailCategory = 'ACCOUNT' | 'TRANSACTIONAL' | 'REMINDER' | 'DIGEST' | 'TEST';
+export type EmailCategory = 'ACCOUNT' | 'TRANSACTIONAL' | 'REMINDER' | 'DIGEST' | 'TEST' | 'ALERT';
 
 export interface RenderedBody {
   html: string;
@@ -168,6 +169,12 @@ export const registry = {
     'DIGEST',
     (d) =>
       `Your week: ${meetingCount(d.lastWeek.meetings, 'no meetings')} last week, ${d.nextWeek.length === 0 ? 'none' : String(d.nextWeek.length)} coming up`,
+  ),
+  'alert.delivery': def(
+    AlertDelivery,
+    schemas.alertDeliverySchema,
+    'ALERT',
+    (d) => `${d.severity === 'CRITICAL' ? 'Critical' : 'Warning'}: ${d.title}`,
   ),
   // Pre-rendered mail submitted through MailerPort.send() (M6 engine adapter): passed through.
   raw: {

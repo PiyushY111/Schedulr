@@ -33,6 +33,7 @@ const newMessage = (overrides: Partial<NewMessage> = {}): NewMessage => ({
   unsubscribeToken: null,
   bookingId: null,
   resentFromId: null,
+  providerGroup: 'other',
   ...overrides,
 });
 

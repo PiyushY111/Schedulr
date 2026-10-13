@@ -20,6 +20,7 @@ export const EMAIL_CATEGORY_VALUES = [
   'REMINDER',
   'DIGEST',
   'TEST',
+  'ALERT',
 ] as const;
 export type EmailCategoryValue = (typeof EMAIL_CATEGORY_VALUES)[number];
 

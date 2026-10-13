@@ -7,6 +7,8 @@ import {
 } from '@tanstack/react-query';
 
 import type {
+  EmailAlertView,
+  EmailStatsRow,
   EmailMessageDetail,
   EmailMessagesPage,
   SuppressionReasonValue,
@@ -117,3 +119,18 @@ export function useRemoveSuppression() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [...EMAIL_KEY, 'suppressions'] }),
   });
 }
+
+export const statsQuery = (from: string, to: string, groupBy: 'day' | 'provider') =>
+  queryOptions({
+    queryKey: [...EMAIL_KEY, 'stats', from, to, groupBy] as const,
+    queryFn: ({ signal }) =>
+      apiClient.get<EmailStatsRow[]>('/email/stats', { query: { from, to, groupBy }, signal }),
+  });
+
+/** Open alerts: the overview and the owner layout banner share this. */
+export const openAlertsQuery = queryOptions({
+  queryKey: [...EMAIL_KEY, 'alerts', 'open'] as const,
+  queryFn: ({ signal }) =>
+    apiClient.get<EmailAlertView[]>('/email/alerts', { query: { state: 'open' }, signal }),
+  staleTime: 60_000,
+});

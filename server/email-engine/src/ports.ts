@@ -42,6 +42,8 @@ export interface NewMessage {
   bookingId: string | null;
   /** Phase 10 M6: the message this one resends. */
   resentFromId: string | null;
+  /** Phase 10 M7: by recipient domain at enqueue; the mailer refines custom domains by MX. */
+  providerGroup: string;
 }
 
 export interface MessageRef {
@@ -62,6 +64,8 @@ export interface TransitionPatch {
   sentAt?: EpochMs | null;
   lastResponse?: string | null;
   mxHost?: string | null;
+  /** Phase 10 M7: refined from the MX host the message went to. */
+  providerGroup?: string;
 }
 
 export interface TransitionRequest {

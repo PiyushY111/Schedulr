@@ -45,6 +45,8 @@ export const defaultHandlers = [
       ? HttpResponse.json({ success: true, data: janeProfilePage })
       : HttpResponse.json(failure('NOT_FOUND', 'Profile not found'), { status: 404 }),
   ),
+  // Phase 10 M7: the owner layout's banner for open critical email alerts (none by default).
+  http.get(`${API}/email/alerts`, () => HttpResponse.json({ success: true, data: [] })),
   // Phase 10 M5: Settings → Notifications (nothing saved yet: the defaults).
   http.get(`${API}/notification-preferences`, () =>
     HttpResponse.json({

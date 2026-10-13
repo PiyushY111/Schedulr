@@ -163,6 +163,13 @@ export const fixtures = {
     bookingsUrl: 'https://scheduler.example.com/app/bookings',
     preferencesUrl: 'https://scheduler.example.com/app/settings/notifications',
   } satisfies Input<typeof schemas.digestWeeklySchema>,
+  'alert.delivery': {
+    title: 'Bounce rate is high',
+    summary: '3 of 40 emails (7.5%) hard-bounced in the last 24 hours.',
+    severity: 'CRITICAL',
+    overviewUrl: 'https://scheduler.example.com/app/email',
+    runbookUrl: 'https://scheduler.example.com/docs/runbooks/alerts#bounce-rate',
+  } satisfies Input<typeof schemas.alertDeliverySchema>,
   raw: {
     subject: 'A pre-rendered message',
     html: '<p>Rendered elsewhere and passed through unchanged.</p>',

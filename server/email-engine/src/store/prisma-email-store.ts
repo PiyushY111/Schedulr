@@ -40,7 +40,8 @@ function isDedupeClash(error: unknown): boolean {
 }
 
 function patchData(patch: TransitionPatch = {}): Prisma.EmailMessageUpdateManyMutationInput {
-  const { attempts, nextAttemptAt, firstAttemptAt, sentAt, lastResponse, mxHost } = patch;
+  const { attempts, nextAttemptAt, firstAttemptAt, sentAt, lastResponse, mxHost, providerGroup } =
+    patch;
   return {
     ...(attempts === undefined ? {} : { attempts }),
     ...(nextAttemptAt === undefined ? {} : { nextAttemptAt: toDate(nextAttemptAt) }),
@@ -48,6 +49,7 @@ function patchData(patch: TransitionPatch = {}): Prisma.EmailMessageUpdateManyMu
     ...(sentAt === undefined ? {} : { sentAt: toDate(sentAt) }),
     ...(lastResponse === undefined ? {} : { lastResponse }),
     ...(mxHost === undefined ? {} : { mxHost }),
+    ...(providerGroup === undefined ? {} : { providerGroup }),
   };
 }
 

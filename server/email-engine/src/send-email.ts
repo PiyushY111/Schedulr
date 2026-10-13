@@ -17,6 +17,7 @@ import type {
   NewMessage,
   TemplateRenderer,
 } from './ports';
+import { providerGroupOf } from './stats/provider-group';
 import { isSuppressed } from './suppression';
 import type { EmailCategory, EmailStatus } from './types';
 
@@ -169,6 +170,7 @@ export function createSendEmail(deps: SendEmailDeps): SendEmail {
         unsubscribeToken: input.unsubscribeToken ?? null,
         bookingId: input.bookingId ?? null,
         resentFromId: input.resentFromId ?? null,
+        providerGroup: providerGroupOf(input.to.email),
       },
       firstEventOf(status, custom),
     );

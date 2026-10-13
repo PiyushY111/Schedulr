@@ -222,3 +222,22 @@ export async function registerDigestReconcile(
     'Registered digest scheduler reconcile (and queued a run for this boot)',
   );
 }
+
+export const EMAIL_STATS_SCHEDULER_ID = 'email-stats:rollup';
+/** Phase 10 M7: today's and yesterday's numbers, then the alert rules. */
+export const EMAIL_STATS_EVERY_MS = 15 * 60_000;
+
+export async function registerEmailStatsRollup(
+  maintenanceQueue: Pick<Queue, 'upsertJobScheduler'>,
+  logger: Logger,
+): Promise<void> {
+  await maintenanceQueue.upsertJobScheduler(
+    EMAIL_STATS_SCHEDULER_ID,
+    { every: EMAIL_STATS_EVERY_MS },
+    { name: 'email-stats-rollup', data: {}, opts: { removeOnComplete: true, removeOnFail: 100 } },
+  );
+  logger.info(
+    { scheduler: EMAIL_STATS_SCHEDULER_ID, everyMs: EMAIL_STATS_EVERY_MS },
+    'Registered the email stats rollup',
+  );
+}

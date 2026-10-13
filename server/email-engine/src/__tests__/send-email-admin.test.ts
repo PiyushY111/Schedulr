@@ -60,6 +60,20 @@ describe('sendEmail for the message log', () => {
     });
 
     expect(stored().resentFromId).toBeNull();
+    expect(stored().providerGroup).toBe('other');
+  });
+
+  it('groups the recipient by provider when the message is stored (Phase 10 M7)', async () => {
+    const { sendEmail, stored } = setup();
+
+    await sendEmail({
+      template: 'raw',
+      category: 'TRANSACTIONAL',
+      to: { email: 'sam@gmail.com' },
+      data: raw,
+    });
+
+    expect(stored().providerGroup).toBe('gmail');
   });
 
   it('sends a test as TEST mail, right behind account mail in the queue', async () => {

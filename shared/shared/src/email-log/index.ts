@@ -28,3 +28,5 @@ export type {
   SuppressionView,
   TestSendTemplate,
 } from './views';
+export { alertsQuerySchema, describeAlert, emailStatsQuerySchema } from './alerts';
+export type { EmailAlertView, EmailStatsQuery, EmailStatsRow } from './alerts';
