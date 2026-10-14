@@ -82,38 +82,50 @@ export function createPublicService({
       return { ...owner.host, events: listed.map(toPublicEvent), vacation };
     },
 
-    async event(username: string, slug: string): Promise<PublicEventPage> {
+    event: async (username: string, slug: string): Promise<PublicEventPage> => {
       const owner = await host(username);
-      const row = await events.eventBySlug(owner.id, slug);
-      const stored = row?.settings;
-      if (row === null || stored === null || stored === undefined) throw notFound();
-      const settings = fromSettingsRow(settingsRowOf(stored));
-      const vacation = await vacationOf(owner.id, owner.host.timeZone);
-      return {
-        host: owner.host,
-        vacation,
-        event: {
-          ...toPublicEvent(row),
-          questions: await questions.publicFor(row.id).then((list) =>
-            list.map(({ id, type, label, helpText, options, required }) => ({
-              id,
-              type,
-              label,
-              helpText,
-              options,
-              required,
-            })),
-          ),
-          allowGuests: settings.guests.allow,
-          maxGuests: settings.guests.allow ? settings.guests.max : 0,
-          timeZone: settings.timeZone,
-          minNoticeMin: settings.minNoticeMin,
-          window: settings.window,
-          redirectUrl: settings.redirectUrl,
-        },
-      };
+      return eventPage(owner, await events.eventBySlug(owner.id, slug));
+    },
+
+    /** Phase 11: the booking page of an event a single-use link points at (hidden ones too). */
+    eventById: async (username: string, eventTypeId: string): Promise<PublicEventPage> => {
+      const owner = await host(username);
+      return eventPage(owner, await events.eventById(owner.id, eventTypeId));
     },
   };
+
+  async function eventPage(
+    owner: { id: string; host: PublicHost },
+    row: Awaited<ReturnType<PublicRepository['eventBySlug']>>,
+  ): Promise<PublicEventPage> {
+    const stored = row?.settings;
+    if (row === null || stored === null || stored === undefined) throw notFound();
+    const settings = fromSettingsRow(settingsRowOf(stored));
+    const vacation = await vacationOf(owner.id, owner.host.timeZone);
+    return {
+      host: owner.host,
+      vacation,
+      event: {
+        ...toPublicEvent(row),
+        questions: await questions.publicFor(row.id).then((list) =>
+          list.map(({ id, type, label, helpText, options, required }) => ({
+            id,
+            type,
+            label,
+            helpText,
+            options,
+            required,
+          })),
+        ),
+        allowGuests: settings.guests.allow,
+        maxGuests: settings.guests.allow ? settings.guests.max : 0,
+        timeZone: settings.timeZone,
+        minNoticeMin: settings.minNoticeMin,
+        window: settings.window,
+        redirectUrl: settings.redirectUrl,
+      },
+    };
+  }
 }
 
 export type PublicService = ReturnType<typeof createPublicService>;

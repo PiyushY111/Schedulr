@@ -69,6 +69,8 @@ export interface NewBooking {
   tokens: { purpose: 'MANAGE' | 'ICS'; tokenHash: string; expiresAt: EpochMs }[];
   /** Phase 10 M3 (D2): booked through the owner's "please pick a new time" link. */
   rescheduleRequestedFromId?: string | null;
+  /** Phase 11 M2: booked through this single-use link (history; the link points back). */
+  singleUseLinkId?: string | null;
   /** Set for a reschedule: the new row continues the old one's chain (same UID and event). */
   chain?: {
     rescheduledFromId: string;
@@ -131,6 +133,17 @@ export interface BookingTx {
     eventTypeId: string,
     now: EpochMs,
   ): Promise<string | null>;
+  /**
+   * Phase 11 M2: marks the link used by `bookingId` if it is still usable (unused, unrevoked,
+   * unexpired at `now`): the one atomic step that makes a link book once. False when it was not.
+   */
+  consumeLink(linkId: string, bookingId: string, now: EpochMs): Promise<boolean>;
+  /** Phase 11 M2: the link's timestamps, read after a failed consume to name the 410. */
+  linkTimestamps(linkId: string): Promise<{
+    usedAt: EpochMs | null;
+    revokedAt: EpochMs | null;
+    expiresAt: EpochMs | null;
+  } | null>;
   /** Phase 10 M3: how many history entries of `type` (with `detail.audience`) exist. */
   countHistory(bookingId: string, type: HistoryType, audience?: string): Promise<number>;
 }
@@ -192,6 +205,8 @@ export interface BookingRecord {
   externalEventId: string | null;
   rescheduleCount: number;
   rescheduledFromId: string | null;
+  /** Phase 11 M2: the single-use link it was booked through (its dates still apply on reschedule). */
+  singleUseLinkId: string | null;
   cancelReason: string | null;
   cancelledBy: string | null;
   cancelledAt: EpochMs | null;
@@ -225,6 +240,7 @@ export const recordSelect = {
   externalEventId: true,
   rescheduleCount: true,
   rescheduledFromId: true,
+  singleUseLinkId: true,
   cancelReason: true,
   cancelledBy: true,
   cancelledAt: true,
@@ -261,6 +277,7 @@ export const toRecord = (row: RecordRow): BookingRecord => ({
   externalEventId: row.externalEventId,
   rescheduleCount: row.rescheduleCount,
   rescheduledFromId: row.rescheduledFromId,
+  singleUseLinkId: row.singleUseLinkId,
   cancelReason: row.cancelReason,
   cancelledBy: row.cancelledBy,
   cancelledAt: row.cancelledAt === null ? null : fromDbInstant(row.cancelledAt),
@@ -379,6 +396,7 @@ function bookingTx(tx: Prisma.TransactionClient): BookingTx {
           externalEventId: booking.chain?.externalEventId ?? null,
           meetingUrl: booking.chain?.meetingUrl ?? null,
           rescheduleRequestedFromId: booking.rescheduleRequestedFromId ?? null,
+          singleUseLinkId: booking.singleUseLinkId ?? null,
           idempotencyKey: booking.idempotencyKey,
           requestHash: booking.requestHash,
           attendees: {
@@ -509,6 +527,34 @@ function bookingTx(tx: Prisma.TransactionClient): BookingTx {
         select: { bookingId: true },
       });
       return token?.bookingId ?? null;
+    },
+
+    async consumeLink(linkId, bookingId, now) {
+      const at = toDbInstant(now);
+      const { count } = await tx.singleUseLink.updateMany({
+        where: {
+          id: linkId,
+          usedAt: null,
+          revokedAt: null,
+          OR: [{ expiresAt: null }, { expiresAt: { gt: at } }],
+        },
+        data: { usedAt: at, bookingId },
+      });
+      return count === 1;
+    },
+
+    async linkTimestamps(linkId) {
+      const row = await tx.singleUseLink.findUnique({
+        where: { id: linkId },
+        select: { usedAt: true, revokedAt: true, expiresAt: true },
+      });
+      if (row === null) return null;
+      const instant = (value: Date | null) => (value === null ? null : fromDbInstant(value));
+      return {
+        usedAt: instant(row.usedAt),
+        revokedAt: instant(row.revokedAt),
+        expiresAt: instant(row.expiresAt),
+      };
     },
 
     async setNoShow(bookingId, attendeeId, noShow) {

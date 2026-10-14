@@ -11,6 +11,11 @@ export interface SlotsCacheKeyParts {
   /** Invitee-local dates, `YYYY-MM-DD`. */
   from: string;
   to: string;
+  /**
+   * Phase 11: a variant of the event's slots under its own key, e.g. `link:<id>` for a single-use
+   * link (its date range and focus-block rule differ from the public page's). Omitted = public.
+   */
+  variant?: string | undefined;
 }
 
 /** One cached slots response. The version is part of the key, so a bump orphans every old entry. */
@@ -24,4 +29,5 @@ export const slotsCacheKey = (parts: SlotsCacheKeyParts): string =>
     parts.timeZone,
     parts.from,
     parts.to,
+    ...(parts.variant === undefined ? [] : [parts.variant]),
   ].join(':');

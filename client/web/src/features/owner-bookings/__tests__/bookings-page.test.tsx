@@ -56,6 +56,7 @@ const detail = (overrides: Partial<BookingDetail> = {}): BookingDetail => ({
   meetingUrl: 'https://meet.google.com/abc-defg-hij',
   ownerNotes: null,
   cancelReason: null,
+  singleUseLinkId: null,
   chain: [],
   history: [{ type: 'CREATED', actor: 'invitee', at: '2026-10-01T10:00:00Z', detail: null }],
   emails: [],

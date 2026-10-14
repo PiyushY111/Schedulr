@@ -172,6 +172,9 @@ import { createSessionCache } from './modules/sessions/session.cache';
 import { createSessionRepository } from './modules/sessions/session.repository';
 import { createSessionService } from './modules/sessions/session.service';
 import type { SessionService } from './modules/sessions/session.service';
+import { createSingleUseLinkRepository } from './modules/single-use-links/repository';
+import type { SingleUseLinkService } from './modules/single-use-links/service';
+import { createSingleUseLinkService } from './modules/single-use-links/service';
 import { createTrackingRepository } from './modules/tracking/tracking.repository';
 import { createTrackingService } from './modules/tracking/tracking.service';
 import type { TrackingService } from './modules/tracking/tracking.service';
@@ -208,6 +211,8 @@ export interface AppServices {
   ownerCalendar: OwnerCalendarService;
   questions: QuestionService;
   publicPages: PublicService;
+  /** Phase 11 M2. */
+  singleUseLinks: SingleUseLinkService;
   holds: HoldService;
   /** Phase 11 M1: tentative holds for polls and shared-availability snippets. */
   durableHolds: DurableHoldService;
@@ -477,9 +482,32 @@ export function buildServices(deps: AppDeps): AppServices {
         .map(({ start, end }) => ({ start, end })),
   });
 
+  const vacations = createVacationService({
+    vacations: createVacationRepository(prisma, logger),
+    clock,
+    onAvailabilityChange,
+  });
+  const publicPages = createPublicService({
+    profiles,
+    events: createPublicRepository(prisma),
+    questions: questionRepository,
+    views,
+    vacationOf: (ownerId, timeZone) => vacations.publicFor(ownerId, timeZone),
+  });
+  const singleUseLinks = createSingleUseLinkService({
+    repository: createSingleUseLinkRepository(prisma, logger),
+    availability,
+    publicPages,
+    cipher,
+    clock,
+    webUrl: env.WEB_PUBLIC_URL,
+    meetReady: (ownerId) => integrations.meetReady(ownerId),
+  });
+
   const bookingDeps: BookingServiceDeps & ManageServiceDeps = {
     bookings: bookingRepository,
     availability,
+    singleUseLinks,
     questions: questionRepository,
     releaseHold: async (holdId, sessionId) => {
       await holdRepository.release(holdId, sessionId);
@@ -531,11 +559,6 @@ export function buildServices(deps: AppDeps): AppServices {
     }),
   };
   const holidayProvider = createDateHolidaysProvider();
-  const vacations = createVacationService({
-    vacations: createVacationRepository(prisma, logger),
-    clock,
-    onAvailabilityChange,
-  });
 
   return {
     sessions,
@@ -662,13 +685,8 @@ export function buildServices(deps: AppDeps): AppServices {
       clock,
     }),
     questions: createQuestionService(questionRepository),
-    publicPages: createPublicService({
-      profiles,
-      events: createPublicRepository(prisma),
-      questions: questionRepository,
-      views,
-      vacationOf: (ownerId, timeZone) => vacations.publicFor(ownerId, timeZone),
-    }),
+    publicPages,
+    singleUseLinks,
     questionRepository,
     calendarOAuth,
     calendarBackend,

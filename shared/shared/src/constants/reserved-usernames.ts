@@ -5,6 +5,8 @@ export const RESERVED_USERNAMES = [
   'api',
   'admin',
   'l',
+  /** Phase 11: `/api/v1/public/links/:token` shares the `/public/:username/…` space. */
+  'links',
   'q',
   'embed',
   'static',

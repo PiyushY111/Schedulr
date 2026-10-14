@@ -108,9 +108,13 @@ export interface ManageView {
   /** Durations a reschedule may choose. */
   durations: number[];
   hostName: string;
-  /** Where to fetch slots for a reschedule. */
   username: string;
   eventSlug: string;
+  /**
+   * Phase 11: where "Book a new time" goes after a cancellation; null when the booking came
+   * through a private link (its event may be hidden, and the link is used up).
+   */
+  bookAgainPath: string | null;
   location: BookingLocationView;
   cancelReason: string | null;
   canReschedule: boolean;

@@ -31,6 +31,7 @@ const row = (index: number, overrides: Partial<OwnerBookingRow> = {}): OwnerBook
   externalEventId: null,
   rescheduleCount: 0,
   rescheduledFromId: null,
+  singleUseLinkId: null,
   cancelReason: null,
   cancelledBy: null,
   cancelledAt: null,

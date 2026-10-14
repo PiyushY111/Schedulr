@@ -45,6 +45,7 @@ const detail = (overrides: Partial<BookingDetail> = {}): BookingDetail => ({
   meetingUrl: null,
   ownerNotes: null,
   cancelReason: null,
+  singleUseLinkId: null,
   chain: [],
   history: [],
   emails: [],

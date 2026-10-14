@@ -30,6 +30,7 @@ export const record = (overrides: Partial<BookingRecord> = {}): BookingRecord =>
   externalEventId: null,
   rescheduleCount: 0,
   rescheduledFromId: null,
+  singleUseLinkId: null,
   cancelReason: null,
   cancelledBy: null,
   cancelledAt: null,
@@ -68,6 +69,8 @@ export function fakeTx(current: BookingRecord | null): FakeTx {
     setNoShow: vi.fn(() => Promise.resolve(true)),
     countHistory: vi.fn(() => Promise.resolve(0)),
     consumeRescheduleRequest: vi.fn(() => Promise.resolve(null)),
+    consumeLink: vi.fn(() => Promise.resolve(true)),
+    linkTimestamps: vi.fn(() => Promise.resolve(null)),
   };
 }
 

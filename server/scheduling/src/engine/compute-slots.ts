@@ -1,3 +1,5 @@
+import { clamp, normalize } from '../intervals';
+import type { Interval } from '../intervals';
 import { DAY_MS } from '../time';
 
 import { EngineInputError } from './errors';
@@ -23,8 +25,19 @@ function assertComputable({ range, settings }: EngineInput): void {
   }
 }
 
-const hasHours = ({ weeklyRules, overrides }: EngineInput) =>
-  weeklyRules.length > 0 || overrides.some((o) => !o.unavailable && o.ranges.length > 0);
+const hasHours = ({ weeklyRules, overrides, workingIntervalsOverride }: EngineInput) =>
+  workingIntervalsOverride === undefined
+    ? weeklyRules.length > 0 || overrides.some((o) => !o.unavailable && o.ranges.length > 0)
+    : workingIntervalsOverride.length > 0;
+
+/** Stages 1–2: the host's working time in the range, from the schedule or the override. */
+function workingTime(input: EngineInput): Interval[] {
+  const { range, hostZone: zone } = input;
+  if (input.workingIntervalsOverride !== undefined)
+    return clamp(normalize(input.workingIntervalsOverride), range);
+  const working = expandWorkingHours(input.weeklyRules, zone, range);
+  return applyOverrides(working, input.overrides, zone);
+}
 
 /** Rules, overrides, busy time and settings → bookable slots, sorted by start. Pure. */
 export function computeSlots(input: EngineInput): Slot[] {
@@ -32,10 +45,8 @@ export function computeSlots(input: EngineInput): Slot[] {
   const { now, range, hostZone: zone, settings } = input;
   if (range.end <= range.start || settings.durationMin <= 0 || !hasHours(input)) return [];
 
-  const working = expandWorkingHours(input.weeklyRules, zone, range);
-  const withOverrides = applyOverrides(working, input.overrides, zone);
   const free = subtractBusy(
-    withOverrides,
+    workingTime(input),
     input.busy,
     settings.bufferBeforeMin,
     settings.bufferAfterMin,

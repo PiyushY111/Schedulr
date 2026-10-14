@@ -59,6 +59,11 @@ import { rescheduleRequestRoutes } from './modules/reschedule-requests/reschedul
 import { createOverridesController } from './modules/schedules/overrides.controller';
 import { createSchedulesController } from './modules/schedules/schedules.controller';
 import { schedulesRoutes } from './modules/schedules/schedules.routes';
+import {
+  createLinksController,
+  createPublicLinksController,
+} from './modules/single-use-links/controller';
+import { linksRoutes, oneOffRoutes, publicLinkRoutes } from './modules/single-use-links/routes';
 import { trackingRoutes } from './modules/tracking/tracking.routes';
 import { createVacationsController } from './modules/vacations/vacations.controller';
 import { vacationsRoutes } from './modules/vacations/vacations.routes';
@@ -118,6 +123,19 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
   mount(router, '/auth', auth, csrf.protect);
 
   mount(router, '/public', publicProfileRoutes(services.publicProfile, limits.publicProfileIp));
+  // Phase 11 M2: before `/:username/:eventSlug/slots` (`links` is a reserved username too).
+  mount(
+    router,
+    '/public',
+    publicLinkRoutes(
+      createPublicLinksController(services.singleUseLinks, services.bookings, services.botGuard),
+      {
+        token: limits.publicLinkToken,
+        ip: limits.publicLinkIp,
+        bookingIp: limits.publicBookingCreateIp,
+      },
+    ),
+  );
   const availability = createAvailabilityController(services.availability);
   mount(router, '/public', publicSlotsRoutes(availability, limits.publicSlotsIp));
   // After /users/:username and the slots route: a username never equals `users` (reserved).
@@ -201,6 +219,9 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
     '/global-rules',
     globalRulesRoutes(createGlobalRulesController(services.globalRules)),
   );
+  const linksController = createLinksController(services.singleUseLinks);
+  mount(owner, '/links', linksRoutes(linksController));
+  mount(owner, '/one-off-meetings', oneOffRoutes(linksController));
   mount(owner, '/holidays', holidaysRoutes(createHolidaysController(services.holidays)));
   mount(owner, '/vacations', vacationsRoutes(createVacationsController(services.vacations)));
   mount(

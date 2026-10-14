@@ -27,6 +27,8 @@ export interface EventTypeCardProps {
   onToggle: (active: boolean) => void;
   onDuplicate: () => void;
   onDelete: () => void;
+  /** Phase 11 M2: a link that books this event once. */
+  onCreateLink: () => void;
 }
 
 export function EventTypeCard({
@@ -35,6 +37,7 @@ export function EventTypeCard({
   onToggle,
   onDuplicate,
   onDelete,
+  onCreateLink,
 }: EventTypeCardProps) {
   const { id, title, active, visibility, color, durations, bookingUrl } = eventType;
   return (
@@ -94,6 +97,12 @@ export function EventTypeCard({
               <Link to={`/app/event-types/${id}`}>Edit</Link>
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={onDuplicate}>Duplicate</DropdownMenuItem>
+            {active && (
+              <DropdownMenuItem onSelect={onCreateLink}>Create single-use link</DropdownMenuItem>
+            )}
+            <DropdownMenuItem asChild>
+              <Link to={`/app/links?eventTypeId=${encodeURIComponent(id)}`}>Single-use links</Link>
+            </DropdownMenuItem>
             <DropdownMenuItem
               onSelect={onDelete}
               className="text-destructive focus:text-destructive"

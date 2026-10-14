@@ -17,10 +17,11 @@ export {
   offsetAt,
   parseLocalDate,
   parseZone,
+  resolveWallTime,
   startOfLocalDay,
   startOfLocalWeek,
   toIsoUtc,
   weekdayOf,
   zoneOffsetLabel,
 } from '@scheduler/scheduling/time';
-export type { IanaZone, LocalDate, ZoneOption } from '@scheduler/scheduling/time';
+export type { IanaZone, LocalDate, MinuteOfDay, ZoneOption } from '@scheduler/scheduling/time';

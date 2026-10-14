@@ -21,7 +21,7 @@ import type { IanaZone } from '../../../lib/time.ts';
 import { useSecondsUntil } from '../../../lib/use-seconds-until.ts';
 import { nextSlotsOf, useCreateBooking } from '../api/bookings.ts';
 import type { NextSlot } from '../api/bookings.ts';
-import { publicEventQuery } from '../api/queries.ts';
+import { publicEventQuery, publicLinkQuery } from '../api/queries.ts';
 import { useRescheduleRequest } from '../api/reschedule-request.ts';
 import { redirectTarget } from '../lib/calendar-links.ts';
 import { saveConfirmation } from '../lib/confirmation-store.ts';
@@ -58,7 +58,12 @@ interface BookingFormProps {
   params: URLSearchParams;
   /** A time from the "just booked" dialog was picked: show it in the URL too. */
   onSlotChange: (startUtc: string) => void;
+  /** Phase 11 M2: book through this single-use link. */
+  linkToken?: string | undefined;
 }
+
+/** Phase 11 M2: the single-use link can no longer book (410). */
+const LINK_GONE = new Set(['LINK_USED', 'LINK_EXPIRED', 'LINK_REVOKED']);
 
 /** Codes meaning "this time is gone" without alternatives to offer. */
 const GONE = new Set(['SLOT_UNAVAILABLE', 'SLOT_HELD', 'BOOKING_LIMIT_REACHED']);
@@ -105,6 +110,7 @@ export function BookingForm({
   hold,
   params,
   onSlotChange,
+  linkToken,
 }: BookingFormProps) {
   const { host, event } = page;
   const botCheck = page.botCheck ?? null;
@@ -216,6 +222,7 @@ export function BookingForm({
         body,
         bot: botFields(),
         idempotencyKey,
+        singleUseToken: linkToken,
       });
       attempt.current.settle();
       succeed(confirmation, values.form.name);
@@ -228,7 +235,10 @@ export function BookingForm({
         return;
       }
       attempt.current.settle();
-      if (error.code === 'SLOT_TAKEN') setTaken(nextSlotsOf(error.details));
+      const startError = serverFieldErrors(error).startUtc;
+      if (LINK_GONE.has(error.code)) setFormError(`${error.message}.`);
+      else if (startError !== undefined) setFormError(`${startError}.`);
+      else if (error.code === 'SLOT_TAKEN') setTaken(nextSlotsOf(error.details));
       else if (GONE.has(error.code)) setFormError(`${error.message} Please pick another time.`);
       else if (error.code === 'RATE_LIMITED') {
         const seconds = error.retryAfterSec ?? DEFAULT_RETRY_SEC;
@@ -238,7 +248,10 @@ export function BookingForm({
         // The bot guard never says which check failed. A fresh page token covers an expired form.
         setFormError('Please try again.');
         void queryClient.invalidateQueries({
-          queryKey: publicEventQuery(host.username, event.slug).queryKey,
+          queryKey:
+            linkToken === undefined
+              ? publicEventQuery(host.username, event.slug).queryKey
+              : publicLinkQuery(linkToken).queryKey,
         });
       } else if (error.code === 'VALIDATION_FAILED') {
         setFormError('Please check the highlighted fields.');

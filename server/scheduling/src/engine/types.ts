@@ -52,6 +52,11 @@ export interface EngineInput {
   settings: EngineSettings;
   /** Phase 9: owner-wide rules, vacations and pause, applied last. Absent: none. */
   globalRules?: GlobalRulesContext | undefined;
+  /**
+   * Phase 11 M3: exact working intervals (a one-off meeting's hand-picked windows) used instead
+   * of the weekly rules and date overrides. Every later stage still applies. Absent: the schedule.
+   */
+  workingIntervalsOverride?: readonly Interval[] | undefined;
 }
 
 export interface Slot {

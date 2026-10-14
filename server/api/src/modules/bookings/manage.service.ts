@@ -6,12 +6,13 @@ import {
   idempotencyKeySchema,
   rescheduleRequestSchemaFor,
 } from '@scheduler/shared';
-import type { BookingConfirmation, ManageView, PolicyRule } from '@scheduler/shared';
+import type { BookingConfirmation, ManageView, PolicyRule, SlotsResponse } from '@scheduler/shared';
 
 import { AppError, fieldError, NotFoundError, ValidationError } from '../../lib/errors';
 import { hashToken } from '../../lib/tokens';
 import { validationDetails } from '../../middleware/validate';
 import type { SlotEventType } from '../availability/repository';
+import type { SlotsQuery } from '../availability/schemas';
 import type { AvailabilityService } from '../availability/service';
 
 import {
@@ -39,9 +40,19 @@ import { newBookingUid } from './uid';
 
 export interface ManageServiceDeps extends Pick<
   BookingServiceDeps,
-  'bookings' | 'idempotency' | 'onAvailabilityChange' | 'afterCommit' | 'clock' | 'links' | 'cipher'
+  | 'bookings'
+  | 'idempotency'
+  | 'onAvailabilityChange'
+  | 'afterCommit'
+  | 'clock'
+  | 'links'
+  | 'cipher'
+  | 'singleUseLinks'
 > {
-  availability: Pick<AvailabilityService, 'eventTypeFor' | 'check' | 'nextSlots' | 'busyAround'>;
+  availability: Pick<
+    AvailabilityService,
+    'eventTypeFor' | 'check' | 'nextSlots' | 'busyAround' | 'eventSlots'
+  >;
 }
 
 const POLICY_MESSAGES: Record<PolicyRule, string> = {
@@ -74,6 +85,8 @@ export function viewOf(record: BookingRecord, eventType: SlotEventType, now: Epo
     hostName: record.hostName,
     username: record.username,
     eventSlug: record.eventSlug,
+    bookAgainPath:
+      record.singleUseLinkId === null ? `/${record.username}/${record.eventSlug}` : null,
     location: locationViewOf(record.location, record.hostName, record.meetingUrl),
     cancelReason: record.cancelReason,
     canReschedule: rescheduleRule === null,
@@ -145,6 +158,14 @@ export function createManageService(deps: ManageServiceDeps) {
     );
   }
 
+  /** The single-use link scope a booking was made through (M2/M3), if any. */
+  async function linkScopeOf(record: BookingRecord) {
+    if (record.singleUseLinkId === null) return null;
+    return (
+      (await deps.singleUseLinks?.scopeForBooking(record.hostId, record.singleUseLinkId)) ?? null
+    );
+  }
+
   async function changed(hostId: string) {
     await deps.onAvailabilityChange(hostId);
     await deps.afterCommit?.();
@@ -194,6 +215,16 @@ export function createManageService(deps: ManageServiceDeps) {
     async view(token: string): Promise<ManageView> {
       const { record, eventType } = await load(token);
       return viewOf(record, eventType, deps.clock.now());
+    },
+
+    /**
+     * Phase 11: the times a reschedule may pick, through the manage token (the event may be
+     * hidden). A booking made through a single-use link keeps the link's dates or windows.
+     */
+    async slots(token: string, query: SlotsQuery): Promise<SlotsResponse> {
+      const { record, eventType } = await load(token);
+      const link = await linkScopeOf(record);
+      return availability.eventSlots(eventType, query, link ?? undefined);
     },
 
     async cancel(token: string, body: unknown): Promise<ManageView> {
@@ -255,6 +286,8 @@ export function createManageService(deps: ManageServiceDeps) {
       const uid = newBookingUid();
       const now = deps.clock.now();
       const google = await availability.busyAround(eventType, start, durationMin);
+      // Phase 11 M2/M3: a booking made through a single-use link keeps the link's dates (D3).
+      const linkScope = await linkScopeOf(record);
       try {
         await bookings.withHostLock(record.hostId, async (tx) => {
           const current = await tx.lockBooking(record.id);
@@ -265,6 +298,7 @@ export function createManageService(deps: ManageServiceDeps) {
           await tx.supersede(current.id);
           const outcome = await availability.check(eventType, start, durationMin, {
             excludeBookingId: current.id,
+            ...(linkScope === null ? {} : { link: linkScope }),
             repository: tx.slots,
             google,
           });
@@ -291,9 +325,9 @@ export function createManageService(deps: ManageServiceDeps) {
           error instanceof SlotHeldError ||
           error instanceof GlobalRuleError
         ) {
-          const next = (await availability.nextSlots(eventType, start, durationMin)).map(
-            (slot) => ({ startUtc: toIsoUtc(slot.start), endUtc: toIsoUtc(slot.end) }),
-          );
+          const next = (
+            await availability.nextSlots(eventType, start, durationMin, 3, linkScope ?? undefined)
+          ).map((slot) => ({ startUtc: toIsoUtc(slot.start), endUtc: toIsoUtc(slot.end) }));
           if (error instanceof GlobalRuleError) throw ruleRefused(error.rule, next);
           throw error instanceof SlotHeldError ? slotHeld(next) : slotTaken(next);
         }

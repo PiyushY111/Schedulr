@@ -170,6 +170,13 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
             },
             availabilityRoutes,
             {
+              // Phase 11 M2: single-use links.
+              path: 'links',
+              lazy: async () => ({
+                Component: (await import('../routes/owner/links.tsx')).LinksPage,
+              }),
+            },
+            {
               // Phase 10 M6/M7/M10: overview, message log, one email, suppressions, domain.
               path: 'email',
               children: [
@@ -243,6 +250,19 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
               path: 'f/:token',
               lazy: async () => ({
                 Component: (await import('../routes/public/feedback.tsx')).FeedbackRoute,
+              }),
+            },
+            {
+              // Phase 11 M2: a single-use link (the token is the credential).
+              path: 'l/:token',
+              lazy: async () => ({
+                Component: (await import('../routes/public/link.tsx')).LinkRoute,
+              }),
+            },
+            {
+              path: 'l/:token/book',
+              lazy: async () => ({
+                Component: (await import('../routes/public/link.tsx')).LinkBookRoute,
               }),
             },
             {

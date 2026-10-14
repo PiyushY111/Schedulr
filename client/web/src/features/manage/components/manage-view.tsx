@@ -28,12 +28,14 @@ function StatusNote({ view }: { view: ManageViewData }) {
             Reason: {view.cancelReason}
           </p>
         )}
-        <Link
-          to={`/${view.username}/${view.eventSlug}`}
-          className="text-sm font-medium text-primary underline-offset-4 hover:underline"
-        >
-          Book a new time
-        </Link>
+        {view.bookAgainPath !== null && (
+          <Link
+            to={view.bookAgainPath}
+            className="text-sm font-medium text-primary underline-offset-4 hover:underline"
+          >
+            Book a new time
+          </Link>
+        )}
       </div>
     );
   }

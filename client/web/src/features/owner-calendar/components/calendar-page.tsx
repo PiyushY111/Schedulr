@@ -21,6 +21,7 @@ import type { LocalDate } from '../../../lib/time.ts';
 import { useDocumentTitle } from '../../../lib/use-document-title.ts';
 import { meQueryOptions } from '../../auth/api.ts';
 import { longDate, monthOf, monthTitle } from '../../availability/lib/calendar.ts';
+import { OneOffDialog } from '../../links/components/one-off-dialog.tsx';
 import { BookingDrawer } from '../../owner-bookings/components/booking-drawer.tsx';
 import { useCalendarRange, useCreateBlock, useDeleteBlock } from '../api/calendar.ts';
 import type { DisplayFormat } from '../lib/labels.ts';
@@ -126,6 +127,8 @@ function CalendarBody({ me }: { me: Me }) {
     React.useState<React.ComponentProps<typeof ItemPopover>['open']>(null);
   const [drawerUid, setDrawerUid] = React.useState<string | undefined>(undefined);
   const [draft, setDraft] = React.useState<BookingDraft | null>(null);
+  /** Phase 11 M3: the "One-off meeting" dialog. */
+  const [oneOffOpen, setOneOffOpen] = React.useState(false);
   const createBlock = useCreateBlock();
   const deleteBlock = useDeleteBlock();
 
@@ -176,6 +179,15 @@ function CalendarBody({ me }: { me: Me }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="mr-auto text-3xl font-bold tracking-tight">Calendar</h1>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            setOneOffOpen(true);
+          }}
+        >
+          One-off meeting
+        </Button>
         {calendar.data && <SyncStatus meta={calendar.data.meta} />}
         <span
           className="text-muted-foreground"
@@ -318,6 +330,7 @@ function CalendarBody({ me }: { me: Me }) {
           });
         }}
       />
+      <OneOffDialog open={oneOffOpen} onOpenChange={setOneOffOpen} />
       <OwnerBookingDialog
         draft={draft}
         me={me}

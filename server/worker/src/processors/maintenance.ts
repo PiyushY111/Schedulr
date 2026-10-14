@@ -26,6 +26,8 @@ export interface MaintenanceJobs {
   emailRetention?: { run: () => Promise<unknown> };
   /** Phase 11 M1: durable hold expiry (cache bump) and the daily purge. */
   holds?: Pick<HoldJobs, 'expire' | 'purge'>;
+  /** Phase 11 M3: retire the hidden events of unused, dead one-off links. */
+  oneOffs?: { run: () => Promise<unknown> };
 }
 
 export function createMaintenanceProcessor(redis: Redis, jobs: MaintenanceJobs = {}): JobProcessor {
@@ -116,6 +118,10 @@ export function createMaintenanceProcessor(redis: Redis, jobs: MaintenanceJobs =
 
     if (job.name === 'email-body-retention' && jobs.emailRetention !== undefined) {
       return jobs.emailRetention.run();
+    }
+
+    if (job.name === 'retire-one-offs' && jobs.oneOffs !== undefined) {
+      return jobs.oneOffs.run();
     }
 
     if (jobs.holds !== undefined) {

@@ -23,6 +23,10 @@ const isRealDate = (value: string) => {
   return date.toISOString().slice(0, 10) === value;
 };
 
+/** Two RFC 3339 instants (any offsets): whether `endUtc` is strictly later than `startUtc`. */
+export const endsAfter = (startUtc: string, endUtc: string): boolean =>
+  Date.parse(endUtc) > Date.parse(startUtc);
+
 /** A real calendar date as `YYYY-MM-DD` (wall clock; no time zone). */
 export const isoDate = z.string().refine(isRealDate, 'Use a real date (YYYY-MM-DD)');
 

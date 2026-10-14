@@ -38,6 +38,7 @@ const detail = (overrides: Partial<BookingDetail> = {}): BookingDetail => ({
   meetingUrl: null,
   ownerNotes: null,
   cancelReason: null,
+  singleUseLinkId: null,
   chain: [],
   history: [],
   emails: [],
@@ -203,5 +204,36 @@ describe('CSV export', () => {
       eventTypeId: INTRO.id,
       q: 'sam',
     });
+  });
+});
+
+describe('booked with a single-use link (Phase 11 M2, D3)', () => {
+  it('creates a fresh link for the same person and copies it', async () => {
+    current = detail({ singleUseLinkId: 'link-1' });
+    server.use(
+      http.post(`${API}/links/link-1/duplicate`, () =>
+        HttpResponse.json(ok({ id: 'link-2', url: 'https://cal.test/l/fresh', state: 'active' }), {
+          status: 201,
+        }),
+      ),
+    );
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    const { user, drawer } = await openDrawer();
+
+    await user.click(
+      within(drawer).getByRole('button', { name: 'Create a new link for this person' }),
+    );
+
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith('https://cal.test/l/fresh');
+    });
+  });
+
+  it('offers nothing for a booking made on the public page', async () => {
+    const { drawer } = await openDrawer();
+
+    expect(
+      within(drawer).queryByRole('button', { name: 'Create a new link for this person' }),
+    ).not.toBeInTheDocument();
   });
 });

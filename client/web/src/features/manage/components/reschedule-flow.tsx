@@ -93,6 +93,7 @@ export function RescheduleFlow({ token, view, onCancel }: RescheduleFlowProps) {
       />
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,13rem)]">
         <SlotPicker
+          manageToken={token}
           username={view.username}
           slug={view.eventSlug}
           duration={duration}

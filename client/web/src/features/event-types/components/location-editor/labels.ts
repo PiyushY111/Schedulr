@@ -11,3 +11,23 @@ export const LOCATION_LABELS: Record<LocationKind, string> = {
   google_meet: 'Google Meet',
   ask_invitee: 'Ask the invitee',
 };
+
+/** An empty location of `kind`, ready for its fields (single-location editors). */
+export const blankLocation = (kind: LocationKind): EditableLocation => {
+  switch (kind) {
+    case 'in_person':
+      return { kind, address: '' };
+    case 'phone_invitee_calls':
+      return { kind, phoneNumber: '' };
+    case 'custom_link':
+      return { kind, url: '' };
+    default:
+      return { kind };
+  }
+};
+
+/** Drops emptied optional fields so the schema does not refuse an empty "Notes". */
+export const compactLocation = (location: EditableLocation) =>
+  Object.fromEntries(
+    Object.entries(location).filter(([, value]) => value !== '' && value !== undefined),
+  ) as EditableLocation;

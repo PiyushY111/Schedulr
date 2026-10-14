@@ -37,6 +37,16 @@ export function createPublicRepository(prisma: Database) {
         where: { ownerId, slug, ...LIVE, visibility: { not: 'HIDDEN' } },
         select: { ...EVENT_FIELDS, settings: { select: SETTINGS_FIELDS } },
       }),
+
+    /**
+     * Phase 11: a live event by id, hidden ones included. Only single-use links (whose token is
+     * the credential) reach events this way.
+     */
+    eventById: (ownerId: string, eventTypeId: string) =>
+      prisma.eventType.findFirst({
+        where: { ownerId, id: eventTypeId, ...LIVE },
+        select: { ...EVENT_FIELDS, settings: { select: SETTINGS_FIELDS } },
+      }),
   };
 }
 

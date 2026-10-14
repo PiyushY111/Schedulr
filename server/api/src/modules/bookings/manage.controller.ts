@@ -2,6 +2,8 @@ import type { RequestHandler, Response } from 'express';
 
 import { apiSuccess, IDEMPOTENCY_KEY_HEADER } from '@scheduler/shared';
 
+import type { SlotsQuery } from '../availability/schemas';
+
 import type { ManageService } from './manage.service';
 
 const tokenOf = (value: unknown) => (typeof value === 'string' ? value : '');
@@ -35,7 +37,14 @@ export function createManageController(manage: ManageService) {
     res.json(apiSuccess(result));
   };
 
-  return { view, reschedule, cancel };
+  /** Phase 11: reschedule slots through the manage token (hidden and link events too). */
+  const slots: RequestHandler = async (req, res) => {
+    const result = await manage.slots(tokenOf(req.params.token), req.valid.query as SlotsQuery);
+    privately(res);
+    res.json(apiSuccess(result));
+  };
+
+  return { view, reschedule, cancel, slots };
 }
 
 export type ManageController = ReturnType<typeof createManageController>;

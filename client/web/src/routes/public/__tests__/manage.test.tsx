@@ -25,6 +25,7 @@ const view = (overrides: Partial<ManageView> = {}): ManageView => ({
   hostName: 'Jane Doe',
   username: 'jane',
   eventSlug: 'intro',
+  bookAgainPath: '/jane/intro',
   location: { kind: 'google_meet', label: 'Google Meet', text: 'Google Meet', href: null },
   cancelReason: null,
   canReschedule: true,
@@ -73,7 +74,8 @@ function serve(current: ManageView = view()) {
       }
       return HttpResponse.json(ok(rescheduled), { status: 201 });
     }),
-    http.get(`${API}/public/jane/intro/slots`, ({ request }) => {
+    // Phase 11: reschedule slots come through the manage token (hidden events have no slug).
+    http.get(`${API}/public/manage/${TOKEN}/slots`, ({ request }) => {
       const query = new URL(request.url).searchParams;
       return HttpResponse.json(
         ok({
@@ -167,6 +169,16 @@ describe('manage page /manage/:token', () => {
       '/jane/intro',
     );
     expect(posts).toEqual([{ path: 'cancel', body: { reason: 'Something came up' }, key: null }]);
+  });
+
+  it('offers no "Book a new time" for a booking made through a private link', async () => {
+    serve(
+      view({ status: 'CANCELLED', canCancel: false, canReschedule: false, bookAgainPath: null }),
+    );
+    renderRoute(`/manage/${TOKEN}`);
+
+    expect(await screen.findByText('This booking is cancelled.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Book a new time' })).not.toBeInTheDocument();
   });
 
   it('reschedules with the booking calendar and replaces the old link in history', async () => {

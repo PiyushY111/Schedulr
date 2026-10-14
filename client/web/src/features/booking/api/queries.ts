@@ -1,7 +1,12 @@
 import { queryOptions } from '@tanstack/react-query';
 
 import { HOLD_SESSION_HEADER } from '@scheduler/shared';
-import type { PublicEventPage, PublicProfilePage, SlotsResponse } from '@scheduler/shared';
+import type {
+  PublicEventPage,
+  PublicLinkPage,
+  PublicProfilePage,
+  SlotsResponse,
+} from '@scheduler/shared';
 
 import { apiClient } from '../../../lib/api-client.ts';
 
@@ -20,9 +25,21 @@ export const publicEventQuery = (username: string, slug: string) =>
     queryFn: ({ signal }) => apiClient.get<PublicEventPage>(path(username, slug), { signal }),
   });
 
+/** Phase 11 M2: `GET /public/links/:token`, the booking page in link mode. */
+export const publicLinkQuery = (token: string) =>
+  queryOptions({
+    queryKey: ['public-link', token] as const,
+    queryFn: ({ signal }) =>
+      apiClient.get<PublicLinkPage>(`/public/links/${encodeURIComponent(token)}`, { signal }),
+  });
+
 export interface SlotsParams {
   username: string;
   slug: string;
+  /** Phase 11 M2: slots through a single-use link (its dates, focus blocks; no soft holds). */
+  linkToken?: string | undefined;
+  /** Phase 11: a reschedule's slots through the manage token (hidden events have no slug). */
+  manageToken?: string | undefined;
   /** Dates in `tz`, both inclusive. */
   from: string;
   to: string;
@@ -44,13 +61,27 @@ export const slotsQuery = (params: SlotsParams, holdSession: string) =>
       params.to,
       params.tz,
       params.duration,
+      params.linkToken ?? null,
+      params.manageToken ?? null,
     ] as const,
-    queryFn: ({ signal }) =>
-      apiClient.get<SlotsResponse>(`${path(params.username, params.slug)}/slots`, {
-        query: { from: params.from, to: params.to, tz: params.tz, duration: params.duration },
+    queryFn: ({ signal }) => {
+      const query = { from: params.from, to: params.to, tz: params.tz, duration: params.duration };
+      if (params.manageToken !== undefined)
+        return apiClient.get<SlotsResponse>(
+          `/public/manage/${encodeURIComponent(params.manageToken)}/slots`,
+          { query, signal },
+        );
+      if (params.linkToken !== undefined)
+        return apiClient.get<SlotsResponse>(
+          `/public/links/${encodeURIComponent(params.linkToken)}/slots`,
+          { query, signal },
+        );
+      return apiClient.get<SlotsResponse>(`${path(params.username, params.slug)}/slots`, {
+        query,
         headers: { [HOLD_SESSION_HEADER]: holdSession },
         signal,
-      }),
+      });
+    },
     staleTime: SLOTS_STALE_MS,
     refetchOnWindowFocus: true,
   });

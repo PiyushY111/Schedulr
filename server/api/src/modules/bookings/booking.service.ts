@@ -5,6 +5,7 @@ import {
   bookingRequestSchemaFor,
   idempotencyKeySchema,
   ownerBookingMetaSchema,
+  linkStateOf,
 } from '@scheduler/shared';
 import type { BookingConfirmation, BookingRequest, PublicQuestion } from '@scheduler/shared';
 import type { TokenCipher } from '@scheduler/shared/crypto';
@@ -17,6 +18,8 @@ import type { AvailabilityInvalidator } from '../availability/invalidation';
 import type { SlotEventType } from '../availability/repository';
 import type { AvailabilityService } from '../availability/service';
 import type { HoldRef } from '../holds/durable.repository';
+import { linkGone } from '../single-use-links/service';
+import type { ResolvedLink, SingleUseLinkService } from '../single-use-links/service';
 
 import {
   GlobalRuleError,
@@ -75,6 +78,8 @@ export interface BookingServiceDeps {
    * POSTs cannot use up an event's bookings for real visitors. Throws when over the limit.
    */
   eventLimit?: (username: string, slug: string) => Promise<void>;
+  /** Phase 11 M2: single-use links (resolved by token; their scope applies on reschedule too). */
+  singleUseLinks?: Pick<SingleUseLinkService, 'resolveForBooking' | 'scopeForBooking'>;
 }
 
 /** Phase 9 M9: the owner books someone from the calendar. */
@@ -101,6 +106,23 @@ export interface CreateBookingCommand {
    * ignored (the slot is then checked like any other).
    */
   consumeHold?: HoldRef;
+}
+
+/** Phase 11 M2: `POST /public/bookings` with the link token (from the body, never the URL). */
+export interface LinkBookingCommand {
+  token: string;
+  body: unknown;
+  idempotencyKey: string | undefined;
+  bot?: unknown;
+  clientIp?: string | undefined;
+}
+
+/** What is being booked: an event by its public slug, or through a single-use link. */
+interface BookingTarget {
+  eventType: SlotEventType;
+  username: string;
+  slug: string;
+  link: ResolvedLink | null;
 }
 
 /** Tokens for a booking: raw values go to the invitee once, hashes to the database. */
@@ -133,8 +155,13 @@ export function createBookingService(deps: BookingServiceDeps) {
   const { bookings, availability, idempotency } = deps;
 
   /** The alternatives shown with a 409 (computed after the transaction rolled back). */
-  async function alternatives(eventType: SlotEventType, start: EpochMs, duration: number) {
-    const next = await availability.nextSlots(eventType, start, duration);
+  async function alternatives(
+    eventType: SlotEventType,
+    start: EpochMs,
+    duration: number,
+    link: ResolvedLink | null = null,
+  ) {
+    const next = await availability.nextSlots(eventType, start, duration, 3, link?.scope);
     return next.map((slot) => ({ startUtc: toIsoUtc(slot.start), endUtc: toIsoUtc(slot.end) }));
   }
 
@@ -220,6 +247,33 @@ export function createBookingService(deps: BookingServiceDeps) {
     };
   }
 
+  /**
+   * A link that can no longer book is 410; a slot outside the link's dates (M2) or its one-off
+   * windows (M3) is 400.
+   */
+  function checkLink(link: ResolvedLink, start: EpochMs, durationMin: number): void {
+    if (link.state !== 'active') throw linkGone(link.state);
+    const end = start + durationMin * MINUTE_MS;
+    const { bounds, windows } = link.scope;
+    if (bounds !== null && (start < bounds.start || end > bounds.end))
+      throw fieldError(['startUtc'], 'Choose a time within the dates this link allows');
+    if (windows !== null && !windows.some((window) => start >= window.start && end <= window.end))
+      throw fieldError(['startUtc'], 'Choose a time within the windows this link offers');
+  }
+
+  /** The consume lost (another booking used it, or it was revoked or expired meanwhile). */
+  function goneAfterRace(
+    timestamps: {
+      usedAt: EpochMs | null;
+      revokedAt: EpochMs | null;
+      expiresAt: EpochMs | null;
+    } | null,
+    now: EpochMs,
+  ) {
+    const state = timestamps === null ? 'revoked' : linkStateOf(timestamps, now);
+    return linkGone(state === 'active' ? 'used' : state);
+  }
+
   async function afterCommit(hostId: string, request: BookingRequest, holdSession: string | null) {
     await deps.onAvailabilityChange(hostId);
     if (request.holdId !== undefined && holdSession !== null)
@@ -227,117 +281,155 @@ export function createBookingService(deps: BookingServiceDeps) {
     await deps.afterCommit?.();
   }
 
-  return {
-    /**
-     * `POST /public/bookings/:username/:eventSlug`. Idempotent by key; the transaction holds the
-     * host lock, re-checks the slot, and the exclusion constraint is the final word on overlaps.
-     */
-    async create({
-      username,
-      slug,
+  /** The one booking path (Phase 6), for an event by slug or through a single-use link. */
+  async function book(
+    { eventType, username, slug, link }: BookingTarget,
+    {
       body,
       idempotencyKey,
       holdSession,
       bot,
       clientIp,
       consumeHold,
-    }: CreateBookingCommand): Promise<BookingConfirmation> {
-      const key = idempotencyKeySchema.safeParse(idempotencyKey);
-      if (!key.success)
-        throw fieldError(['Idempotency-Key'], key.error.issues[0]?.message ?? 'Invalid key');
-      const eventType = await availability.publicEventType(username, slug);
-      const [event, questions] = await Promise.all([
-        bookings.findBookableEvent(eventType.ownerId, eventType.id),
-        deps.questions.publicFor(eventType.id),
-      ]);
-      if (event === null) throw slotUnavailable();
-      const { request, location } = parse(body, eventType, event, questions);
-      const hash = requestHashOf({ eventTypeId: eventType.id, body });
+    }: Omit<CreateBookingCommand, 'username' | 'slug'>,
+  ): Promise<BookingConfirmation> {
+    const key = idempotencyKeySchema.safeParse(idempotencyKey);
+    if (!key.success)
+      throw fieldError(['Idempotency-Key'], key.error.issues[0]?.message ?? 'Invalid key');
+    const [event, questions] = await Promise.all([
+      bookings.findBookableEvent(eventType.ownerId, eventType.id),
+      deps.questions.publicFor(eventType.id),
+    ]);
+    if (event === null) throw slotUnavailable();
+    const { request, location } = parse(body, eventType, event, questions);
+    const hash = requestHashOf({
+      eventTypeId: eventType.id,
+      body,
+      ...(link === null ? {} : { singleUseLinkId: link.id }),
+    });
 
-      const existing = await bookings.findByIdempotencyKey(key.data);
-      if (existing !== null) return replayOrRefuse(key.data, hash, existing);
-      if (!(await idempotency.acquire(key.data))) {
-        const settled = await idempotency.waitFor(() => bookings.findByIdempotencyKey(key.data));
-        if (settled === null) throw requestInProgress();
-        return replayOrRefuse(key.data, hash, settled);
-      }
-      // Only a first attempt reaches the bot guard: replays (above) never re-spend the
-      // single-use Turnstile token, and a refusal frees the key for a corrected retry.
-      try {
-        await (deps.botGuard ?? disabledBotGuard).check({ bot, username, slug, ip: clientIp });
-        await deps.eventLimit?.(username, slug);
-      } catch (error) {
-        await idempotency.release(key.data);
-        throw error;
-      }
+    const existing = await bookings.findByIdempotencyKey(key.data);
+    if (existing !== null) return replayOrRefuse(key.data, hash, existing);
+    // After the replay check: retrying the request that used the link gets its booking back.
+    if (link !== null) checkLink(link, fromIsoUtc(request.startUtc), request.durationMin);
+    if (!(await idempotency.acquire(key.data))) {
+      const settled = await idempotency.waitFor(() => bookings.findByIdempotencyKey(key.data));
+      if (settled === null) throw requestInProgress();
+      return replayOrRefuse(key.data, hash, settled);
+    }
+    // Only a first attempt reaches the bot guard: replays (above) never re-spend the
+    // single-use Turnstile token, and a refusal frees the key for a corrected retry.
+    try {
+      await (deps.botGuard ?? disabledBotGuard).check({ bot, username, slug, ip: clientIp });
+      await deps.eventLimit?.(username, slug);
+    } catch (error) {
+      await idempotency.release(key.data);
+      throw error;
+    }
 
-      const start = fromIsoUtc(request.startUtc);
-      const tokens = newTokens(start + request.durationMin * MINUTE_MS);
-      const uid = newBookingUid();
-      const google = await availability.busyAround(eventType, start, request.durationMin);
-      try {
-        await bookings.withHostLock(eventType.ownerId, async (tx) => {
-          const now = deps.clock.now();
-          const consumed =
-            consumeHold === undefined
-              ? null
-              : await tx.holds.findActive(eventType.ownerId, consumeHold, now);
-          const outcome = await availability.check(eventType, start, request.durationMin, {
-            repository: tx.slots,
-            google,
-            ...(consumed === null ? {} : { excludeHoldId: consumed.id }),
-          });
-          if (outcome !== 'ok') throw refusalFor(outcome);
-          // Phase 10 M3 (D2): a used or stale link still books, just without the link back.
-          const requestedFrom =
-            request.rescheduleRequestToken === undefined
-              ? null
-              : await tx.consumeRescheduleRequest(
-                  hashToken(request.rescheduleRequestToken),
-                  eventType.id,
-                  now,
-                );
-          const { id } = await tx.insert({
-            ...newBooking(
-              request,
-              { eventType, event, questions, location },
-              { uid, key: key.data, hash, tokens: tokens.rows },
-            ),
-            rescheduleRequestedFromId: requestedFrom,
-          });
-          if (consumed !== null) await tx.holds.release(eventType.ownerId, consumed.id, now);
-          await tx.outbox('booking.created', {
-            bookingId: id,
-            hostId: eventType.ownerId,
-            version: 1,
-            links: encryptLinks(deps.cipher, id, tokens.raw),
-          });
+    const start = fromIsoUtc(request.startUtc);
+    const tokens = newTokens(start + request.durationMin * MINUTE_MS);
+    const uid = newBookingUid();
+    const google = await availability.busyAround(eventType, start, request.durationMin);
+    try {
+      await bookings.withHostLock(eventType.ownerId, async (tx) => {
+        const now = deps.clock.now();
+        const consumed =
+          consumeHold === undefined
+            ? null
+            : await tx.holds.findActive(eventType.ownerId, consumeHold, now);
+        const outcome = await availability.check(eventType, start, request.durationMin, {
+          repository: tx.slots,
+          google,
+          ...(consumed === null ? {} : { excludeHoldId: consumed.id }),
+          ...(link === null ? {} : { link: link.scope }),
         });
-      } catch (error) {
-        if (error instanceof SlotTakenError)
-          throw slotTaken(await alternatives(eventType, start, request.durationMin));
-        if (error instanceof SlotHeldError)
-          throw slotHeld(await alternatives(eventType, start, request.durationMin));
-        if (error instanceof GlobalRuleError)
-          throw ruleRefused(error.rule, await alternatives(eventType, start, request.durationMin));
-        if (error instanceof IdempotencyConflictError) {
-          const winner = await bookings.findByIdempotencyKey(key.data);
-          if (winner !== null) return await replayOrRefuse(key.data, hash, winner);
-        }
-        throw error;
-      } finally {
-        await idempotency.release(key.data);
-      }
-
-      const stored = await bookings.findByIdempotencyKey(key.data);
-      if (stored === null) throw new Error('A committed booking was not found by its key');
-      const confirmation = confirmationOf(stored, {
-        manageUrl: manageUrlOf(deps.links, tokens.raw.manage),
-        icsUrl: icsUrlOf(deps.links, uid, tokens.raw.ics),
+        if (outcome !== 'ok') throw refusalFor(outcome);
+        // Phase 10 M3 (D2): a used or stale link still books, just without the link back.
+        const requestedFrom =
+          request.rescheduleRequestToken === undefined
+            ? null
+            : await tx.consumeRescheduleRequest(
+                hashToken(request.rescheduleRequestToken),
+                eventType.id,
+                now,
+              );
+        const { id } = await tx.insert({
+          ...newBooking(
+            request,
+            { eventType, event, questions, location },
+            { uid, key: key.data, hash, tokens: tokens.rows },
+          ),
+          rescheduleRequestedFromId: requestedFrom,
+          singleUseLinkId: link?.id ?? null,
+        });
+        // Inserted first: the link's booking_id must reference an existing row. Losing the
+        // race here rolls the whole booking back.
+        if (link !== null && !(await tx.consumeLink(link.id, id, now)))
+          throw goneAfterRace(await tx.linkTimestamps(link.id), now);
+        if (consumed !== null) await tx.holds.release(eventType.ownerId, consumed.id, now);
+        await tx.outbox('booking.created', {
+          bookingId: id,
+          hostId: eventType.ownerId,
+          version: 1,
+          links: encryptLinks(deps.cipher, id, tokens.raw),
+        });
       });
-      await idempotency.remember(key.data, confirmation);
-      await afterCommit(eventType.ownerId, request, holdSession);
-      return confirmation;
+    } catch (error) {
+      if (error instanceof SlotTakenError)
+        throw slotTaken(await alternatives(eventType, start, request.durationMin, link));
+      if (error instanceof SlotHeldError)
+        throw slotHeld(await alternatives(eventType, start, request.durationMin, link));
+      if (error instanceof GlobalRuleError)
+        throw ruleRefused(
+          error.rule,
+          await alternatives(eventType, start, request.durationMin, link),
+        );
+      if (error instanceof IdempotencyConflictError) {
+        const winner = await bookings.findByIdempotencyKey(key.data);
+        if (winner !== null) return await replayOrRefuse(key.data, hash, winner);
+      }
+      throw error;
+    } finally {
+      await idempotency.release(key.data);
+    }
+
+    const stored = await bookings.findByIdempotencyKey(key.data);
+    if (stored === null) throw new Error('A committed booking was not found by its key');
+    const confirmation = confirmationOf(stored, {
+      manageUrl: manageUrlOf(deps.links, tokens.raw.manage),
+      icsUrl: icsUrlOf(deps.links, uid, tokens.raw.ics),
+    });
+    await idempotency.remember(key.data, confirmation);
+    await afterCommit(eventType.ownerId, request, holdSession);
+    return confirmation;
+  }
+
+  return {
+    /**
+     * `POST /public/bookings/:username/:eventSlug`. Idempotent by key; the transaction holds the
+     * host lock, re-checks the slot, and the exclusion constraint is the final word on overlaps.
+     */
+    async create(command: CreateBookingCommand): Promise<BookingConfirmation> {
+      const eventType = await availability.publicEventType(command.username, command.slug);
+      return book(
+        { eventType, username: command.username, slug: command.slug, link: null },
+        command,
+      );
+    },
+
+    /**
+     * Phase 11 M2: `POST /public/bookings` through a single-use link. The same transaction as
+     * any booking, plus: the slot is checked in the link's scope (its dates, focus blocks), and
+     * the link is consumed atomically with the insert, so it books exactly once.
+     */
+    async createWithLink(command: LinkBookingCommand): Promise<BookingConfirmation> {
+      if (deps.singleUseLinks === undefined) throw new NotFoundError('This link does not exist');
+      const link = await deps.singleUseLinks.resolveForBooking(command.token);
+      return book(
+        { eventType: link.eventType, username: link.username, slug: link.slug, link },
+        { ...command, holdSession: null },
+      );
     },
 
     /**

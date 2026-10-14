@@ -23,6 +23,13 @@ describe('durable hold jobs (Phase 11 M1)', () => {
     ).toThrow(JobPayloadError);
   });
 
+  it('retire-one-offs takes no payload (Phase 11 M3)', () => {
+    expect(parseJobPayload(QueueName.MAINTENANCE, 'retire-one-offs', {})).toEqual({});
+    expect(() => parseJobPayload(QueueName.MAINTENANCE, 'retire-one-offs', { all: true })).toThrow(
+      JobPayloadError,
+    );
+  });
+
   it('uses one job per hold, with no ":" (BullMQ refuses it in custom ids)', () => {
     expect(holdExpireJobId(HOLD)).toBe(`hold-expire_${HOLD}`);
     expect(holdExpireJobId(HOLD)).not.toContain(':');

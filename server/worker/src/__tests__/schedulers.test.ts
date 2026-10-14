@@ -51,7 +51,7 @@ describe('registerSchedulers', () => {
 
     const schedulers = await queue.getJobSchedulers();
 
-    expect(schedulers).toHaveLength(7);
+    expect(schedulers).toHaveLength(8);
     const keys = schedulers.map((s) => s.key).sort();
     expect(keys).toEqual(
       [
@@ -62,6 +62,7 @@ describe('registerSchedulers', () => {
         SCHEDULER_IDS.PURGE_DOMAIN_EVENTS,
         SCHEDULER_IDS.HOLIDAYS_YEARLY,
         SCHEDULER_IDS.PURGE_SLOT_HOLDS,
+        SCHEDULER_IDS.RETIRE_ONE_OFFS,
       ].sort(),
     );
     const holds = schedulers.find((s) => s.key === SCHEDULER_IDS.PURGE_SLOT_HOLDS);

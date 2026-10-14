@@ -212,6 +212,19 @@ describe('maintenance processor', () => {
     expect(purge).toHaveBeenCalledWith(30);
   });
 
+  it('retire-one-offs runs the one-off cleanup (Phase 11 M3)', async () => {
+    const run = vi.fn(() => Promise.resolve({ retired: 2 }));
+    const processor = createMaintenanceProcessor(redis, { oneOffs: { run } });
+
+    const result = await processor({ name: 'retire-one-offs', data: {} } as Job, {
+      prisma,
+      logger: silentLogger,
+    });
+
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({ retired: 2 });
+  });
+
   it('availability-invalidate bumps the host version (the backup of the API bump)', async () => {
     const processor = createMaintenanceProcessor(redis);
     const hostId = '11111111-1111-4111-8111-111111111111';

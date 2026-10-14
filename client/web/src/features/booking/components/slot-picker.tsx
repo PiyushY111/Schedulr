@@ -40,6 +40,10 @@ export interface SlotChoice {
 interface SlotPickerProps {
   username: string;
   slug: string;
+  /** Phase 11 M2: the times a single-use link offers. */
+  linkToken?: string | undefined;
+  /** Phase 11: a reschedule picks from the times its manage token offers. */
+  manageToken?: string | undefined;
   duration: number;
   /** The host fixed the zone for this event: no zone choice. */
   fixedZone?: string | undefined;
@@ -60,6 +64,8 @@ interface SlotPickerProps {
 export function SlotPicker({
   username,
   slug,
+  linkToken,
+  manageToken,
   duration,
   fixedZone,
   defaultZone,
@@ -88,6 +94,8 @@ export function SlotPicker({
   const paramsFor = (target: string): SlotsParams => ({
     username,
     slug,
+    linkToken,
+    manageToken,
     ...monthRange(target),
     tz: zone,
     duration,

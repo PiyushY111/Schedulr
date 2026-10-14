@@ -55,6 +55,24 @@ export interface AvailabilityServiceDeps {
   globalRulesEnabled?: boolean;
 }
 
+/**
+ * Phase 11 M2: what a single-use link changes about its event's slots. With `bounds` the link's
+ * own dates replace the event's booking window (they may reach past a rolling window, up to a
+ * year); without, the event's window applies. Focus blocks are bookable through links (Phase 9).
+ */
+export interface LinkScope {
+  /** The link id: its slots are cached apart from the public page's. */
+  id: string;
+  /** Instants `[start, end)` the link allows; null = the event's own window. */
+  bounds: Interval | null;
+  /**
+   * Phase 11 M3 one-off meetings: hand-picked windows used as the working hours instead of the
+   * weekly schedule (busy time, notice, limits and owner rules still apply). Null: the schedule.
+   */
+  windows: readonly Interval[] | null;
+  allowFocusBlocks: boolean;
+}
+
 /** The viewer of public slots: `null` = no booking session (every hold hides its slot). */
 export type HoldViewer = string | null;
 
@@ -99,6 +117,8 @@ interface RunIgnore {
   holds?: boolean;
   /** Leave out one durable hold: the one the booking being checked consumes. */
   holdId?: string | undefined;
+  /** Phase 11 M2: slots as a single-use link offers them. */
+  link?: LinkScope | undefined;
   /** Read rules and bookings through this (a transaction), not the shared pool. */
   repository?: SlotsRepository | undefined;
   /** Busy time already fetched (so a transaction makes no Google or pool calls). */
@@ -110,6 +130,8 @@ export interface CheckContext {
   excludeBookingId?: string;
   /** Phase 11 M1: the durable hold this booking consumes does not block it. */
   excludeHoldId?: string;
+  /** Phase 11 M2: the booking comes through a single-use link (its dates, focus blocks). */
+  link?: LinkScope;
   repository?: SlotsRepository;
   google?: readonly Interval[];
   /**
@@ -124,6 +146,24 @@ const ALTERNATIVES_WINDOW_MS = 14 * DAY_MS;
 const RULE_PREVIEW_MS = 14 * DAY_MS;
 /** Owner and schedule zones may differ: read vacations a little wider than the range. */
 const VACATION_MARGIN_DAYS = 2;
+
+/** A link with dates replaces the event's window (its bounds then limit the range). */
+const withoutWindow = (eventType: SlotEventType): SlotEventType => ({
+  ...eventType,
+  settings: {
+    ...eventType.settings,
+    windowType: 'INDEFINITE',
+    windowRollingDays: null,
+    windowBusinessDays: false,
+    windowStartDate: null,
+    windowEndDate: null,
+  },
+});
+
+const intersect = (a: Interval, b: Interval): Interval => ({
+  start: Math.max(a.start, b.start),
+  end: Math.min(a.end, b.end),
+});
 
 const withoutLimits = (eventType: SlotEventType): SlotEventType => ({
   ...eventType,
@@ -162,7 +202,7 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
       // Stored dates are validated on write.
       vacations: settings.vacations as VacationRange[],
       pausedAt: settings.pausedAt === null ? null : fromDbInstant(settings.pausedAt),
-      bypassFocusBlocks: eventType.secret,
+      bypassFocusBlocks: eventType.secret || ignore.link?.allowFocusBlocks === true,
       bufferBeforeMin: input.settings.bufferBeforeMin,
       bufferAfterMin: input.settings.bufferAfterMin,
     };
@@ -180,10 +220,16 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
    */
   async function buildInput(
     eventType: SlotEventType,
-    range: Interval,
+    requested: Interval,
     duration: number,
     ignore: RunIgnore = {},
   ): Promise<EngineInput | null> {
+    const bounds = ignore.link?.bounds ?? null;
+    const windows = ignore.link?.windows ?? null;
+    const range = bounds === null ? requested : intersect(requested, bounds);
+    if (range.end <= range.start) return null;
+    // A link's own dates or windows replace the event's booking window.
+    const event = bounds === null && windows === null ? eventType : withoutWindow(eventType);
     const repo = ignore.repository ?? repository;
     const schedule = await repo.findSchedule(eventType.ownerId, eventType.settings.scheduleId);
     if (schedule === null) return null;
@@ -220,7 +266,7 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
     const input = toEngineInput({
       now,
       range,
-      eventType: ignore.limits === true ? withoutLimits(eventType) : eventType,
+      eventType: ignore.limits === true ? withoutLimits(event) : event,
       schedule,
       overrides,
       busy: [...google, ...booked, ...held],
@@ -230,7 +276,8 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
       duration,
     });
     const globalRules = rulesContext(ruleSettings, input, eventType, bookings, ignore);
-    const full = globalRules === undefined ? input : { ...input, globalRules };
+    const withWindows = windows === null ? input : { ...input, workingIntervalsOverride: windows };
+    const full = globalRules === undefined ? withWindows : { ...withWindows, globalRules };
     if (deps.assertInput) engineInputSchema.parse(full);
     return full;
   }
@@ -260,8 +307,9 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
     eventType: SlotEventType,
     query: SlotsQuery,
     duration: number,
+    link?: LinkScope,
   ): Promise<SlotsResponse> {
-    const days = toDays(await run(eventType, queryRange(query), duration), query.tz);
+    const days = toDays(await run(eventType, queryRange(query), duration, { link }), query.tz);
     return { timeZone: query.tz, duration, days };
   }
 
@@ -308,9 +356,8 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
     return eventType;
   }
 
-  /** The public slots as computed (read through the cache), before anyone's holds. */
-  async function offered(username: string, slug: string, query: SlotsQuery) {
-    const eventType = await publicEventType(username, slug);
+  /** Slots read through the cache; a link's under its own variant key. */
+  async function cached(eventType: SlotEventType, query: SlotsQuery, link?: LinkScope) {
     const duration = durationFor(eventType, query.duration);
     const ownerId = eventType.ownerId;
     const lookup = await deps.cache?.lookup({
@@ -320,11 +367,17 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
       timeZone: query.tz,
       from: query.from,
       to: query.to,
+      variant: link === undefined ? undefined : `link:${link.id}`,
     });
     if (lookup?.value) return { result: lookup.value, cache: 'HIT' as const, ownerId };
-    const result = await compute(eventType, query, duration);
+    const result = await compute(eventType, query, duration, link);
     if (lookup?.key) await deps.cache?.store(lookup.key, result);
     return { result, cache: 'MISS' as const, ownerId };
+  }
+
+  /** The public slots as computed (read through the cache), before anyone's holds. */
+  async function offered(username: string, slug: string, query: SlotsQuery) {
+    return cached(await publicEventType(username, slug), query);
   }
 
   return {
@@ -343,6 +396,41 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
     },
 
     /**
+     * Phase 11: any event's slots by its record (hidden ones too), through the link's scope when
+     * given; read through the cache. The manage page's reschedule picker uses this.
+     */
+    async eventSlots(
+      eventType: SlotEventType,
+      query: SlotsQuery,
+      link?: LinkScope,
+    ): Promise<SlotsResponse> {
+      return (await cached(eventType, query, link)).result;
+    },
+
+    /**
+     * Phase 11 M2: an event's slots as its single-use link offers them (cached per link). No
+     * soft holds: a single-use link has one visitor.
+     */
+    async linkSlots(
+      eventType: SlotEventType,
+      link: LinkScope,
+      query: SlotsQuery,
+    ): Promise<SlotsResponse> {
+      return (await cached(eventType, query, link)).result;
+    },
+
+    /**
+     * Phase 11 M3: the free starts inside `range` as the link offers them (uncached), e.g. a
+     * one-off window ∩ real availability when the owner creates it.
+     */
+    freeSlotsIn: (
+      eventType: SlotEventType,
+      link: LinkScope,
+      range: Interval,
+      duration: number,
+    ): Promise<Slot[]> => run(eventType, range, duration, { link }),
+
+    /**
      * Whether `start` is bookable right now, and if not, why: taken by a booking or busy time,
      * a full day/week, or outside the event's rules (hours, notice, window, step). Never cached:
      * the booking transaction calls this after taking the host lock.
@@ -356,6 +444,7 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
       const using = {
         bookingId: context.excludeBookingId,
         holdId: context.excludeHoldId,
+        link: context.link,
         repository: context.repository,
         google: context.google,
         rules: context.overrideRules === true,
@@ -405,17 +494,22 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
       return repository.findOwnerEventType(ownerId, eventTypeId);
     },
 
-    /** Up to `count` free starts after `from`, within two weeks (the SLOT_TAKEN alternatives). */
+    /**
+     * Up to `count` free starts after `from`, within two weeks (the SLOT_TAKEN alternatives);
+     * inside the link's scope for a single-use link booking.
+     */
     async nextSlots(
       eventType: SlotEventType,
       from: EpochMs,
       duration: number,
       count = 3,
+      link?: LinkScope,
     ): Promise<Slot[]> {
       const slots = await run(
         eventType,
         { start: from, end: from + ALTERNATIVES_WINDOW_MS },
         duration,
+        { link },
       );
       return slots.filter((slot) => slot.start > from).slice(0, count);
     },

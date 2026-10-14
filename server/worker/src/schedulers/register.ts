@@ -9,6 +9,7 @@ export const SCHEDULER_IDS = {
   PURGE_DOMAIN_EVENTS: 'maintenance:purge-domain-events',
   HOLIDAYS_YEARLY: 'maintenance:holidays-yearly',
   PURGE_SLOT_HOLDS: 'maintenance:purge-slot-holds',
+  RETIRE_ONE_OFFS: 'maintenance:retire-one-offs',
 } as const;
 
 export async function registerSchedulers(maintenanceQueue: Queue, logger: Logger): Promise<void> {
@@ -71,6 +72,13 @@ export async function registerSchedulers(maintenanceQueue: Queue, logger: Logger
     SCHEDULER_IDS.PURGE_SLOT_HOLDS,
     { pattern: '30 4 * * *', tz: 'UTC' },
     { name: 'purge-slot-holds', data: { olderThanDays: 30 } },
+  );
+
+  // 8. Daily at 04:45 UTC: retire hidden events of one-offs that expired unused (Phase 11 M3)
+  await maintenanceQueue.upsertJobScheduler(
+    SCHEDULER_IDS.RETIRE_ONE_OFFS,
+    { pattern: '45 4 * * *', tz: 'UTC' },
+    { name: 'retire-one-offs', data: {} },
   );
 
   logger.info(

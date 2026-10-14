@@ -110,6 +110,8 @@ export interface BookingDetail extends BookingListItem {
   history: { type: string; actor: string; at: string; detail: unknown }[];
   /** Emails about any booking of the chain, newest first. */
   emails: BookingEmailView[];
+  /** Phase 11 M2: the single-use link it was booked through ("create a new link", D3). */
+  singleUseLinkId: string | null;
 }
 
 /**

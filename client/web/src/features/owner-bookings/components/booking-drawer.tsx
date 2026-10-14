@@ -21,6 +21,7 @@ import { formErrorMessage } from '../../../lib/form-errors.ts';
 import type { IanaZone } from '../../../lib/time.ts';
 import { safeHttpUrl } from '../../booking/lib/calendar-links.ts';
 import { describeWhen } from '../../booking/lib/when.ts';
+import { BookedViaLink } from '../../links/components/booked-via-link.tsx';
 import { CancelDialog } from '../../manage/components/cancel-dialog.tsx';
 import { bookingQuery, useCancelOwnerBooking } from '../api/queries.ts';
 import { EMAIL_ISSUE_EXPLANATIONS } from '../email-issue.ts';
@@ -159,6 +160,7 @@ function Details({
           </ol>
         </section>
       )}
+      {booking.singleUseLinkId !== null && <BookedViaLink linkId={booking.singleUseLinkId} />}
       <Attendance booking={booking} />
       <PrivateNotes uid={booking.uid} initial={booking.ownerNotes} />
       <BookingEmails emails={booking.emails} zone={zone} hour12={hour12} locale={locale} />

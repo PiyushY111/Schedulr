@@ -96,4 +96,5 @@ export const engineInputSchema = z.object({
     weekStart: z.union([z.literal(1), z.literal(7)]),
   }),
   globalRules: globalRulesContext.optional(),
+  workingIntervalsOverride: z.array(interval).optional(),
 }) satisfies z.ZodType<EngineInput>;

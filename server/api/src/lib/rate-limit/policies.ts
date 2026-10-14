@@ -53,6 +53,12 @@ export const POLICIES = {
    * from one IP) and open: an outage must never break a link in an email.
    */
   emailTrackingIp: policy('email-tracking-ip', 300, MINUTE_MS, 'open'),
+  /**
+   * Phase 11 M2: single-use link page, slots and booking, by token hash and by IP. The slot
+   * picker reads several months per visit, so the per-token budget is generous.
+   */
+  publicLinkToken: policy('public-link-token', 120, 10 * MINUTE_MS, 'closed'),
+  publicLinkIp: policy('public-link-ip', 120, 10 * MINUTE_MS, 'closed'),
   /** Phase 10 M3: the built-in feedback page, by token hash and by IP. */
   publicFeedbackToken: policy('public-feedback-token', 10, 10 * MINUTE_MS, 'closed'),
   publicFeedbackIp: policy('public-feedback-ip', 30, 10 * MINUTE_MS, 'closed'),

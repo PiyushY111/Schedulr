@@ -1,6 +1,10 @@
 import { useMutation } from '@tanstack/react-query';
 
-import { HOLD_SESSION_HEADER, IDEMPOTENCY_KEY_HEADER } from '@scheduler/shared';
+import {
+  HOLD_SESSION_HEADER,
+  IDEMPOTENCY_KEY_HEADER,
+  SINGLE_USE_TOKEN_FIELD,
+} from '@scheduler/shared';
 import type { BookingConfirmation, BookingRequest, BotCheck } from '@scheduler/shared';
 
 import { apiClient } from '../../../lib/api-client.ts';
@@ -13,6 +17,8 @@ export interface CreateBookingInput {
   /** Phase 8 M2: sent beside the booking, outside the Idempotency-Key's request hash. */
   bot?: BotCheck | undefined;
   idempotencyKey: string;
+  /** Phase 11 M2: book through a single-use link (sent in the body, never in the URL). */
+  singleUseToken?: string | undefined;
 }
 
 export function useCreateBooking() {
@@ -20,12 +26,28 @@ export function useCreateBooking() {
   return useMutation({
     // The form shows its own Retry-After countdown: no global toast.
     meta: { handlesRateLimit: true },
-    mutationFn: ({ username, slug, body, bot, idempotencyKey }: CreateBookingInput) =>
-      apiClient.post<BookingConfirmation>(
+    mutationFn: ({
+      username,
+      slug,
+      body,
+      bot,
+      idempotencyKey,
+      singleUseToken,
+    }: CreateBookingInput) => {
+      const payload = bot === undefined ? body : { ...body, bot };
+      if (singleUseToken !== undefined) {
+        return apiClient.post<BookingConfirmation>(
+          '/public/bookings',
+          { ...payload, [SINGLE_USE_TOKEN_FIELD]: singleUseToken },
+          { headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey } },
+        );
+      }
+      return apiClient.post<BookingConfirmation>(
         `/public/bookings/${encodeURIComponent(username)}/${encodeURIComponent(slug)}`,
-        bot === undefined ? body : { ...body, bot },
+        payload,
         { headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey, [HOLD_SESSION_HEADER]: session } },
-      ),
+      );
+    },
   });
 }
 

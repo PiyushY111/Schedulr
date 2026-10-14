@@ -115,6 +115,7 @@ export function createOwnerBookingService({
       meetingUrl: row.meetingUrl,
       ownerNotes: row.ownerNotes,
       cancelReason: row.cancelReason,
+      singleUseLinkId: row.singleUseLinkId,
       chain: chain.rows.map((link) => ({
         uid: link.uid,
         status: link.status,

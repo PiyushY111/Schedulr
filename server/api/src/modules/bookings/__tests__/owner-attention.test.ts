@@ -30,6 +30,7 @@ const row = (overrides: Partial<OwnerBookingRow> = {}): OwnerBookingRow => ({
   externalEventId: 'sch1',
   rescheduleCount: 0,
   rescheduledFromId: null,
+  singleUseLinkId: null,
   cancelReason: null,
   cancelledBy: null,
   cancelledAt: null,

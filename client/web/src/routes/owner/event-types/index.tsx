@@ -16,6 +16,7 @@ import {
 import { CreateEventDialog } from '../../../features/event-types/components/create-event-dialog.tsx';
 import { DeleteEventDialog } from '../../../features/event-types/components/delete-event-dialog.tsx';
 import { EventTypeList } from '../../../features/event-types/components/event-type-list.tsx';
+import { CreateLinkDialog } from '../../../features/links/components/create-link-dialog.tsx';
 import { formErrorMessage } from '../../../lib/form-errors.ts';
 
 function EmptyState({ onCreate }: { onCreate: () => void }) {
@@ -42,6 +43,7 @@ export function EventTypesPage() {
   const reorder = useReorderEventTypes();
   const [creating, setCreating] = React.useState(false);
   const [deleting, setDeleting] = React.useState<EventTypeView | undefined>();
+  const [linkFor, setLinkFor] = React.useState<string | undefined>();
 
   const actionsFor = (eventType: EventTypeView) => ({
     onToggle: (active: boolean) => {
@@ -58,6 +60,9 @@ export function EventTypesPage() {
     },
     onDelete: () => {
       setDeleting(eventType);
+    },
+    onCreateLink: () => {
+      setLinkFor(eventType.id);
     },
   });
 
@@ -105,6 +110,14 @@ export function EventTypesPage() {
         />
       )}
       <CreateEventDialog open={creating} onOpenChange={setCreating} />
+      <CreateLinkDialog
+        key={linkFor ?? 'none'}
+        open={linkFor !== undefined}
+        eventTypeId={linkFor}
+        onOpenChange={(open) => {
+          if (!open) setLinkFor(undefined);
+        }}
+      />
       <DeleteEventDialog
         title={deleting?.title}
         onOpenChange={(open) => {

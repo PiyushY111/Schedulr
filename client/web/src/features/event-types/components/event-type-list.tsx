@@ -21,7 +21,7 @@ import type { EventTypeView } from '@scheduler/shared';
 import { EventTypeCard } from './event-type-card.tsx';
 import type { EventTypeCardProps } from './event-type-card.tsx';
 
-type Actions = Pick<EventTypeCardProps, 'onToggle' | 'onDuplicate' | 'onDelete'>;
+type Actions = Pick<EventTypeCardProps, 'onToggle' | 'onDuplicate' | 'onDelete' | 'onCreateLink'>;
 
 interface EventTypeListProps {
   eventTypes: EventTypeView[];

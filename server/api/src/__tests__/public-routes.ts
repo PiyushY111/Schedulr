@@ -32,6 +32,8 @@ export const PUBLIC_ROUTES = new Set([
   'GET /public/manage/:token',
   'POST /public/manage/:token/reschedule',
   'POST /public/manage/:token/cancel',
+  // Reschedule slots (Phase 11): the manage token is the credential; works for hidden events.
+  'GET /public/manage/:token/slots',
   'DELETE /public/holds/:holdId',
   'GET /public/:username/:eventSlug',
   // Reminder unsubscribe (Phase 7 M6): the HMAC token is the credential; RFC 8058 one-click
@@ -51,4 +53,9 @@ export const PUBLIC_ROUTES = new Set([
   'POST /public/feedback/:token',
   // "Pick a new time" prefill (Phase 10 M3): the RESCHEDULE_REQUEST token is the credential.
   'GET /public/reschedule-requests/:token',
+  // Single-use links (Phase 11 M2): the link token is the credential (in the path for reads,
+  // in the body for the booking); limited per token and per IP.
+  'GET /public/links/:token',
+  'GET /public/links/:token/slots',
+  'POST /public/bookings',
 ]);

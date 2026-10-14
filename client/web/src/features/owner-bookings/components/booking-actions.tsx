@@ -28,7 +28,11 @@ import { ApiError } from '../../../lib/api-client.ts';
 import { now } from '../../../lib/clock.ts';
 import { formErrorMessage } from '../../../lib/form-errors.ts';
 import { fromIsoUtc } from '../../../lib/time.ts';
-import { LOCATION_LABELS } from '../../event-types/components/location-editor/labels.ts';
+import {
+  LOCATION_LABELS,
+  blankLocation,
+  compactLocation,
+} from '../../event-types/components/location-editor/labels.ts';
 import type { EditableLocation } from '../../event-types/components/location-editor/labels.ts';
 import { LocationFields } from '../../event-types/components/location-editor/location-fields.tsx';
 import {
@@ -42,25 +46,6 @@ import {
 const KINDS = (Object.keys(LOCATION_LABELS) as LocationKind[]).filter(
   (kind) => kind !== 'ask_invitee',
 );
-
-const blank = (kind: LocationKind): EditableLocation => {
-  switch (kind) {
-    case 'in_person':
-      return { kind, address: '' };
-    case 'phone_invitee_calls':
-      return { kind, phoneNumber: '' };
-    case 'custom_link':
-      return { kind, url: '' };
-    default:
-      return { kind };
-  }
-};
-
-/** Drops emptied optional fields so the schema does not refuse an empty "Notes". */
-const compact = (location: EditableLocation) =>
-  Object.fromEntries(
-    Object.entries(location).filter(([, value]) => value !== '' && value !== undefined),
-  ) as EditableLocation;
 
 function RequestRescheduleDialog({
   booking,
@@ -128,11 +113,13 @@ function EditLocationDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const [location, setLocation] = React.useState<EditableLocation>(() => blank('in_person'));
+  const [location, setLocation] = React.useState<EditableLocation>(() =>
+    blankLocation('in_person'),
+  );
   const [notify, setNotify] = React.useState(true);
   const [error, setError] = React.useState<string | undefined>();
   const edit = useEditLocation(booking.uid);
-  const parsed = locationSchema.safeParse(compact(location));
+  const parsed = locationSchema.safeParse(compactLocation(location));
   const errorOf = (field: string) =>
     error === undefined
       ? undefined
@@ -174,7 +161,7 @@ function EditLocationDialog({
               value={location.kind}
               onChange={(event) => {
                 setError(undefined);
-                setLocation(blank(event.target.value as LocationKind));
+                setLocation(blankLocation(event.target.value as LocationKind));
               }}
             >
               {KINDS.map((kind) => (

@@ -5,6 +5,8 @@ import { ipKey } from '../../lib/ip';
 import { readOnly } from '../../lib/rate-limit/policies';
 import { rateLimit } from '../../middleware/rate-limit';
 import type { PolicyLimiter } from '../../middleware/rate-limit';
+import { validate } from '../../middleware/validate';
+import { slotsQuerySchema } from '../availability/schemas';
 
 import type { ManageController } from './manage.controller';
 
@@ -38,6 +40,12 @@ export function manageRoutes(controller: ManageController, limiters: ManageLimit
     '/manage/:token',
     ...manageLimits(limiters, pathToken, { read: true }),
     controller.view,
+  );
+  router.get(
+    '/manage/:token/slots',
+    ...manageLimits(limiters, pathToken, { read: true }),
+    validate({ query: slotsQuerySchema }),
+    controller.slots,
   );
   router.post(
     '/manage/:token/reschedule',
