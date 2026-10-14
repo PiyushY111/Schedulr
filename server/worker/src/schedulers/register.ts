@@ -8,6 +8,7 @@ export const SCHEDULER_IDS = {
   PURGE_VERIFICATION_TOKENS: 'maintenance:purge-verification-tokens',
   PURGE_DOMAIN_EVENTS: 'maintenance:purge-domain-events',
   HOLIDAYS_YEARLY: 'maintenance:holidays-yearly',
+  PURGE_SLOT_HOLDS: 'maintenance:purge-slot-holds',
 } as const;
 
 export async function registerSchedulers(maintenanceQueue: Queue, logger: Logger): Promise<void> {
@@ -63,6 +64,13 @@ export async function registerSchedulers(maintenanceQueue: Queue, logger: Logger
     SCHEDULER_IDS.HOLIDAYS_YEARLY,
     { pattern: '0 4 1 12 *', tz: 'UTC' },
     { name: 'holidays-yearly', data: {} },
+  );
+
+  // 7. Daily at 04:30 UTC: drop durable slot holds that ended more than 30 days ago (Phase 11 M1)
+  await maintenanceQueue.upsertJobScheduler(
+    SCHEDULER_IDS.PURGE_SLOT_HOLDS,
+    { pattern: '30 4 * * *', tz: 'UTC' },
+    { name: 'purge-slot-holds', data: { olderThanDays: 30 } },
   );
 
   logger.info(

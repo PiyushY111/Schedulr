@@ -127,6 +127,10 @@ export const jobPayloadSchemas = {
     'email-stats-rollup': z.strictObject({}),
     /** Phase 10 M8, daily: drop HTML/text bodies past EMAIL_BODY_RETENTION_DAYS. */
     'email-body-retention': z.strictObject({}),
+    /** Phase 11 M1: a durable hold ran out (job id `hold-expire_<holdId>`): bump the slots cache. */
+    'hold-expire': z.strictObject({ holdId: z.uuid(), ownerId: z.uuid() }),
+    /** Phase 11 M1, daily: delete holds released or expired more than `olderThanDays` ago. */
+    'purge-slot-holds': z.strictObject({ olderThanDays: z.int().min(1).max(365) }),
   },
   'domain-events': {
     relay: z.strictObject({}),

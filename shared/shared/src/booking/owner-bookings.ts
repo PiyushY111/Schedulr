@@ -128,6 +128,8 @@ export const OWNER_BOOKING_REFUSALS = [
   'OUTSIDE_AVAILABILITY',
   'EVENT_LIMIT',
   'BUSY',
+  /** Phase 11 (D7): a poll or shared-availability snippet holds this time. */
+  'HELD',
 ] as const;
 export type OwnerBookingRefusal = (typeof OWNER_BOOKING_REFUSALS)[number];
 

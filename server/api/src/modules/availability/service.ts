@@ -73,8 +73,11 @@ export function withoutHeld(result: SlotsResponse, held: readonly Interval[]): S
   return { ...result, days };
 }
 
-/** `{ rule }`: free and within the event's own rules, but an owner-wide rule refuses it. */
-export type SlotCheck = 'ok' | 'taken' | 'limit' | 'unavailable' | { rule: RuleViolation };
+/**
+ * `{ rule }`: free and within the event's own rules, but an owner-wide rule refuses it.
+ * `held`: free except for a durable hold (Phase 11 M1) of a poll or snippet.
+ */
+export type SlotCheck = 'ok' | 'taken' | 'held' | 'limit' | 'unavailable' | { rule: RuleViolation };
 
 /** What `previewRule` reports: the default event's slots a rule would remove (next 14 days). */
 export interface RulePreview {
@@ -92,6 +95,10 @@ interface RunIgnore {
   /** Apply these rules instead of the stored active ones (the rules preview). */
   withRules?: readonly GlobalRule[] | undefined;
   bookingId?: string | undefined;
+  /** Leave out durable holds (Phase 11 M1), to tell a held slot from an otherwise refused one. */
+  holds?: boolean;
+  /** Leave out one durable hold: the one the booking being checked consumes. */
+  holdId?: string | undefined;
   /** Read rules and bookings through this (a transaction), not the shared pool. */
   repository?: SlotsRepository | undefined;
   /** Busy time already fetched (so a transaction makes no Google or pool calls). */
@@ -101,6 +108,8 @@ interface RunIgnore {
 /** Inside a booking transaction: its own repository and the Google busy time read before it. */
 export interface CheckContext {
   excludeBookingId?: string;
+  /** Phase 11 M1: the durable hold this booking consumes does not block it. */
+  excludeHoldId?: string;
   repository?: SlotsRepository;
   google?: readonly Interval[];
   /**
@@ -164,7 +173,10 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
    * own event's buffers (Phase 4 D7); this event's bookings also count toward its limits, and
    * all of the owner's bookings toward the owner-wide rules (Phase 9). `ignore` drops inputs to
    * explain a refusal (see `check`); `ignore.bookingId` leaves out one booking (a reschedule's
-   * own old row, already superseded inside its transaction). Null without a schedule.
+   * own old row, already superseded inside its transaction). Durable holds (Phase 11 M1) are
+   * busy time too: exact ranges with no buffers of their own, active by the clock (never by a
+   * job), so the event's buffers apply around them as around anything busy. Null without a
+   * schedule.
    */
   async function buildInput(
     eventType: SlotEventType,
@@ -181,7 +193,8 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
     const around = { start: range.start - WEEK_MS, end: range.end + WEEK_MS };
     const firstDate = localDateOf(range.start, hostZone);
     const lastDate = localDateOf(range.end - 1, hostZone);
-    const [overrides, google, allBookings, ruleSettings] = await Promise.all([
+    const now = deps.clock.now();
+    const [overrides, google, allBookings, ruleSettings, holds] = await Promise.all([
       repo.findOverrides(schedule.id, addDays(firstDate, -1), addDays(lastDate, 1)),
       ignore.busy === true ? [] : (ignore.google ?? deps.busy.listBusy(eventType.ownerId, range)),
       repo.findActiveBookings(eventType.ownerId, around),
@@ -192,19 +205,25 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
             addDays(firstDate, -VACATION_MARGIN_DAYS),
             addDays(lastDate, VACATION_MARGIN_DAYS),
           ),
+      ignore.busy === true || ignore.holds === true
+        ? []
+        : repo.findActiveHolds(eventType.ownerId, around, now),
     ]);
     const bookings = allBookings.filter((b) => b.id !== ignore.bookingId);
+    const held = holds
+      .filter((hold) => hold.id !== ignore.holdId)
+      .map(({ start, end }) => ({ start, end }));
     const booked =
       ignore.busy === true
         ? []
         : bookings.map((b) => pad(b, b.bufferBeforeMin * MINUTE_MS, b.bufferAfterMin * MINUTE_MS));
     const input = toEngineInput({
-      now: deps.clock.now(),
+      now,
       range,
       eventType: ignore.limits === true ? withoutLimits(eventType) : eventType,
       schedule,
       overrides,
-      busy: [...google, ...booked],
+      busy: [...google, ...booked, ...held],
       existingBookingStarts: bookings
         .filter((b) => b.eventTypeId === eventType.id)
         .map((b) => b.start),
@@ -336,6 +355,7 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
     ): Promise<SlotCheck> {
       const using = {
         bookingId: context.excludeBookingId,
+        holdId: context.excludeHoldId,
         repository: context.repository,
         google: context.google,
         rules: context.overrideRules === true,
@@ -354,6 +374,9 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
           if (rule !== null) return { rule };
         }
       }
+      // Offered once durable holds are left out: a hold of a poll or snippet is what refuses it.
+      if (offers(await around(eventType, start, duration, { ...using, holds: true }), start))
+        return 'held';
       const plain = { ...using, rules: true };
       if (offers(await around(eventType, start, duration, { ...plain, limits: true }), start))
         return 'limit';

@@ -46,6 +46,20 @@ export const ErrorCode = {
   // Phase 8 — hardening
   /** 403: a sensitive change needs the owner to prove identity again (password or Google). */
   REAUTH_REQUIRED: 'REAUTH_REQUIRED',
+
+  // Phase 11 — special links and polls (410: the link or poll is gone for good)
+  /** 410: the single-use link already made its booking. */
+  LINK_USED: 'LINK_USED',
+  /** 410: the link's expiry passed. */
+  LINK_EXPIRED: 'LINK_EXPIRED',
+  /** 410: the owner revoked the link. */
+  LINK_REVOKED: 'LINK_REVOKED',
+  /** 410: voting ended (deadline passed or the owner closed it). */
+  POLL_CLOSED: 'POLL_CLOSED',
+  /** 410: a time was chosen; the poll is now a booking. */
+  POLL_FINALIZED: 'POLL_FINALIZED',
+  /** 410: a shared-availability link failed its signature, expired, or was revoked. */
+  SNIPPET_INVALID: 'SNIPPET_INVALID',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

@@ -16,6 +16,17 @@ export class SlotTakenError extends Error {
 }
 
 /**
+ * Phase 11 M1: a durable hold (poll or snippet) covers the slot; the service rolls back and
+ * answers 409 SLOT_HELD with alternatives, like SLOT_TAKEN.
+ */
+export class SlotHeldError extends Error {
+  constructor() {
+    super('The slot is held for a poll or a shared link');
+    this.name = 'SlotHeldError';
+  }
+}
+
+/**
  * An owner-wide rule (Phase 9 M5) refuses the slot inside the booking transaction; the service
  * rolls back and answers 409 BOOKING_LIMIT_REACHED with the rule and alternatives.
  */

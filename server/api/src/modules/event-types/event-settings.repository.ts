@@ -6,6 +6,8 @@ import type { Database } from '../../lib/db';
 import { translateDbError } from '../../lib/db-errors';
 import type { Logger } from '../../lib/logger';
 
+import { LISTED } from './listed';
+
 /** Every settings column except the key and bookkeeping. */
 export const SETTINGS_FIELDS = {
   bufferBeforeMin: true,
@@ -64,7 +66,8 @@ export function settingsColumnsOf({
   };
 }
 
-const LIVE = { deletedAt: null } as const;
+// Hidden (Phase 11) event types are configured through their one-off meeting or poll.
+const LIVE = LISTED;
 
 export interface SettingsContext {
   settings: SettingsRow;

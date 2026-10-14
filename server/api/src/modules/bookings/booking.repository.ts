@@ -7,10 +7,13 @@ import type { EpochMs } from '@scheduler/scheduling';
 import { eventLocationsSchema, locationSchema } from '@scheduler/shared';
 import type { Location } from '@scheduler/shared';
 
+import { lockHost } from '../../lib/db';
 import type { Database } from '../../lib/db';
 import type { Logger } from '../../lib/logger';
 import { createSlotsRepository } from '../availability/repository';
 import type { SlotsRepository } from '../availability/repository';
+import { createDurableHoldStore } from '../holds/durable.repository';
+import type { DurableHoldStore } from '../holds/durable.repository';
 
 import { translateBookingWriteError } from './booking-db-errors';
 
@@ -81,6 +84,8 @@ export interface NewBooking {
 export interface BookingTx {
   /** Slot inputs read on this transaction's connection (the recheck never touches the pool). */
   slots: SlotsRepository;
+  /** Phase 11 M1: durable holds, read and consumed under the same lock. */
+  holds: Pick<DurableHoldStore, 'findActive' | 'release'>;
   /** Inserts the booking with everything it owns; overlaps surface as `SlotTakenError`. */
   insert(booking: NewBooking): Promise<{ id: string }>;
   /** Locks the row until commit (`FOR UPDATE`): concurrent changes of one booking serialise. */
@@ -336,7 +341,7 @@ export function createBookingRepository(prisma: Database, logger?: Logger) {
       try {
         return await prisma.$transaction(
           async (tx) => {
-            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('booking:' || ${hostId}))`;
+            await lockHost(tx, hostId);
             return work(bookingTx(tx));
           },
           { timeout: TX_TIMEOUT_MS },
@@ -353,6 +358,7 @@ const TX_TIMEOUT_MS = 10_000;
 function bookingTx(tx: Prisma.TransactionClient): BookingTx {
   return {
     slots: createSlotsRepository(tx),
+    holds: createDurableHoldStore(tx),
     async insert(booking) {
       const created = await tx.booking.create({
         data: {

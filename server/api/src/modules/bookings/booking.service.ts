@@ -16,8 +16,14 @@ import { validationDetails } from '../../middleware/validate';
 import type { AvailabilityInvalidator } from '../availability/invalidation';
 import type { SlotEventType } from '../availability/repository';
 import type { AvailabilityService } from '../availability/service';
+import type { HoldRef } from '../holds/durable.repository';
 
-import { GlobalRuleError, IdempotencyConflictError, SlotTakenError } from './booking-db-errors';
+import {
+  GlobalRuleError,
+  IdempotencyConflictError,
+  SlotHeldError,
+  SlotTakenError,
+} from './booking-db-errors';
 import type {
   BookableEvent,
   BookingRepository,
@@ -34,6 +40,7 @@ import {
   refusalFor,
   requestInProgress,
   ruleRefused,
+  slotHeld,
   slotTaken,
   slotUnavailable,
 } from './errors';
@@ -87,6 +94,13 @@ export interface CreateBookingCommand {
   /** The body's `bot` member, kept out of `body` (and of the request hash). */
   bot?: unknown;
   clientIp?: string | undefined;
+  /**
+   * Phase 11 M1: the durable hold this booking turns into (a poll's chosen option, a snippet
+   * slot). Server-side only, never from the request body. A live hold stops blocking this
+   * booking and is released in the same transaction; an expired or released one is simply
+   * ignored (the slot is then checked like any other).
+   */
+  consumeHold?: HoldRef;
 }
 
 /** Tokens for a booking: raw values go to the invitee once, hashes to the database. */
@@ -226,6 +240,7 @@ export function createBookingService(deps: BookingServiceDeps) {
       holdSession,
       bot,
       clientIp,
+      consumeHold,
     }: CreateBookingCommand): Promise<BookingConfirmation> {
       const key = idempotencyKeySchema.safeParse(idempotencyKey);
       if (!key.success)
@@ -262,9 +277,15 @@ export function createBookingService(deps: BookingServiceDeps) {
       const google = await availability.busyAround(eventType, start, request.durationMin);
       try {
         await bookings.withHostLock(eventType.ownerId, async (tx) => {
+          const now = deps.clock.now();
+          const consumed =
+            consumeHold === undefined
+              ? null
+              : await tx.holds.findActive(eventType.ownerId, consumeHold, now);
           const outcome = await availability.check(eventType, start, request.durationMin, {
             repository: tx.slots,
             google,
+            ...(consumed === null ? {} : { excludeHoldId: consumed.id }),
           });
           if (outcome !== 'ok') throw refusalFor(outcome);
           // Phase 10 M3 (D2): a used or stale link still books, just without the link back.
@@ -274,7 +295,7 @@ export function createBookingService(deps: BookingServiceDeps) {
               : await tx.consumeRescheduleRequest(
                   hashToken(request.rescheduleRequestToken),
                   eventType.id,
-                  deps.clock.now(),
+                  now,
                 );
           const { id } = await tx.insert({
             ...newBooking(
@@ -284,6 +305,7 @@ export function createBookingService(deps: BookingServiceDeps) {
             ),
             rescheduleRequestedFromId: requestedFrom,
           });
+          if (consumed !== null) await tx.holds.release(eventType.ownerId, consumed.id, now);
           await tx.outbox('booking.created', {
             bookingId: id,
             hostId: eventType.ownerId,
@@ -294,6 +316,8 @@ export function createBookingService(deps: BookingServiceDeps) {
       } catch (error) {
         if (error instanceof SlotTakenError)
           throw slotTaken(await alternatives(eventType, start, request.durationMin));
+        if (error instanceof SlotHeldError)
+          throw slotHeld(await alternatives(eventType, start, request.durationMin));
         if (error instanceof GlobalRuleError)
           throw ruleRefused(error.rule, await alternatives(eventType, start, request.durationMin));
         if (error instanceof IdempotencyConflictError) {

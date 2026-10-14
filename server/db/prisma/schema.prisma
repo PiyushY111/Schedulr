@@ -103,6 +103,11 @@ model User {
   notificationTemplates  NotificationTemplate[]
   pushSubscriptions      PushSubscription[]
   notificationPreference NotificationPreference?
+  /// Phase 11: special links, polls, tentative holds, shared availability.
+  singleUseLinks         SingleUseLink[]
+  polls                  Poll[]
+  slotHolds              SlotHold[]
+  shareSnippets          ShareSnippet[]
 
   @@map("users")
 }
@@ -152,6 +157,8 @@ model VerificationToken {
 
 enum EventKind {
   ONE_ON_ONE // GROUP (Phase 12), COLLECTIVE / ROUND_ROBIN (Phase 13)
+  /// Phase 11 (D1): the hidden event type behind a one-off meeting or a poll.
+  ONE_OFF
 
   @@map("event_kind")
 }
@@ -159,6 +166,8 @@ enum EventKind {
 enum EventVisibility {
   PUBLIC
   SECRET
+  /// Phase 11 (D1): never listed, never on the profile, never bookable by slug.
+  HIDDEN
 
   @@map("event_visibility")
 }
@@ -214,6 +223,10 @@ model EventType {
   bookings              Booking[]
   /// Phase 10 M2: event-specific email wording.
   notificationTemplates NotificationTemplate[]
+  /// Phase 11.
+  singleUseLinks        SingleUseLink[]
+  polls                 Poll[]
+  shareSnippets         ShareSnippet[]
 
   @@index([ownerId, position])
   @@map("event_types")
@@ -582,6 +595,10 @@ model Booking {
   needsAttentionDetail      Json?                 @map("needs_attention_detail")
   /// Phase 10 D2: booked through the owner's "please pick a new time" link for this booking.
   rescheduleRequestedFromId String?               @map("reschedule_requested_from_id") @db.Uuid
+  /// Phase 11: where the booking came from (history and analytics; the source row points back).
+  singleUseLinkId           String?               @map("single_use_link_id") @db.Uuid
+  pollId                    String?               @map("poll_id") @db.Uuid
+  shareSnippetId            String?               @map("share_snippet_id") @db.Uuid
   createdAt                 DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                 DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -598,12 +615,22 @@ model Booking {
   rescheduleRequestedFrom Booking?         @relation("RescheduleRequest", fields: [rescheduleRequestedFromId], references: [id], onDelete: SetNull)
   rescheduleRequestedBy   Booking[]        @relation("RescheduleRequest")
   feedback                BookingFeedback?
+  singleUseLink           SingleUseLink?   @relation("BookingSingleUseLink", fields: [singleUseLinkId], references: [id], onDelete: SetNull)
+  poll                    Poll?            @relation("BookingPoll", fields: [pollId], references: [id], onDelete: SetNull)
+  shareSnippet            ShareSnippet?    @relation("BookingShareSnippet", fields: [shareSnippetId], references: [id], onDelete: SetNull)
+  /// The source rows' own `bookingId` (the booking a link / poll / snippet produced).
+  usedSingleUseLink       SingleUseLink?   @relation("SingleUseLinkBooking")
+  finalizedPoll           Poll?            @relation("PollBooking")
+  takenShareSnippets      ShareSnippet[]   @relation("ShareSnippetBooking")
 
   @@index([hostId, startUtc])
   @@index([hostId, status, startUtc])
   @@index([icsUid])
   @@index([eventTypeId, startUtc])
   @@index([hostId, needsAttention])
+  @@index([singleUseLinkId])
+  @@index([pollId])
+  @@index([shareSnippetId])
   @@map("bookings")
 }
 
@@ -1224,4 +1251,212 @@ model DmarcRecord {
 
   @@index([reportId])
   @@map("dmarc_records")
+}
+
+// --- Phase 11: special links and polls ----------------------------------------------------
+// Raw SQL in migration *_special_links_constraints: time-range and state-shape checks, the
+// per-source no-overlap exclusion on active holds, and the partial index the slots query uses.
+// Tokens: only sha256(token) is used for lookup; `encryptedToken` (TokenCipher, Phase 5) lets the
+// owner copy a link again (D2).
+
+enum SingleUseLinkKind {
+  SINGLE_USE
+  /// M3: custom title/duration/location (the hidden event type) and hand-picked windows.
+  ONE_OFF
+
+  @@map("single_use_link_kind")
+}
+
+enum PollStatus {
+  OPEN
+  CLOSED
+  FINALIZED
+  CANCELLED
+
+  @@map("poll_status")
+}
+
+enum PollChoice {
+  YES
+  IF_NEEDED
+  NO
+
+  @@map("poll_choice")
+}
+
+/// Who a durable hold reserves time for (Phase 13 adds WAITLIST).
+enum HoldSource {
+  POLL
+  SNIPPET
+
+  @@map("hold_source")
+}
+
+/// A link that books once (M2), or a one-off meeting link (M3).
+model SingleUseLink {
+  id             String            @id @default(uuid()) @db.Uuid
+  ownerId        String            @map("owner_id") @db.Uuid
+  /// ONE_OFF → its hidden event type (D1).
+  eventTypeId    String            @map("event_type_id") @db.Uuid
+  kind           SingleUseLinkKind @default(SINGLE_USE)
+  /// "For Priya".
+  label          String?           @db.VarChar(120)
+  /// sha256(token), hex.
+  tokenHash      String            @unique @map("token_hash")
+  /// TokenCipher ciphertext, AAD `single-use-link:{id}:token` (D2; api lib/tokens.ts).
+  encryptedToken String            @map("encrypted_token")
+  /// Optional booking range, owner-local dates (inclusive).
+  dateFrom       DateTime?         @map("date_from") @db.Date
+  dateTo         DateTime?         @map("date_to") @db.Date
+  /// ONE_OFF: [{ startUtc, endUtc }].
+  windows        Json?
+  expiresAt      DateTime?         @map("expires_at") @db.Timestamptz(3)
+  /// Set with bookingId, in the booking transaction (raw check: both or neither).
+  usedAt         DateTime?         @map("used_at") @db.Timestamptz(3)
+  bookingId      String?           @unique @map("booking_id") @db.Uuid
+  revokedAt      DateTime?         @map("revoked_at") @db.Timestamptz(3)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  owner     User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  eventType EventType @relation(fields: [eventTypeId], references: [id], onDelete: Cascade)
+  booking   Booking?  @relation("SingleUseLinkBooking", fields: [bookingId], references: [id], onDelete: Restrict)
+  bookings  Booking[] @relation("BookingSingleUseLink")
+
+  @@index([ownerId, createdAt])
+  @@index([eventTypeId])
+  @@map("single_use_links")
+}
+
+/// A group-time poll (M4/M5). Options must be free when created; votes come through a public link.
+model Poll {
+  id                String     @id @default(uuid()) @db.Uuid
+  ownerId           String     @map("owner_id") @db.Uuid
+  /// The hidden event type carrying title, duration and location (D1).
+  eventTypeId       String     @map("event_type_id") @db.Uuid
+  title             String     @db.VarChar(120)
+  description       String?    @db.VarChar(2000)
+  durationMin       Int        @map("duration_min")
+  /// IANA zone the owner chose for display.
+  timeZone          String     @map("time_zone")
+  deadline          DateTime   @db.Timestamptz(3)
+  /// Hold every option until the deadline (M1 durable holds).
+  holdSlots         Boolean    @default(false) @map("hold_slots")
+  status            PollStatus @default(OPEN)
+  /// sha256(token), hex.
+  publicTokenHash   String     @unique @map("public_token_hash")
+  /// TokenCipher ciphertext, AAD `poll:{id}:token` (D2; api lib/tokens.ts).
+  encryptedToken    String     @map("encrypted_token")
+  finalizedOptionId String?    @unique @map("finalized_option_id") @db.Uuid
+  bookingId         String?    @unique @map("booking_id") @db.Uuid
+  closedAt          DateTime?  @map("closed_at") @db.Timestamptz(3)
+  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  owner           User         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  eventType       EventType    @relation(fields: [eventTypeId], references: [id], onDelete: Cascade)
+  options         PollOption[] @relation("PollOptions")
+  voters          PollVoter[]
+  finalizedOption PollOption?  @relation("FinalizedOption", fields: [finalizedOptionId], references: [id])
+  booking         Booking?     @relation("PollBooking", fields: [bookingId], references: [id])
+  bookings        Booking[]    @relation("BookingPoll")
+
+  @@index([ownerId, createdAt])
+  /// Auto-close and deadline reminders (M5).
+  @@index([status, deadline])
+  @@map("polls")
+}
+
+model PollOption {
+  id       String   @id @default(uuid()) @db.Uuid
+  pollId   String   @map("poll_id") @db.Uuid
+  startUtc DateTime @map("start_utc") @db.Timestamptz(3)
+  endUtc   DateTime @map("end_utc") @db.Timestamptz(3)
+  position Int
+
+  poll        Poll       @relation("PollOptions", fields: [pollId], references: [id], onDelete: Cascade)
+  votes       PollVote[]
+  finalizedOf Poll?      @relation("FinalizedOption")
+
+  @@unique([pollId, startUtc])
+  @@map("poll_options")
+}
+
+/// One voter per email per poll (D4); not in the BUILD_PLAN table, needed for edit links.
+model PollVoter {
+  id            String    @id @default(uuid()) @db.Uuid
+  pollId        String    @map("poll_id") @db.Uuid
+  name          String    @db.VarChar(120)
+  email         String    @db.Citext
+  /// sha256 of the voter's edit-link token, hex.
+  editTokenHash String    @unique @map("edit_token_hash")
+  /// Added by the owner (vs. joined through the public link).
+  invited       Boolean   @default(false)
+  votedAt       DateTime? @map("voted_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  poll  Poll       @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  votes PollVote[]
+
+  @@unique([pollId, email])
+  @@map("poll_voters")
+}
+
+model PollVote {
+  voterId   String     @map("voter_id") @db.Uuid
+  optionId  String     @map("option_id") @db.Uuid
+  choice    PollChoice
+  updatedAt DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  voter  PollVoter  @relation(fields: [voterId], references: [id], onDelete: Cascade)
+  option PollOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+
+  @@id([voterId, optionId])
+  @@index([optionId])
+  @@map("poll_votes")
+}
+
+/// A durable tentative hold (M1): reserves exact time for a poll option or a snippet slot. Active
+/// while `releasedAt IS NULL AND expiresAt > now()`; nothing depends on the expiry job having run.
+model SlotHold {
+  id         String     @id @default(uuid()) @db.Uuid
+  ownerId    String     @map("owner_id") @db.Uuid
+  source     HoldSource
+  /// pollId / snippetId (no foreign key: one column, two tables).
+  sourceId   String     @map("source_id") @db.Uuid
+  /// pollOptionId / snippet slot index.
+  optionRef  String?    @map("option_ref")
+  startUtc   DateTime   @map("start_utc") @db.Timestamptz(3)
+  endUtc     DateTime   @map("end_utc") @db.Timestamptz(3)
+  expiresAt  DateTime   @map("expires_at") @db.Timestamptz(3)
+  releasedAt DateTime?  @map("released_at") @db.Timestamptz(3)
+  createdAt  DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, startUtc])
+  @@index([source, sourceId])
+  @@map("slot_holds")
+}
+
+/// Backs the signed `/q/:token` links of a shared-availability snippet (M6): revocation and "taken".
+model ShareSnippet {
+  id          String    @id @default(uuid()) @db.Uuid
+  ownerId     String    @map("owner_id") @db.Uuid
+  eventTypeId String    @map("event_type_id") @db.Uuid
+  /// [{ startUtc, endUtc, durationMin }], 3–5.
+  slots       Json
+  timeZone    String    @map("time_zone")
+  holdUntil   DateTime? @map("hold_until") @db.Timestamptz(3)
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(3)
+  /// One booking per snippet (D9).
+  bookingId   String?   @map("booking_id") @db.Uuid
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  owner     User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  eventType EventType @relation(fields: [eventTypeId], references: [id], onDelete: Cascade)
+  booking   Booking?  @relation("ShareSnippetBooking", fields: [bookingId], references: [id])
+  bookings  Booking[] @relation("BookingShareSnippet")
+
+  @@index([ownerId, createdAt])
+  @@map("share_snippets")
 }

@@ -5,6 +5,8 @@ import { invalidateAvailability } from '@scheduler/cache';
 
 import type { JobProcessor, WorkerContext } from '../worker-factory';
 
+import type { HoldJobs } from './holds/holds';
+
 export const HEARTBEAT_KEY = 'worker:heartbeat';
 export const HEARTBEAT_TTL_SECONDS = 600; // 10 minutes
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -22,6 +24,8 @@ export interface MaintenanceJobs {
   emailStats?: { rollup: () => Promise<unknown> };
   /** Phase 10 M8: the nightly email body retention. */
   emailRetention?: { run: () => Promise<unknown> };
+  /** Phase 11 M1: durable hold expiry (cache bump) and the daily purge. */
+  holds?: Pick<HoldJobs, 'expire' | 'purge'>;
 }
 
 export function createMaintenanceProcessor(redis: Redis, jobs: MaintenanceJobs = {}): JobProcessor {
@@ -112,6 +116,15 @@ export function createMaintenanceProcessor(redis: Redis, jobs: MaintenanceJobs =
 
     if (job.name === 'email-body-retention' && jobs.emailRetention !== undefined) {
       return jobs.emailRetention.run();
+    }
+
+    if (jobs.holds !== undefined) {
+      if (job.name === 'hold-expire') {
+        return jobs.holds.expire(job.data as { holdId: string; ownerId: string });
+      }
+      if (job.name === 'purge-slot-holds') {
+        return jobs.holds.purge((job.data as { olderThanDays: number }).olderThanDays);
+      }
     }
 
     if (jobs.digests !== undefined) {

@@ -67,6 +67,7 @@ function stubRepository(overrides: Partial<SlotsRepository> = {}): SlotsReposito
     findActiveBookings: vi.fn(() => Promise.resolve([])),
     findRuleSettings: vi.fn(() => Promise.resolve(null)),
     findDefaultEventType: vi.fn(() => Promise.resolve(EVENT)),
+    findActiveHolds: vi.fn(() => Promise.resolve([])),
     ...overrides,
   };
 }

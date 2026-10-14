@@ -193,6 +193,25 @@ describe('maintenance processor', () => {
     expect(result).toEqual({ purged: 3 });
   });
 
+  it('hold-expire and purge-slot-holds run the durable hold jobs (Phase 11 M1)', async () => {
+    const expire = vi.fn((hold: { holdId: string; ownerId: string }) =>
+      Promise.resolve({ ...hold, version: 2 }),
+    );
+    const purge = vi.fn(() => Promise.resolve({ purgedCount: 1 }));
+    const processor = createMaintenanceProcessor(redis, { holds: { expire, purge } });
+    const context = { prisma, logger: silentLogger };
+    const payload = {
+      holdId: '0b8f3c3e-7a52-4f6e-9a1d-2f6c1d5e8a90',
+      ownerId: '6f1c0d1e-4b8a-4c51-9f0e-3f3c2a1b0c9d',
+    };
+
+    await processor({ name: 'hold-expire', data: payload } as Job, context);
+    await processor({ name: 'purge-slot-holds', data: { olderThanDays: 30 } } as Job, context);
+
+    expect(expire).toHaveBeenCalledWith(payload);
+    expect(purge).toHaveBeenCalledWith(30);
+  });
+
   it('availability-invalidate bumps the host version (the backup of the API bump)', async () => {
     const processor = createMaintenanceProcessor(redis);
     const hostId = '11111111-1111-4111-8111-111111111111';

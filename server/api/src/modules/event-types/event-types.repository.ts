@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+
 import type { EventKind, EventVisibility, Prisma } from '@scheduler/db';
 import { eventLocationsSchema } from '@scheduler/shared';
 import type { EventTypeUpdate, Location, SettingsRow } from '@scheduler/shared';
@@ -9,6 +11,11 @@ import { defined } from '../../lib/defined';
 import type { Logger } from '../../lib/logger';
 
 import { SETTINGS_FIELDS, settingsRowOf } from './event-settings.repository';
+import { LISTED } from './listed';
+
+/** What the owner's event-type pages show: hidden (Phase 11 D1) types never reach them. */
+export type ListedKind = Exclude<EventKind, 'ONE_OFF'>;
+export type ListedVisibility = Exclude<EventVisibility, 'HIDDEN'>;
 
 export interface EventTypeRecord {
   id: string;
@@ -17,8 +24,8 @@ export interface EventTypeRecord {
   description: string | null;
   durations: number[];
   defaultDuration: number;
-  kind: EventKind;
-  visibility: EventVisibility;
+  kind: ListedKind;
+  visibility: ListedVisibility;
   color: string;
   locations: Location[];
   position: number;
@@ -45,8 +52,15 @@ export interface NewEventType {
   description: string | null;
   durations: number[];
   defaultDuration: number;
-  visibility: EventVisibility;
+  visibility: ListedVisibility;
   color: string;
+  locations: Location[];
+}
+
+/** Phase 11 (D1): the hidden event type behind a one-off meeting or a poll. */
+export interface NewHiddenEventType {
+  title: string;
+  durationMin: number;
   locations: Location[];
 }
 
@@ -81,10 +95,15 @@ export interface EventTypeRepository {
   softDelete(ownerId: string, id: string): Promise<boolean>;
   /** Null when `ids` is not exactly the owner's live event types. */
   reorder(ownerId: string, ids: readonly string[]): Promise<EventTypeRecord[] | null>;
+  /** Phase 11: a HIDDEN, ONE_OFF event type with default settings and a random slug. */
+  createHidden(ownerId: string, eventType: NewHiddenEventType): Promise<{ id: string }>;
 }
 
 const SLUG_INDEX = 'event_types_owner_slug_active';
-const LIVE = { deletedAt: null } as const;
+const LIVE = LISTED;
+/** Hidden slugs never collide with the owner's (the live-slug index skips HIDDEN rows). */
+const HIDDEN_SLUG_BYTES = 12;
+const hiddenSlug = () => `hidden-${randomBytes(HIDDEN_SLUG_BYTES).toString('hex')}`;
 
 const EVENT_TYPE_FIELDS = {
   id: true,
@@ -117,8 +136,16 @@ type RowWithSettings = Prisma.EventTypeGetPayload<{ select: typeof WITH_SETTINGS
 const locationsOf = (stored: Prisma.JsonValue): Location[] =>
   eventLocationsSchema.safeParse(stored).data ?? [];
 
+/** Every query here filters with LISTED; a hidden row reaching this is a bug. */
+function listed({ kind, visibility, id }: Pick<Row, 'kind' | 'visibility' | 'id'>) {
+  if (kind === 'ONE_OFF' || visibility === 'HIDDEN')
+    throw new Error(`Hidden event type ${id} reached an owner-facing query`);
+  return { kind, visibility };
+}
+
 const recordOf = ({ owner, locations, ...row }: Row): EventTypeRecord => ({
   ...row,
+  ...listed(row),
   locations: locationsOf(locations),
   ownerUsername: owner.username,
 });
@@ -292,6 +319,26 @@ export function createEventTypeRepository(prisma: Database, logger?: Logger): Ev
           orderBy: LIST_ORDER,
         });
         return rows.map(recordOf);
+      }),
+
+    createHidden: (ownerId, { title, durationMin, locations }) =>
+      prisma.$transaction(async (tx) => {
+        await lockOwner(tx, ownerId);
+        return tx.eventType.create({
+          data: {
+            ownerId,
+            slug: hiddenSlug(),
+            title,
+            durations: [durationMin],
+            defaultDuration: durationMin,
+            kind: 'ONE_OFF',
+            visibility: 'HIDDEN',
+            locations,
+            position: await nextPosition(tx, ownerId),
+            settings: { create: {} },
+          },
+          select: { id: true },
+        });
       }),
   };
 }

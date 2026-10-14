@@ -5,7 +5,7 @@ import type { OwnerBookingRefusalDetails } from '@scheduler/shared';
 import { AppError } from '../../lib/errors';
 import type { SlotCheck } from '../availability/service';
 
-import { GlobalRuleError, SlotTakenError } from './booking-db-errors';
+import { GlobalRuleError, SlotHeldError, SlotTakenError } from './booking-db-errors';
 
 export interface NextSlot {
   startUtc: string;
@@ -14,6 +14,12 @@ export interface NextSlot {
 
 export const slotTaken = (nextSlots: readonly NextSlot[]) =>
   new AppError(ErrorCode.SLOT_TAKEN, 409, 'This time was just booked; choose another', {
+    details: { nextSlots },
+  });
+
+/** Phase 11 M1: a durable hold covers the time (same shape as SLOT_TAKEN). */
+export const slotHeld = (nextSlots: readonly NextSlot[]) =>
+  new AppError(ErrorCode.SLOT_HELD, 409, 'This time is reserved right now; choose another', {
     details: { nextSlots },
   });
 
@@ -42,6 +48,8 @@ export function refusalFor(outcome: Exclude<SlotCheck, 'ok'>): Error {
   switch (outcome) {
     case 'taken':
       return new SlotTakenError();
+    case 'held':
+      return new SlotHeldError();
     case 'limit':
       return limitReached();
     case 'unavailable':
@@ -54,6 +62,7 @@ const OWNER_REFUSAL_MESSAGES: Record<OwnerBookingRefusalDetails['reason'], strin
   OUTSIDE_AVAILABILITY: 'This time is outside your availability for this event',
   EVENT_LIMIT: 'This event has reached its booking limit for that day',
   BUSY: 'You are busy at this time',
+  HELD: 'This time is held for a poll or a shared availability link',
 };
 
 /**
@@ -69,9 +78,11 @@ export function ownerOverridable(outcome: Exclude<SlotCheck, 'ok'>): AppError {
           reason:
             outcome === 'taken'
               ? 'BUSY'
-              : outcome === 'limit'
-                ? 'EVENT_LIMIT'
-                : 'OUTSIDE_AVAILABILITY',
+              : outcome === 'held'
+                ? 'HELD'
+                : outcome === 'limit'
+                  ? 'EVENT_LIMIT'
+                  : 'OUTSIDE_AVAILABILITY',
         };
   return new AppError(ErrorCode.SLOT_UNAVAILABLE, 409, OWNER_REFUSAL_MESSAGES[details.reason], {
     details,

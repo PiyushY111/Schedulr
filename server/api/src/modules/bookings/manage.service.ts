@@ -14,12 +14,24 @@ import { validationDetails } from '../../middleware/validate';
 import type { SlotEventType } from '../availability/repository';
 import type { AvailabilityService } from '../availability/service';
 
-import { GlobalRuleError, IdempotencyConflictError, SlotTakenError } from './booking-db-errors';
+import {
+  GlobalRuleError,
+  IdempotencyConflictError,
+  SlotHeldError,
+  SlotTakenError,
+} from './booking-db-errors';
 import type { BookingRecord, NewBooking, StoredConfirmation } from './booking.repository';
 import { encryptLinks, newTokens } from './booking.service';
 import type { BookingServiceDeps } from './booking.service';
 import { confirmationOf, icsUrlOf, locationViewOf, manageUrlOf } from './confirmation';
-import { keyReused, refusalFor, requestInProgress, ruleRefused, slotTaken } from './errors';
+import {
+  keyReused,
+  refusalFor,
+  requestInProgress,
+  ruleRefused,
+  slotHeld,
+  slotTaken,
+} from './errors';
 import { requestHashOf } from './idempotency';
 import { cancelBlockedBy, rescheduleBlockedBy } from './policy';
 import type { PolicySettings } from './policy';
@@ -274,11 +286,16 @@ export function createManageService(deps: ManageServiceDeps) {
           });
         });
       } catch (error) {
-        if (error instanceof SlotTakenError || error instanceof GlobalRuleError) {
+        if (
+          error instanceof SlotTakenError ||
+          error instanceof SlotHeldError ||
+          error instanceof GlobalRuleError
+        ) {
           const next = (await availability.nextSlots(eventType, start, durationMin)).map(
             (slot) => ({ startUtc: toIsoUtc(slot.start), endUtc: toIsoUtc(slot.end) }),
           );
-          throw error instanceof GlobalRuleError ? ruleRefused(error.rule, next) : slotTaken(next);
+          if (error instanceof GlobalRuleError) throw ruleRefused(error.rule, next);
+          throw error instanceof SlotHeldError ? slotHeld(next) : slotTaken(next);
         }
         if (error instanceof IdempotencyConflictError) {
           const winner = await bookings.findByIdempotencyKey(key.data);

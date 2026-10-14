@@ -4,6 +4,7 @@ import type { GoogleIdentityClient } from '@scheduler/integrations';
 import {
   enqueueBookingEmail,
   enqueueDomainCheck,
+  enqueueHoldExpire,
   enqueuePush,
   enqueueResend,
   enqueueTestSend,
@@ -15,6 +16,7 @@ import type {
   AdminEmailQueueLike,
   DigestSchedulerQueue,
   EmailDomainQueueLike,
+  HoldQueueLike,
   NotificationsQueueLike,
 } from '@scheduler/jobs';
 import { createTokenCipher, parseKeyring } from '@scheduler/shared/crypto';
@@ -115,6 +117,9 @@ import { createFeedbackService } from './modules/feedback/feedback.service';
 import { createGlobalRuleRepository } from './modules/global-rules/global-rule.repository';
 import { createGlobalRuleService } from './modules/global-rules/global-rules.service';
 import type { GlobalRuleService } from './modules/global-rules/global-rules.service';
+import { createDurableHoldRepository } from './modules/holds/durable.repository';
+import { createDurableHoldService } from './modules/holds/durable.service';
+import type { DurableHoldService } from './modules/holds/durable.service';
 import { createHoldRepository } from './modules/holds/repository';
 import { createHoldService } from './modules/holds/service';
 import type { HoldService } from './modules/holds/service';
@@ -204,6 +209,8 @@ export interface AppServices {
   questions: QuestionService;
   publicPages: PublicService;
   holds: HoldService;
+  /** Phase 11 M1: tentative holds for polls and shared-availability snippets. */
+  durableHolds: DurableHoldService;
   bookings: BookingService;
   ics: IcsService;
   manage: ManageService;
@@ -304,6 +311,13 @@ function emailDomainQueueFrom(deps: AppDeps): EmailDomainQueueLike {
   const queue = deps.queues.find((q) => q.name === QueueName.EMAIL_DOMAIN);
   if (queue !== undefined) return queue as unknown as EmailDomainQueueLike;
   return { name: QueueName.EMAIL_DOMAIN, add: () => Promise.resolve(undefined) };
+}
+
+/** Phase 11 M1: hold-expiry jobs go to the maintenance queue; a stub without one. */
+function holdQueueFrom(deps: AppDeps): HoldQueueLike {
+  const queue = deps.queues.find((q) => q.name === QueueName.MAINTENANCE);
+  if (queue !== undefined) return queue as unknown as HoldQueueLike;
+  return { name: QueueName.MAINTENANCE, add: () => Promise.resolve(undefined) };
 }
 
 /** Phase 10 M5: digest schedulers live on the maintenance queue; a no-op stub without one. */
@@ -560,6 +574,18 @@ export function buildServices(deps: AppDeps): AppServices {
       holidays: holidayProvider,
       clock,
       onAvailabilityChange,
+    }),
+    durableHolds: createDurableHoldService({
+      holds: createDurableHoldRepository(prisma, logger),
+      clock,
+      onAvailabilityChange,
+      scheduleExpiry: ({ holdId, ownerId, expiresAt }) =>
+        enqueueHoldExpire(
+          holdQueueFrom(deps),
+          { holdId, ownerId },
+          { expiresAt, now: clock.now() },
+        ),
+      logger,
     }),
     holds: createHoldService({
       holds: holdRepository,

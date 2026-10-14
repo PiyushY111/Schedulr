@@ -59,6 +59,21 @@ export class ConflictError extends AppError {
   }
 }
 
+/** The 410 codes of Phase 11: the link or poll is gone for good (no retry will help). */
+export type GoneCode =
+  | typeof ErrorCode.LINK_USED
+  | typeof ErrorCode.LINK_EXPIRED
+  | typeof ErrorCode.LINK_REVOKED
+  | typeof ErrorCode.POLL_CLOSED
+  | typeof ErrorCode.POLL_FINALIZED
+  | typeof ErrorCode.SNIPPET_INVALID;
+
+export class GoneError extends AppError {
+  constructor(code: GoneCode, message: string, options?: AppErrorOptions) {
+    super(code, 410, message, options);
+  }
+}
+
 export class RateLimitError extends AppError {
   constructor(message = 'Too many requests', options?: AppErrorOptions) {
     super(ErrorCode.RATE_LIMITED, 429, message, options);

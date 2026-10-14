@@ -56,6 +56,26 @@ describe('computeSlots', () => {
     ]);
   });
 
+  it('treats busy time the same whatever produced it (Phase 11 M1: holds are just more busy)', () => {
+    // A calendar block, an (already padded) booking and a tentative hold, unmerged and unsorted:
+    // the engine only sees intervals, and the new meeting's buffers widen each one alike.
+    const mixed: EngineInput = {
+      ...INPUT,
+      busy: [
+        span('2026-10-05T15:00:00Z', '2026-10-05T15:30:00Z'), // a hold
+        span('2026-10-05T14:00:00Z', '2026-10-05T14:30:00Z'), // a booking
+        span('2026-10-05T14:15:00Z', '2026-10-05T14:20:00Z'), // a calendar block inside it
+      ],
+      settings: { ...INPUT.settings, bufferBeforeMin: 0, bufferAfterMin: 10 },
+    };
+
+    const monday = starts(computeSlots(mixed)).filter((iso) => iso.startsWith('2026-10-05'));
+
+    // 13:30 ends at 14:00, but its 10-minute after-buffer reaches the booking; 14:30 likewise
+    // reaches the hold. Only 13:00 and 15:30 stay.
+    expect(monday).toEqual(['2026-10-05T13:00:00Z', '2026-10-05T15:30:00Z']);
+  });
+
   it('applies notice and limits in the pipeline', () => {
     const slots = computeSlots({
       ...INPUT,

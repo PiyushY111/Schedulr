@@ -66,6 +66,8 @@ import { createEmailRetentionRepository } from './processors/email-retention/ema
 import { createAlertNotifier } from './processors/email-stats/alert-notifier';
 import { createEmailStats } from './processors/email-stats/email-stats';
 import { createEmailStatsRepository } from './processors/email-stats/email-stats.repository';
+import { createHoldJobs } from './processors/holds/holds';
+import { createHoldJobsRepository } from './processors/holds/holds.repository';
 import { createHolidaysYearly } from './processors/maintenance/holidays-yearly';
 import { createHolidaysYearlyRepository } from './processors/maintenance/holidays-yearly.repository';
 import { createOutboxRelayProcessor } from './processors/outbox-relay';
@@ -340,6 +342,12 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
       emailRetention: createEmailRetention({
         repository: createEmailRetentionRepository(prisma),
         retentionDays: env.EMAIL_BODY_RETENTION_DAYS,
+        clock,
+        logger,
+      }),
+      holds: createHoldJobs({
+        repository: createHoldJobsRepository(prisma),
+        invalidate: (ownerId) => invalidateAvailability(redisProducer, ownerId),
         clock,
         logger,
       }),

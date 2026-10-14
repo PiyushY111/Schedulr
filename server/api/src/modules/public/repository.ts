@@ -28,10 +28,13 @@ export function createPublicRepository(prisma: Database) {
         orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
       }),
 
-    /** A live event by slug, secret ones included (the link is the secret). */
+    /**
+     * A live event by slug, secret ones included (the link is the secret). Hidden ones (Phase 11)
+     * are reachable only through their single-use link or poll, never by slug.
+     */
     eventBySlug: (ownerId: string, slug: string) =>
       prisma.eventType.findFirst({
-        where: { ownerId, slug, ...LIVE },
+        where: { ownerId, slug, ...LIVE, visibility: { not: 'HIDDEN' } },
         select: { ...EVENT_FIELDS, settings: { select: SETTINGS_FIELDS } },
       }),
   };

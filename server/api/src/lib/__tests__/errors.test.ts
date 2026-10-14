@@ -4,6 +4,7 @@ import {
   AppError,
   ConflictError,
   ForbiddenError,
+  GoneError,
   NotFoundError,
   RateLimitError,
   ServiceUnavailableError,
@@ -25,6 +26,19 @@ describe('AppError family', () => {
     expect(error.status).toBe(status);
     expect(error.code).toBe(code);
   });
+
+  it.each(['LINK_USED', 'LINK_EXPIRED', 'LINK_REVOKED', 'POLL_CLOSED', 'POLL_FINALIZED'] as const)(
+    'GoneError(%s) is a 410 that keeps its specific code (Phase 11)',
+    (code) => {
+      const error = new GoneError(code, 'This link has already been used');
+
+      expect(error).toBeInstanceOf(AppError);
+      expect(error.status).toBe(410);
+      expect(error.code).toBe(code);
+      expect(error.expose).toBe(true);
+      expect(error.name).toBe('GoneError');
+    },
+  );
 
   it('exposes client errors and hides server errors by default', () => {
     expect(new NotFoundError().expose).toBe(true);

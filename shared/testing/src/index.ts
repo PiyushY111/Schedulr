@@ -18,5 +18,14 @@ export {
   buildNotificationTemplate,
   buildPushSubscription,
 } from './factories/notifications';
+export {
+  createHiddenEventType,
+  createPoll,
+  createPollVoter,
+  createShareSnippet,
+  createSingleUseLink,
+  createSlotHold,
+} from './factories/special-links';
+export type { PollFixture, SlotHoldFixture } from './factories/special-links';
 export { startFakeSmtp } from './fake-smtp';
 export type { FakeSmtp, FakeSmtpOptions, ReceivedMessage, SmtpScript } from './fake-smtp';

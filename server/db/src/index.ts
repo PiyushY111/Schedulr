@@ -40,6 +40,10 @@ export {
   FeedbackMode,
   NotificationAudience,
   NotificationTrigger,
+  HoldSource,
+  PollChoice,
+  PollStatus,
+  SingleUseLinkKind,
 } from './generated/prisma/client';
 export type {
   AvailabilityRule,
@@ -79,4 +83,11 @@ export type {
   NotificationPreference,
   NotificationTemplate,
   PushSubscription,
+  Poll,
+  PollOption,
+  PollVote,
+  PollVoter,
+  ShareSnippet,
+  SingleUseLink,
+  SlotHold,
 } from './generated/prisma/client';

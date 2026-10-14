@@ -42,6 +42,12 @@ const meetNotReady = () =>
     },
   });
 
+export interface HiddenEventTypeInput {
+  title: string;
+  durationMin: number;
+  location: Location | null;
+}
+
 /** Whether the owner can have Google Meet locations right now. */
 export type MeetReadiness = (ownerId: string) => Promise<boolean>;
 
@@ -170,6 +176,21 @@ export function createEventTypeService(
     async delete(ownerId: string, id: string): Promise<void> {
       if (!(await eventTypes.softDelete(ownerId, id))) throw notFound();
       await onAvailabilityChange(ownerId);
+    },
+
+    /**
+     * Phase 11 (D1): the hidden event type behind a one-off meeting or a poll. It carries the
+     * title, duration and place, so bookings made through it reuse every booking feature; it is
+     * never listed, never on the profile and never bookable by slug. Nothing public changes, so
+     * no cache bump.
+     */
+    async createHiddenEventType(
+      ownerId: string,
+      { title, durationMin, location }: HiddenEventTypeInput,
+    ): Promise<{ id: string }> {
+      const locations = location === null ? [] : [location];
+      await checkLocations(ownerId, locations);
+      return eventTypes.createHidden(ownerId, { title, durationMin, locations });
     },
 
     async reorder(ownerId: string, ids: readonly string[]) {

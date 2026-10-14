@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { fromIsoDate, toIsoDate } from '@scheduler/db';
-import type { Prisma, WeekStart } from '@scheduler/db';
+import type { EventVisibility, Prisma, WeekStart } from '@scheduler/db';
 import { fromDbInstant, toDbInstant } from '@scheduler/scheduling';
 import type { Interval } from '@scheduler/scheduling';
 import { parseStoredRule } from '@scheduler/shared';
@@ -53,6 +53,13 @@ export interface SlotBooking {
   bufferAfterMin: number;
 }
 
+/** A live durable hold (Phase 11 M1): exact time, no buffers of its own. */
+export interface SlotHoldInterval {
+  id: string;
+  start: number;
+  end: number;
+}
+
 export interface SlotsRepository {
   /** Live and active, by the owner's username and the event's slug (both case-insensitive). */
   findPublicEventType: (username: string, slug: string) => Promise<SlotEventType | null>;
@@ -68,6 +75,11 @@ export interface SlotsRepository {
   findRuleSettings: (ownerId: string, from: string, to: string) => Promise<SlotRuleSettings | null>;
   /** The owner's first active event type by position (the rules preview's sample event). */
   findDefaultEventType: (ownerId: string) => Promise<SlotEventType | null>;
+  /**
+   * Phase 11 M1: the owner's durable holds overlapping `range` that are active at `now`
+   * (`released_at IS NULL AND expires_at > now`): expiry never waits for a job.
+   */
+  findActiveHolds: (ownerId: string, range: Interval, now: number) => Promise<SlotHoldInterval[]>;
 }
 
 const EVENT_SELECT = {
@@ -85,7 +97,7 @@ interface EventRow {
   ownerId: string;
   durations: number[];
   defaultDuration: number;
-  visibility: 'PUBLIC' | 'SECRET';
+  visibility: EventVisibility;
   owner: { weekStart: WeekStart };
   settings: Parameters<typeof settingsRowOf>[0] | null;
 }
@@ -113,10 +125,17 @@ export function createSlotsRepository(
   prisma: Database | Prisma.TransactionClient,
 ): SlotsRepository {
   return {
+    // Hidden event types (Phase 11) are booked only through their link or poll, never by slug.
     findPublicEventType: async (username, slug) =>
       toSlotEventType(
         await prisma.eventType.findFirst({
-          where: { slug, active: true, deletedAt: null, owner: { username } },
+          where: {
+            slug,
+            active: true,
+            deletedAt: null,
+            visibility: { not: 'HIDDEN' },
+            owner: { username },
+          },
           select: EVENT_SELECT,
         }),
       ),
@@ -170,7 +189,7 @@ export function createSlotsRepository(
     findDefaultEventType: async (ownerId) =>
       toSlotEventType(
         await prisma.eventType.findFirst({
-          where: { ownerId, active: true, deletedAt: null },
+          where: { ownerId, active: true, deletedAt: null, visibility: { not: 'HIDDEN' } },
           orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
           select: EVENT_SELECT,
         }),
@@ -207,6 +226,24 @@ export function createSlotsRepository(
           endDate: toIsoDate(row.endDate),
         })),
       };
+    },
+
+    async findActiveHolds(ownerId, range, now) {
+      const rows = await prisma.slotHold.findMany({
+        where: {
+          ownerId,
+          releasedAt: null,
+          expiresAt: { gt: toDbInstant(now) },
+          startUtc: { lt: toDbInstant(range.end) },
+          endUtc: { gt: toDbInstant(range.start) },
+        },
+        select: { id: true, startUtc: true, endUtc: true },
+      });
+      return rows.map((row) => ({
+        id: row.id,
+        start: fromDbInstant(row.startUtc),
+        end: fromDbInstant(row.endUtc),
+      }));
     },
 
     async findOverrides(scheduleId, from, to) {

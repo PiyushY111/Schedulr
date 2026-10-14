@@ -111,3 +111,5 @@ export { enqueueResend, enqueueTestSend, resendJobId } from './producers/email-a
 export type { AdminEmailQueueLike } from './producers/email-admin';
 export { domainCheckJobId, enqueueDomainCheck } from './producers/email-domain';
 export type { EmailDomainQueueLike } from './producers/email-domain';
+export { enqueueHoldExpire, holdExpireJobId } from './producers/holds';
+export type { HoldQueueLike } from './producers/holds';

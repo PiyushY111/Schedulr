@@ -47,11 +47,15 @@ export const record = (overrides: Partial<BookingRecord> = {}): BookingRecord =>
   ...overrides,
 });
 
-export type FakeTx = { [K in keyof BookingTx]: ReturnType<typeof vi.fn> } & { slots: never };
+export type FakeTx = { [K in keyof BookingTx]: ReturnType<typeof vi.fn> } & {
+  slots: never;
+  holds: never;
+};
 
 export function fakeTx(current: BookingRecord | null): FakeTx {
   return {
     slots: undefined as never,
+    holds: undefined as never,
     insert: vi.fn(),
     lockBooking: vi.fn(() => Promise.resolve(current)),
     supersede: vi.fn(),
