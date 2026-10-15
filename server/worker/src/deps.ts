@@ -27,10 +27,16 @@ import {
   enqueuePush,
   QUEUE_NAMES,
   QueueName,
+  schedulePollJobs,
   waitForRedis,
   WORKER_QUEUE_NAMES,
 } from '@scheduler/jobs';
-import type { EmailQueueLike, NotificationsQueueLike, RemindersQueueLike } from '@scheduler/jobs';
+import type {
+  EmailQueueLike,
+  NotificationsQueueLike,
+  PollJobsQueueLike,
+  RemindersQueueLike,
+} from '@scheduler/jobs';
 import { createTokenCipher, parseKeyring } from '@scheduler/shared/crypto';
 import type { WorkerEnv } from '@scheduler/shared/env';
 
@@ -42,6 +48,7 @@ import { createAdminEmailJobs } from './mail/admin-email';
 import { createAdminEmailRepository } from './mail/admin-email.repository';
 import { createAttentionNotifier } from './mail/attention-email';
 import { createNotificationTemplateRepository } from './mail/notification-template.repository';
+import { sendPollEmail } from './mail/poll-email';
 import { createTrackingPolicy } from './mail/tracking-policy.repository';
 import {
   createEmailProcessor,
@@ -69,10 +76,12 @@ import { createEmailStatsRepository } from './processors/email-stats/email-stats
 import { createHoldJobs } from './processors/holds/holds';
 import { createHoldJobsRepository } from './processors/holds/holds.repository';
 import { createHolidaysYearly } from './processors/maintenance/holidays-yearly';
+import { createHolidaysYearlyRepository } from './processors/maintenance/holidays-yearly.repository';
 import { createRetireOneOffs } from './processors/one-offs/retire-one-offs';
 import { createRetireOneOffsRepository } from './processors/one-offs/retire-one-offs.repository';
-import { createHolidaysYearlyRepository } from './processors/maintenance/holidays-yearly.repository';
 import { createOutboxRelayProcessor } from './processors/outbox-relay';
+import { createPollLifecycle } from './processors/polls/poll-lifecycle';
+import { createPollLifecycleRepository } from './processors/polls/poll-lifecycle.repository';
 import { createPushProcessor } from './processors/push/processor';
 import type { PushSender } from './processors/push/processor';
 import { createPushRepository } from './processors/push/push.repository';
@@ -86,6 +95,7 @@ import {
   registerDigestReconcile,
   registerEmailStatsRollup,
   registerEmailRetention,
+  registerPollReconcile,
   registerPushCleanup,
   registerSchedulers,
 } from './schedulers/register';
@@ -347,6 +357,25 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
         clock,
         logger,
       }),
+      polls: createPollLifecycle({
+        repository: createPollLifecycleRepository(prisma),
+        cipher,
+        clock,
+        webUrl: env.WEB_PUBLIC_URL,
+        sendEmail: (payload, dedupeKey) => sendPollEmail(sendEmail, payload, dedupeKey),
+        push: (ownerId, alert) =>
+          vapid === null
+            ? Promise.resolve()
+            : enqueuePush(notificationsQueue, { userId: ownerId, kind: 'alert', alert }),
+        invalidate: (ownerId) => invalidateAvailability(redisProducer, ownerId),
+        scheduleJobs: (pollId, deadline) =>
+          schedulePollJobs(
+            queueFor(QueueName.MAINTENANCE) as unknown as PollJobsQueueLike,
+            { pollId, deadline },
+            clock.now(),
+          ),
+        logger,
+      }),
       oneOffs: createRetireOneOffs({
         repository: createRetireOneOffsRepository(prisma),
         clock,
@@ -420,6 +449,7 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
     await registerDigestReconcile(maintenanceQueue, logger);
     await registerEmailStatsRollup(maintenanceQueue, logger);
     await registerEmailRetention(maintenanceQueue, logger);
+    await registerPollReconcile(maintenanceQueue, logger);
     await registerOutboxRelay(queueFor(QueueName.DOMAIN_EVENTS) as unknown as Queue, logger);
     await registerEmailSweeper(queueFor(QueueName.EMAIL) as unknown as Queue, logger);
     await registerReminderRecovery(queueFor(QueueName.REMINDERS) as unknown as Queue, logger);

@@ -7,6 +7,8 @@ export const RESERVED_USERNAMES = [
   'l',
   /** Phase 11: `/api/v1/public/links/:token` shares the `/public/:username/…` space. */
   'links',
+  /** Phase 11 M4: `/api/v1/public/polls/:token` too. */
+  'polls',
   'q',
   'embed',
   'static',

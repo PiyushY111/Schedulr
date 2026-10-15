@@ -5,6 +5,9 @@ import {
   enqueueBookingEmail,
   enqueueDomainCheck,
   enqueueHoldExpire,
+  enqueuePollEmail,
+  cancelPollJobs,
+  schedulePollJobs,
   enqueuePush,
   enqueueResend,
   enqueueTestSend,
@@ -17,8 +20,10 @@ import type {
   DigestSchedulerQueue,
   EmailDomainQueueLike,
   HoldQueueLike,
+  PollJobsQueueLike,
   NotificationsQueueLike,
 } from '@scheduler/jobs';
+import { toIsoUtc } from '@scheduler/scheduling';
 import { createTokenCipher, parseKeyring } from '@scheduler/shared/crypto';
 import type { ApiEnv } from '@scheduler/shared/env';
 
@@ -144,6 +149,9 @@ import { createPreviewBookingSource } from './modules/notification-templates/pre
 import { createOwnerCalendarRepository } from './modules/owner-calendar/repository';
 import { createOwnerCalendarService } from './modules/owner-calendar/service';
 import type { OwnerCalendarService } from './modules/owner-calendar/service';
+import { createPollRepository } from './modules/polls/repository';
+import { createPollService } from './modules/polls/service';
+import type { PollService } from './modules/polls/service';
 import { createProfileRepository } from './modules/profile/profile.repository';
 import { createProfileService } from './modules/profile/profile.service';
 import type { ProfileService } from './modules/profile/profile.service';
@@ -216,6 +224,8 @@ export interface AppServices {
   holds: HoldService;
   /** Phase 11 M1: tentative holds for polls and shared-availability snippets. */
   durableHolds: DurableHoldService;
+  /** Phase 11 M4. */
+  polls: PollService;
   bookings: BookingService;
   ics: IcsService;
   manage: ManageService;
@@ -316,6 +326,17 @@ function emailDomainQueueFrom(deps: AppDeps): EmailDomainQueueLike {
   const queue = deps.queues.find((q) => q.name === QueueName.EMAIL_DOMAIN);
   if (queue !== undefined) return queue as unknown as EmailDomainQueueLike;
   return { name: QueueName.EMAIL_DOMAIN, add: () => Promise.resolve(undefined) };
+}
+
+/** Phase 11 M5: poll reminder/close jobs (add and remove) on the maintenance queue; a stub without. */
+function pollJobsQueueFrom(deps: AppDeps): PollJobsQueueLike {
+  const queue = deps.queues.find((q) => q.name === QueueName.MAINTENANCE);
+  if (queue !== undefined) return queue as unknown as PollJobsQueueLike;
+  return {
+    name: QueueName.MAINTENANCE,
+    add: () => Promise.resolve(undefined),
+    remove: () => Promise.resolve(0),
+  };
 }
 
 /** Phase 11 M1: hold-expiry jobs go to the maintenance queue; a stub without one. */
@@ -504,6 +525,73 @@ export function buildServices(deps: AppDeps): AppServices {
     meetReady: (ownerId) => integrations.meetReady(ownerId),
   });
 
+  const durableHolds = createDurableHoldService({
+    holds: createDurableHoldRepository(prisma, logger),
+    clock,
+    onAvailabilityChange,
+    scheduleExpiry: ({ holdId, ownerId, expiresAt }) =>
+      enqueueHoldExpire(holdQueueFrom(deps), { holdId, ownerId }, { expiresAt, now: clock.now() }),
+    logger,
+  });
+  const pollEmailQueue = { name: QueueName.EMAIL, add: deps.emailQueue.add.bind(deps.emailQueue) };
+  const pollJobsQueue = pollJobsQueueFrom(deps);
+  const polls = createPollService({
+    // The booking service is built below; finalize only runs once everything exists.
+    bookings: {
+      createInternal: (command) => bookingService.createInternal(command),
+    },
+    jobs: {
+      schedule: (pollId, deadline) =>
+        schedulePollJobs(pollJobsQueue, { pollId, deadline }, clock.now()).catch(
+          (error: unknown) => {
+            logger.warn({ err: error, pollId }, 'Could not schedule poll jobs');
+          },
+        ),
+      cancel: (pollId) =>
+        cancelPollJobs(pollJobsQueue, pollId).catch((error: unknown) => {
+          logger.warn({ err: error, pollId }, 'Could not remove poll jobs');
+        }),
+    },
+    polls: createPollRepository(prisma, logger),
+    availability,
+    holds: durableHolds,
+    cipher,
+    clock,
+    webUrl: env.WEB_PUBLIC_URL,
+    botGuard,
+    sendEmail: ({ kind, to, name, poll, link, startUtc, endUtc }) =>
+      enqueuePollEmail(pollEmailQueue, {
+        kind,
+        to,
+        data: {
+          name,
+          pollTitle: poll.title,
+          hostName: poll.ownerName,
+          deadline: toIsoUtc(poll.deadline),
+          timeZone: poll.timeZone,
+          ...(link === undefined ? {} : { link }),
+          ...(startUtc === undefined ? {} : { startUtc: toIsoUtc(startUtc) }),
+          ...(endUtc === undefined ? {} : { endUtc: toIsoUtc(endUtc) }),
+        },
+      }).catch((error: unknown) => {
+        logger.warn({ err: error, pollId: poll.id, kind }, 'Could not queue a poll email');
+      }),
+    // At most one push per poll per 10 minutes (Redis SET NX as the gate).
+    notifyVote: async (poll, voterName) => {
+      const fresh = await redis.set(`poll-push:${poll.id}`, '1', 'EX', 600, 'NX');
+      if (fresh === null) return;
+      await enqueuePush(notificationsQueueFrom(deps), {
+        userId: poll.ownerId,
+        kind: 'alert',
+        alert: {
+          key: `poll-vote:${poll.id}`,
+          title: `New vote on “${poll.title}”`,
+          body: `${voterName} answered your poll.`,
+        },
+      });
+    },
+  });
+
   const bookingDeps: BookingServiceDeps & ManageServiceDeps = {
     bookings: bookingRepository,
     availability,
@@ -528,6 +616,7 @@ export function buildServices(deps: AppDeps): AppServices {
       enforce(rateLimits.publicBookingCreateEvent, `${username}/${slug}`.toLowerCase()),
   };
 
+  const bookingService = createBookingService(bookingDeps);
   const manage = createManageService(bookingDeps);
   const ownerBookingRepository = createOwnerBookingRepository(prisma);
   const actionDeps = {
@@ -598,18 +687,8 @@ export function buildServices(deps: AppDeps): AppServices {
       clock,
       onAvailabilityChange,
     }),
-    durableHolds: createDurableHoldService({
-      holds: createDurableHoldRepository(prisma, logger),
-      clock,
-      onAvailabilityChange,
-      scheduleExpiry: ({ holdId, ownerId, expiresAt }) =>
-        enqueueHoldExpire(
-          holdQueueFrom(deps),
-          { holdId, ownerId },
-          { expiresAt, now: clock.now() },
-        ),
-      logger,
-    }),
+    durableHolds,
+    polls,
     holds: createHoldService({
       holds: holdRepository,
       availability,
@@ -626,7 +705,7 @@ export function buildServices(deps: AppDeps): AppServices {
         webUrl: env.WEB_PUBLIC_URL,
       },
     }),
-    bookings: createBookingService(bookingDeps),
+    bookings: bookingService,
     manage,
     bookingActions,
     bookingExport: createBookingExport({ repository: ownerBookingRepository, clock }),

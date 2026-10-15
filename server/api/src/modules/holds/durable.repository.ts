@@ -58,6 +58,14 @@ export interface DurableHoldStore {
   findActive(ownerId: string, ref: HoldRef, now: EpochMs): Promise<DurableHold | null>;
   /** @returns whether a live hold was released (false: unknown, other owner, already gone). */
   release(ownerId: string, holdId: string, now: EpochMs): Promise<boolean>;
+  /** Moves the expiry of every live hold of a source (a poll's later deadline); returns how many. */
+  extendBySource(
+    ownerId: string,
+    source: HoldSource,
+    sourceId: string,
+    expiresAt: EpochMs,
+    now: EpochMs,
+  ): Promise<number>;
   /** Releases every live hold of a source; returns how many. */
   releaseBySource(
     ownerId: string,
@@ -162,6 +170,14 @@ export function createDurableHoldStore(
         data: { releasedAt: toDbInstant(now) },
       });
       return count > 0;
+    },
+
+    async extendBySource(ownerId, source, sourceId, expiresAt, now) {
+      const { count } = await prisma.slotHold.updateMany({
+        where: { ownerId, source, sourceId, ...live(now) },
+        data: { expiresAt: toDbInstant(expiresAt) },
+      });
+      return count;
     },
 
     async releaseBySource(ownerId, source, sourceId, now) {

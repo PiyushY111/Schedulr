@@ -80,6 +80,18 @@ export function formatMeetingTime(
   return `${date}, ${time} (${name})`;
 }
 
+/** One instant as the recipient reads it: `Tue, 6 Oct 2026, 18:00 (India Standard Time)`. */
+export function formatInstant(
+  iso: string,
+  timeZone: string,
+  { timeFormat = 'H24', locale = DEFAULT_LOCALE }: MeetingTimeOptions = {},
+): string {
+  const zone = parseZone(timeZone);
+  const at = fromIsoUtc(iso);
+  const clock = formatSlotTime(iso, zone, timeFormat === 'H12', locale).toUpperCase();
+  return `${formatLongDate(at, zone, locale)}, ${clock} (${zoneName(zone, at, locale)})`;
+}
+
 const plural = (count: number, unit: string) => `${String(count)} ${unit}${count === 1 ? '' : 's'}`;
 
 /** A reminder's lead time for subjects: `in 24 hours`, `in 1 hour`, `in 15 minutes`, `in 7 days`. */

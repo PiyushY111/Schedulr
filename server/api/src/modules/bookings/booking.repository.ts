@@ -71,6 +71,12 @@ export interface NewBooking {
   rescheduleRequestedFromId?: string | null;
   /** Phase 11 M2: booked through this single-use link (history; the link points back). */
   singleUseLinkId?: string | null;
+  /** Phase 11 M5: a finalized poll's booking (history; the poll points back). */
+  pollId?: string | null;
+  /** Phase 11 M5: guests' names by email (poll voters); default: the email's local part. */
+  guestNames?: Readonly<Record<string, string>>;
+  /** Who made it, for the history (default: the invitee). */
+  actor?: 'owner' | 'invitee';
   /** Set for a reschedule: the new row continues the old one's chain (same UID and event). */
   chain?: {
     rescheduledFromId: string;
@@ -87,7 +93,16 @@ export interface BookingTx {
   /** Slot inputs read on this transaction's connection (the recheck never touches the pool). */
   slots: SlotsRepository;
   /** Phase 11 M1: durable holds, read and consumed under the same lock. */
-  holds: Pick<DurableHoldStore, 'findActive' | 'release'>;
+  holds: Pick<DurableHoldStore, 'findActive' | 'release' | 'releaseBySource'>;
+  /** Phase 11 M5: locks a poll's row until commit (`FOR UPDATE`); null when unknown. */
+  lockPoll(
+    pollId: string,
+  ): Promise<{ status: 'OPEN' | 'CLOSED' | 'FINALIZED' | 'CANCELLED' } | null>;
+  /** Phase 11 M5: the poll is FINALIZED with this option and booking. */
+  finalizePoll(
+    pollId: string,
+    change: { optionId: string; bookingId: string; now: EpochMs },
+  ): Promise<void>;
   /** Inserts the booking with everything it owns; overlaps surface as `SlotTakenError`. */
   insert(booking: NewBooking): Promise<{ id: string }>;
   /** Locks the row until commit (`FOR UPDATE`): concurrent changes of one booking serialise. */
@@ -397,6 +412,7 @@ function bookingTx(tx: Prisma.TransactionClient): BookingTx {
           meetingUrl: booking.chain?.meetingUrl ?? null,
           rescheduleRequestedFromId: booking.rescheduleRequestedFromId ?? null,
           singleUseLinkId: booking.singleUseLinkId ?? null,
+          pollId: booking.pollId ?? null,
           idempotencyKey: booking.idempotencyKey,
           requestHash: booking.requestHash,
           attendees: {
@@ -407,7 +423,7 @@ function bookingTx(tx: Prisma.TransactionClient): BookingTx {
                 timeZone: booking.invitee.timeZone,
               },
               ...booking.guests.map((email) => ({
-                name: email.split('@')[0] ?? email,
+                name: booking.guestNames?.[email] ?? email.split('@')[0] ?? email,
                 email,
                 isGuest: true,
               })),
@@ -423,7 +439,7 @@ function bookingTx(tx: Prisma.TransactionClient): BookingTx {
           events: {
             create:
               booking.chain === undefined
-                ? { type: 'CREATED', actor: 'invitee' }
+                ? { type: 'CREATED', actor: booking.actor ?? 'invitee' }
                 : {
                     type: 'RESCHEDULED',
                     actor: 'invitee',
@@ -527,6 +543,20 @@ function bookingTx(tx: Prisma.TransactionClient): BookingTx {
         select: { bookingId: true },
       });
       return token?.bookingId ?? null;
+    },
+
+    async lockPoll(pollId) {
+      await tx.$queryRaw`SELECT id FROM polls WHERE id = ${pollId}::uuid FOR UPDATE`;
+      return tx.poll.findUnique({ where: { id: pollId }, select: { status: true } });
+    },
+
+    async finalizePoll(pollId, { optionId, bookingId, now }) {
+      // A poll that closed at its deadline keeps that time; an open one closes now.
+      await tx.$executeRaw`
+        UPDATE polls
+        SET status = 'FINALIZED', finalized_option_id = ${optionId}::uuid,
+            booking_id = ${bookingId}::uuid, closed_at = COALESCE(closed_at, ${toDbInstant(now)})
+        WHERE id = ${pollId}::uuid`;
     },
 
     async consumeLink(linkId, bookingId, now) {

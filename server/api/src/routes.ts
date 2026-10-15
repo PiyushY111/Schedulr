@@ -49,6 +49,8 @@ import { createNotificationTemplatesController } from './modules/notification-te
 import { notificationTemplatesRoutes } from './modules/notification-templates/notification-templates.routes';
 import { createOwnerCalendarController } from './modules/owner-calendar/controller';
 import { ownerCalendarRoutes } from './modules/owner-calendar/routes';
+import { createPollsController, createPublicPollsController } from './modules/polls/controller';
+import { pollsRoutes, publicPollRoutes } from './modules/polls/routes';
 import { profileRoutes } from './modules/profile/profile.routes';
 import { publicRoutes } from './modules/public/routes';
 import { publicProfileRoutes } from './modules/public-profile/public-profile.routes';
@@ -136,6 +138,16 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
       },
     ),
   );
+  // Phase 11 M4: before `/:username/:eventSlug` (`polls` is a reserved username too).
+  mount(
+    router,
+    '/public',
+    publicPollRoutes(createPublicPollsController(services.polls), {
+      token: limits.publicPollToken,
+      ip: limits.publicPollIp,
+      voteIp: limits.publicPollVoteIp,
+    }),
+  );
   const availability = createAvailabilityController(services.availability);
   mount(router, '/public', publicSlotsRoutes(availability, limits.publicSlotsIp));
   // After /users/:username and the slots route: a username never equals `users` (reserved).
@@ -222,6 +234,7 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
   const linksController = createLinksController(services.singleUseLinks);
   mount(owner, '/links', linksRoutes(linksController));
   mount(owner, '/one-off-meetings', oneOffRoutes(linksController));
+  mount(owner, '/polls', pollsRoutes(createPollsController(services.polls)));
   mount(owner, '/holidays', holidaysRoutes(createHolidaysController(services.holidays)));
   mount(owner, '/vacations', vacationsRoutes(createVacationsController(services.vacations)));
   mount(

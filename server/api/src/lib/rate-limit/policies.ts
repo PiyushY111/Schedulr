@@ -59,6 +59,11 @@ export const POLICIES = {
    */
   publicLinkToken: policy('public-link-token', 120, 10 * MINUTE_MS, 'closed'),
   publicLinkIp: policy('public-link-ip', 120, 10 * MINUTE_MS, 'closed'),
+  /** Phase 11 M4: public poll pages and votes, by poll token and by IP. */
+  publicPollToken: policy('public-poll-token', 300, 10 * MINUTE_MS, 'closed'),
+  publicPollIp: policy('public-poll-ip', 120, 10 * MINUTE_MS, 'closed'),
+  /** Votes and edits per IP: a household or an office votes from one address. */
+  publicPollVoteIp: policy('public-poll-vote-ip', 30, 10 * MINUTE_MS, 'closed'),
   /** Phase 10 M3: the built-in feedback page, by token hash and by IP. */
   publicFeedbackToken: policy('public-feedback-token', 10, 10 * MINUTE_MS, 'closed'),
   publicFeedbackIp: policy('public-feedback-ip', 30, 10 * MINUTE_MS, 'closed'),

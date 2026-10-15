@@ -170,6 +170,13 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
             },
             availabilityRoutes,
             {
+              // Phase 11 M5: one poll's results and finalize.
+              path: 'polls/:id',
+              lazy: async () => ({
+                Component: (await import('../routes/owner/poll.tsx')).PollPage,
+              }),
+            },
+            {
               // Phase 11 M2: single-use links.
               path: 'links',
               lazy: async () => ({
@@ -263,6 +270,19 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
               path: 'l/:token/book',
               lazy: async () => ({
                 Component: (await import('../routes/public/link.tsx')).LinkBookRoute,
+              }),
+            },
+            {
+              // Phase 11 M4: a group-time poll; `v/:editToken` is a voter's own link.
+              path: 'p/:token',
+              lazy: async () => ({
+                Component: (await import('../routes/public/poll.tsx')).PollRoute,
+              }),
+            },
+            {
+              path: 'p/:token/v/:editToken',
+              lazy: async () => ({
+                Component: (await import('../routes/public/poll.tsx')).PollRoute,
               }),
             },
             {

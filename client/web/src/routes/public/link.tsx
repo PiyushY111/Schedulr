@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { LinkIcon } from 'lucide-react';
-import * as React from 'react';
+import type * as React from 'react';
 import { useParams } from 'react-router-dom';
 
 import type { PublicLinkPage } from '@scheduler/shared';
@@ -11,25 +11,13 @@ import { BookStep } from '../../features/booking/components/book-step.tsx';
 import { BookingPage } from '../../features/booking/components/booking-page.tsx';
 import { ApiError } from '../../lib/api-client.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
+import { useNoIndex } from '../../lib/use-no-index.ts';
 import { NotFound } from '../not-found.tsx';
 
 import { LoadError } from './load-error.tsx';
 
 /** 410 codes of a link that can no longer book (Phase 11 M2). */
 const GONE = new Set(['LINK_USED', 'LINK_EXPIRED', 'LINK_REVOKED']);
-
-/** A private link must stay out of search results while it is open. */
-function useNoIndex() {
-  React.useEffect(() => {
-    const meta = document.createElement('meta');
-    meta.name = 'robots';
-    meta.content = 'noindex, nofollow';
-    document.head.appendChild(meta);
-    return () => {
-      meta.remove();
-    };
-  }, []);
-}
 
 function LinkGone({ message }: { message: string }) {
   return (

@@ -21,6 +21,7 @@ import { digestJobSchema } from './digests';
 import { resendMessageSchema, testSendSchema } from './email-admin';
 import type { QueueName } from './names';
 import { pushSendSchema } from './notifications';
+import { pollEmailSchema } from './polls';
 
 const MAX_DEAD_LETTER_AGE_DAYS = 365;
 const MAX_SESSION_RETENTION_DAYS = 365;
@@ -63,6 +64,8 @@ export const jobPayloadSchemas = {
     'resend-message': resendMessageSchema,
     /** Phase 10 M6: "Send test" with sample data (category TEST). */
     'test-send': testSendSchema,
+    /** Phase 11 M4: poll invite, vote receipt (edit link inside), poll cancelled. */
+    'poll-email': pollEmailSchema,
   },
   reminders: {
     /** Phase 7 M7: one reminder (job id `rem_<bookingId>_<audience>_<offsetMin>_<startUtcMs>`). */
@@ -131,6 +134,12 @@ export const jobPayloadSchemas = {
     'hold-expire': z.strictObject({ holdId: z.uuid(), ownerId: z.uuid() }),
     /** Phase 11 M3, daily: retire the hidden events of one-offs that expired or were revoked unused. */
     'retire-one-offs': z.strictObject({}),
+    /** Phase 11 M5: a poll's "voting closes tomorrow" reminder (job id `poll-reminder_<id>`). */
+    'poll-reminder': z.strictObject({ pollId: z.uuid() }),
+    /** Phase 11 M5: a poll's deadline: close it (job id `poll-close_<id>`). */
+    'poll-close': z.strictObject({ pollId: z.uuid() }),
+    /** Phase 11 M5, every 15 min and on boot: open polls get their jobs back (Redis loss). */
+    'poll-reconcile': z.strictObject({}),
     /** Phase 11 M1, daily: delete holds released or expired more than `olderThanDays` ago. */
     'purge-slot-holds': z.strictObject({ olderThanDays: z.int().min(1).max(365) }),
   },

@@ -29,10 +29,8 @@ import {
   localDateOf,
   parseLocalDate,
   parseZone,
-  resolveWallTime,
-  toIsoUtc,
 } from '../../../lib/time.ts';
-import type { IanaZone } from '../../../lib/time.ts';
+import { wallTimeToIso } from '../../../lib/wall-time.ts';
 import { meQueryOptions } from '../../auth/api.ts';
 import { longDate } from '../../availability/lib/calendar.ts';
 import { browserLocale } from '../../booking/lib/format.ts';
@@ -56,28 +54,6 @@ interface WindowRow {
   day: string;
   from: string;
   to: string;
-}
-
-const minutesOf = (time: string) => {
-  const [hours = '0', minutes = '0'] = time.split(':');
-  return Number(hours) * 60 + Number(minutes);
-};
-
-/** A wall-clock time in `zone` as an instant (the earlier of a repeated hour; a skipped one jumps). */
-function instantOf(day: string, time: string, zone: IanaZone): string {
-  const minute = minutesOf(time);
-  // 24:00 is the next day's midnight.
-  const [date, wall] =
-    minute >= 1440 ? [addDays(parseLocalDate(day), 1), 0] : [parseLocalDate(day), minute];
-  const resolved = resolveWallTime(date, wall, zone);
-  switch (resolved.kind) {
-    case 'exact':
-      return toIsoUtc(resolved.instant);
-    case 'ambiguous':
-      return toIsoUtc(resolved.earlier);
-    case 'gap':
-      return toIsoUtc(resolved.transition);
-  }
 }
 
 interface OneOffDialogProps {
@@ -154,8 +130,8 @@ export function OneOffDialog({ open, onOpenChange }: OneOffDialogProps) {
       place = parsed.data;
     }
     const windows: TimeWindow[] = rows.map((row) => ({
-      startUtc: instantOf(row.day, row.from, zone),
-      endUtc: instantOf(row.day, row.to, zone),
+      startUtc: wallTimeToIso(row.day, row.from, zone),
+      endUtc: wallTimeToIso(row.day, row.to, zone),
     }));
     const body: OneOffCreate = {
       title: title.trim(),

@@ -22,6 +22,13 @@ import { BookingRescheduleRequested } from './templates/booking-reschedule-reque
 import { BookingRescheduled } from './templates/booking-rescheduled';
 import { DigestAgenda } from './templates/digest-agenda';
 import { DigestWeekly } from './templates/digest-weekly';
+import { PollCancelled } from './templates/poll-cancelled';
+import { PollFinalized } from './templates/poll-finalized';
+import { PollInvite } from './templates/poll-invite';
+import { PollOwnerClosed } from './templates/poll-owner-closed';
+import { PollOwnerClosing } from './templates/poll-owner-closing';
+import { PollReminder } from './templates/poll-reminder';
+import { PollVoteReceipt } from './templates/poll-vote-receipt';
 
 /** Same values as the Prisma `EmailCategory` enum; templates do not depend on the database. */
 export type EmailCategory = 'ACCOUNT' | 'TRANSACTIONAL' | 'REMINDER' | 'DIGEST' | 'TEST' | 'ALERT';
@@ -149,6 +156,48 @@ export const registry = {
     schemas.accountEmailChangedNoticeSchema,
     'ACCOUNT',
     () => 'Your email was changed',
+  ),
+  'poll.invite': def(
+    PollInvite,
+    schemas.pollInviteSchema,
+    'TRANSACTIONAL',
+    (d) => `${d.hostName} asks: which times work for “${d.pollTitle}”?`,
+  ),
+  'poll.vote-receipt': def(
+    PollVoteReceipt,
+    schemas.pollVoteReceiptSchema,
+    'TRANSACTIONAL',
+    (d) => `Your answers for “${d.pollTitle}” are saved`,
+  ),
+  'poll.cancelled': def(
+    PollCancelled,
+    schemas.pollCancelledSchema,
+    'TRANSACTIONAL',
+    (d) => `Poll cancelled: ${d.pollTitle}`,
+  ),
+  'poll.finalized': def(
+    PollFinalized,
+    schemas.pollFinalizedSchema,
+    'TRANSACTIONAL',
+    (d) => `Time chosen: ${d.pollTitle}`,
+  ),
+  'poll.reminder': def(
+    PollReminder,
+    schemas.pollReminderSchema,
+    'TRANSACTIONAL',
+    (d) => `Reminder: vote on “${d.pollTitle}”`,
+  ),
+  'poll.owner-closing': def(
+    PollOwnerClosing,
+    schemas.pollOwnerClosingSchema,
+    'TRANSACTIONAL',
+    (d) => `Voting on “${d.pollTitle}” closes tomorrow`,
+  ),
+  'poll.owner-closed': def(
+    PollOwnerClosed,
+    schemas.pollOwnerClosedSchema,
+    'TRANSACTIONAL',
+    (d) => `Voting closed: ${d.pollTitle}`,
   ),
   'account.holidays-review': def(
     AccountHolidaysReview,

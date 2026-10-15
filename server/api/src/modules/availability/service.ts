@@ -115,8 +115,8 @@ interface RunIgnore {
   bookingId?: string | undefined;
   /** Leave out durable holds (Phase 11 M1), to tell a held slot from an otherwise refused one. */
   holds?: boolean;
-  /** Leave out one durable hold: the one the booking being checked consumes. */
-  holdId?: string | undefined;
+  /** Leave out these durable holds (the one a booking consumes; a poll's own holds). */
+  holdIds?: readonly string[] | undefined;
   /** Phase 11 M2: slots as a single-use link offers them. */
   link?: LinkScope | undefined;
   /** Read rules and bookings through this (a transaction), not the shared pool. */
@@ -130,6 +130,8 @@ export interface CheckContext {
   excludeBookingId?: string;
   /** Phase 11 M1: the durable hold this booking consumes does not block it. */
   excludeHoldId?: string;
+  /** Phase 11 M5: none of these holds block (a poll's own holds, when re-checking its options). */
+  excludeHoldIds?: readonly string[];
   /** Phase 11 M2: the booking comes through a single-use link (its dates, focus blocks). */
   link?: LinkScope;
   repository?: SlotsRepository;
@@ -256,8 +258,9 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
         : repo.findActiveHolds(eventType.ownerId, around, now),
     ]);
     const bookings = allBookings.filter((b) => b.id !== ignore.bookingId);
+    const skipped = new Set(ignore.holdIds ?? []);
     const held = holds
-      .filter((hold) => hold.id !== ignore.holdId)
+      .filter((hold) => !skipped.has(hold.id))
       .map(({ start, end }) => ({ start, end }));
     const booked =
       ignore.busy === true
@@ -396,6 +399,13 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
     },
 
     /**
+     * Phase 11 M4: free starts for an event that is not stored yet (a poll being drafted), uncached:
+     * the caller builds the event's settings.
+     */
+    freeSlotsFor: (eventType: SlotEventType, query: SlotsQuery): Promise<SlotsResponse> =>
+      compute(eventType, query, eventType.defaultDuration),
+
+    /**
      * Phase 11: any event's slots by its record (hidden ones too), through the link's scope when
      * given; read through the cache. The manage page's reschedule picker uses this.
      */
@@ -443,7 +453,10 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
     ): Promise<SlotCheck> {
       const using = {
         bookingId: context.excludeBookingId,
-        holdId: context.excludeHoldId,
+        holdIds: [
+          ...(context.excludeHoldId === undefined ? [] : [context.excludeHoldId]),
+          ...(context.excludeHoldIds ?? []),
+        ],
         link: context.link,
         repository: context.repository,
         google: context.google,

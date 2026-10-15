@@ -68,6 +68,8 @@ export const defaultHandlers = [
   http.get(`${API}/public/:username/:eventSlug`, () =>
     HttpResponse.json(failure('NOT_FOUND', 'Event not found'), { status: 404 }),
   ),
+  // Phase 11 M4: the Links page lists polls.
+  http.get(`${API}/polls`, () => HttpResponse.json({ success: true, data: [] })),
 ];
 
 export const server = setupServer(...defaultHandlers);

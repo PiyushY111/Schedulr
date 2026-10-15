@@ -8,6 +8,8 @@ import type { LinkState } from '@scheduler/shared';
 import { Alert, Button, Skeleton, Tabs, TabsContent, TabsList, TabsTrigger } from '@scheduler/ui';
 
 import { formErrorMessage } from '../../../lib/form-errors.ts';
+import { PollBuilder } from '../../polls/components/poll-builder.tsx';
+import { PollsList } from '../../polls/components/polls-list.tsx';
 import { linksQuery } from '../api/links.ts';
 
 import { CreateLinkDialog } from './create-link-dialog.tsx';
@@ -67,6 +69,7 @@ export function LinksManager() {
   const [params, setParams] = useSearchParams();
   const [creating, setCreating] = React.useState(false);
   const [creatingOneOff, setCreatingOneOff] = React.useState(false);
+  const [creatingPoll, setCreatingPoll] = React.useState(false);
   const tab = params.get('tab');
   const state: LinkState = isState(tab) ? tab : 'active';
   const eventTypeId = params.get('eventTypeId') ?? undefined;
@@ -81,6 +84,14 @@ export function LinksManager() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            onClick={() => {
+              setCreatingPoll(true);
+            }}
+          >
+            New poll
+          </Button>
           <Button
             variant="outline"
             onClick={() => {
@@ -121,7 +132,14 @@ export function LinksManager() {
         ))}
       </Tabs>
       <CreateLinkDialog open={creating} onOpenChange={setCreating} eventTypeId={eventTypeId} />
+      <section aria-labelledby="polls-heading" className="space-y-3 pt-4">
+        <h2 id="polls-heading" className="text-lg font-semibold">
+          Polls
+        </h2>
+        <PollsList />
+      </section>
       <OneOffDialog open={creatingOneOff} onOpenChange={setCreatingOneOff} />
+      <PollBuilder open={creatingPoll} onOpenChange={setCreatingPoll} />
     </div>
   );
 }

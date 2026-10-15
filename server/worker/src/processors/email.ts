@@ -7,9 +7,15 @@ import {
   TemplateDataError,
 } from '@scheduler/email-engine';
 import type { SendEmail } from '@scheduler/email-engine';
-import type { ResendMessagePayload, SendAuthEmailPayload, TestSendPayload } from '@scheduler/jobs';
+import type {
+  PollEmailPayload,
+  ResendMessagePayload,
+  SendAuthEmailPayload,
+  TestSendPayload,
+} from '@scheduler/jobs';
 
 import { sendAuthEmail } from '../mail/auth-email';
+import { sendPollEmail } from '../mail/poll-email';
 import type { JobProcessor, WorkerContext } from '../worker-factory';
 
 export interface EmailProcessorDeps {
@@ -50,6 +56,17 @@ export function createEmailProcessor({
     }
     if (job.name === 'test-send' && adminEmail !== undefined) {
       return adminEmail.testSend(job.data as TestSendPayload);
+    }
+    if (job.name === 'poll-email') {
+      const payload = job.data as PollEmailPayload;
+      try {
+        const result = await sendPollEmail(sendEmail, payload, job.id);
+        context.logger.info({ kind: payload.kind, ...result }, 'Poll email queued');
+        return result;
+      } catch (error) {
+        if (isPermanentEmailError(error)) throw new UnrecoverableError((error as Error).message);
+        throw error;
+      }
     }
     if (job.name !== 'send-auth') {
       context.logger.warn({ jobName: job.name }, 'Unknown email job name received');

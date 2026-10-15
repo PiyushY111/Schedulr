@@ -17,7 +17,10 @@ export interface HoldRequest extends HoldRef {
 }
 
 export interface DurableHoldServiceDeps {
-  holds: Pick<DurableHoldRepository, 'withHostLock' | 'activeFor' | 'release' | 'releaseBySource'>;
+  holds: Pick<
+    DurableHoldRepository,
+    'withHostLock' | 'activeFor' | 'release' | 'releaseBySource' | 'extendBySource'
+  >;
   clock: Clock;
   onAvailabilityChange: AvailabilityInvalidator;
   /** Queues `hold-expire` at `expiresAt` (a cache bump; activity never depends on it). */
@@ -125,6 +128,21 @@ export function createDurableHoldService(deps: DurableHoldServiceDeps) {
     /** Every live hold of a source (a poll closing, a snippet booked: D8). */
     async releaseBySource(ownerId: string, source: HoldSource, sourceId: string): Promise<number> {
       const count = await holds.releaseBySource(ownerId, source, sourceId, clock.now());
+      if (count > 0) await onAvailabilityChange(ownerId);
+      return count;
+    },
+
+    /**
+     * A source keeps its holds longer (a poll's extended deadline). Activity is decided by
+     * `expiresAt`, so nothing else needs to move; the expiry job only bumps the cache later.
+     */
+    async extendBySource(
+      ownerId: string,
+      source: HoldSource,
+      sourceId: string,
+      expiresAt: EpochMs,
+    ): Promise<number> {
+      const count = await holds.extendBySource(ownerId, source, sourceId, expiresAt, clock.now());
       if (count > 0) await onAvailabilityChange(ownerId);
       return count;
     },

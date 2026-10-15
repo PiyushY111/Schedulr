@@ -195,11 +195,13 @@ export function normalizeWindows(
   const merged: Interval[] = [];
   for (const window of sorted) {
     const last = merged.at(-1);
-    if (last !== undefined && window.start < last.end)
-      throw fieldError(['windows'], 'Windows must not overlap');
-    if (last !== undefined && window.start === last.end)
-      merged[merged.length - 1] = { ...last, end: window.end };
-    else merged.push(window);
+    if (last === undefined || window.start > last.end) {
+      merged.push(window);
+      continue;
+    }
+    if (window.start < last.end) throw fieldError(['windows'], 'Windows must not overlap');
+    // Touching windows are one stretch of time.
+    merged[merged.length - 1] = { ...last, end: window.end };
   }
   return merged;
 }

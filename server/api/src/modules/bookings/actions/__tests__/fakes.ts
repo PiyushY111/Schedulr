@@ -70,6 +70,8 @@ export function fakeTx(current: BookingRecord | null): FakeTx {
     countHistory: vi.fn(() => Promise.resolve(0)),
     consumeRescheduleRequest: vi.fn(() => Promise.resolve(null)),
     consumeLink: vi.fn(() => Promise.resolve(true)),
+    lockPoll: vi.fn(() => Promise.resolve(null)),
+    finalizePoll: vi.fn(() => Promise.resolve()),
     linkTimestamps: vi.fn(() => Promise.resolve(null)),
   };
 }

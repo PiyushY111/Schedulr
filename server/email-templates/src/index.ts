@@ -11,6 +11,7 @@ export type { RenderedEmail } from './render';
 export {
   describeDuration,
   describeLeadTime,
+  formatInstant,
   formatMeetingParts,
   formatMeetingTime,
 } from './format';

@@ -279,3 +279,29 @@ export async function registerEmailRetention(
     'Registered the email body retention job',
   );
 }
+
+export const POLL_RECONCILE_SCHEDULER_ID = 'maintenance:poll-reconcile';
+/** Phase 11 M5: poll jobs lost with Redis are back within 15 minutes. */
+export const POLL_RECONCILE_EVERY_MS = 15 * 60_000;
+/** The run on worker boot (a fixed id: concurrent boots queue it once). */
+export const POLL_RECONCILE_BOOT_JOB_ID = 'poll-reconcile-boot';
+
+export async function registerPollReconcile(
+  maintenanceQueue: Queue,
+  logger: Logger,
+): Promise<void> {
+  await maintenanceQueue.upsertJobScheduler(
+    POLL_RECONCILE_SCHEDULER_ID,
+    { every: POLL_RECONCILE_EVERY_MS },
+    { name: 'poll-reconcile', data: {}, opts: { removeOnComplete: true, removeOnFail: 100 } },
+  );
+  await maintenanceQueue.add(
+    'poll-reconcile',
+    {},
+    { jobId: POLL_RECONCILE_BOOT_JOB_ID, removeOnComplete: true, removeOnFail: true },
+  );
+  logger.info(
+    { scheduler: POLL_RECONCILE_SCHEDULER_ID, everyMs: POLL_RECONCILE_EVERY_MS },
+    'Registered poll reconcile (and queued a run for this boot)',
+  );
+}

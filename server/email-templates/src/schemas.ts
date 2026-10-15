@@ -182,6 +182,44 @@ export const accountHolidaysReviewSchema = z.strictObject({
   reviewUrl: linkSchema,
 });
 
+/** Phase 11 M4: what every poll email names. */
+const pollFields = {
+  name: nameSchema,
+  pollTitle: z.string().trim().min(1).max(120),
+  hostName: nameSchema,
+  deadline: instantSchema,
+  timeZone: zoneSchema,
+};
+
+/** An invited person's personal voting link. */
+export const pollInviteSchema = z.strictObject({ ...pollFields, link: linkSchema });
+
+/** After voting: the link to change the answers. */
+export const pollVoteReceiptSchema = z.strictObject({ ...pollFields, link: linkSchema });
+
+/** The owner cancelled the poll before choosing a time. */
+export const pollCancelledSchema = z.strictObject(pollFields);
+
+/** M5: a voter who is not attending hears which time was chosen. */
+export const pollFinalizedSchema = z.strictObject({
+  ...pollFields,
+  startUtc: instantSchema,
+  endUtc: instantSchema,
+});
+
+/** M5: an invitee has not voted; voting closes in about a day. */
+export const pollReminderSchema = z.strictObject({ ...pollFields, link: linkSchema });
+
+/** M5, to the owner: voting closes tomorrow; the leader so far. */
+export const pollOwnerClosingSchema = z.strictObject({
+  ...pollFields,
+  summary: z.string().trim().min(1).max(500),
+  link: linkSchema,
+});
+
+/** M5, to the owner: voting closed; results and a link to finalize. */
+export const pollOwnerClosedSchema = pollOwnerClosingSchema;
+
 /** Pre-rendered mail submitted through MailerPort.send() (M6 engine adapter). */
 /** A `YYYY-MM-DD` date in the owner's zone (digests). */
 export const localDateSchema = z.iso.date();
@@ -265,6 +303,13 @@ export type AccountEmailChangeData = z.output<typeof accountEmailChangeSchema>;
 export type AccountNoticeData = z.output<typeof accountPasswordChangedSchema>;
 export type AccountEmailChangedNoticeData = z.output<typeof accountEmailChangedNoticeSchema>;
 export type AccountHolidaysReviewData = z.output<typeof accountHolidaysReviewSchema>;
+export type PollInviteData = z.output<typeof pollInviteSchema>;
+export type PollVoteReceiptData = z.output<typeof pollVoteReceiptSchema>;
+export type PollCancelledData = z.output<typeof pollCancelledSchema>;
+export type PollFinalizedData = z.output<typeof pollFinalizedSchema>;
+export type PollReminderData = z.output<typeof pollReminderSchema>;
+export type PollOwnerClosingData = z.output<typeof pollOwnerClosingSchema>;
+export type PollOwnerClosedData = z.output<typeof pollOwnerClosedSchema>;
 export type DigestMeeting = z.output<typeof digestMeetingSchema>;
 export type DigestAgendaData = z.output<typeof digestAgendaSchema>;
 export type DigestWeeklyData = z.output<typeof digestWeeklySchema>;

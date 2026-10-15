@@ -5,13 +5,14 @@ import {
   bookingRequestSchemaFor,
   idempotencyKeySchema,
   ownerBookingMetaSchema,
+  ErrorCode,
   linkStateOf,
 } from '@scheduler/shared';
 import type { BookingConfirmation, BookingRequest, PublicQuestion } from '@scheduler/shared';
 import type { TokenCipher } from '@scheduler/shared/crypto';
 
 import type { Clock } from '../../lib/clock';
-import { fieldError, NotFoundError, ValidationError } from '../../lib/errors';
+import { AppError, fieldError, NotFoundError, ValidationError } from '../../lib/errors';
 import { generateToken, hashToken } from '../../lib/tokens';
 import { validationDetails } from '../../middleware/validate';
 import type { AvailabilityInvalidator } from '../availability/invalidation';
@@ -30,6 +31,7 @@ import {
 import type {
   BookableEvent,
   BookingRepository,
+  BookingTx,
   NewBooking,
   StoredConfirmation,
 } from './booking.repository';
@@ -106,6 +108,30 @@ export interface CreateBookingCommand {
    * ignored (the slot is then checked like any other).
    */
   consumeHold?: HoldRef;
+}
+
+/**
+ * Phase 11 M5: a booking the server makes for the owner (a finalized poll): no form, no questions;
+ * the same transaction, host lock, slot check, insert and side effects as any booking.
+ */
+export interface InternalBookingCommand {
+  ownerId: string;
+  eventTypeId: string;
+  startUtc: EpochMs;
+  durationMin: number;
+  /** The zone the emails and manage page use for the invitee. */
+  timeZone: string;
+  invitee: { name: string; email: string };
+  guests: { name: string; email: string }[];
+  /** Unique per outcome (`poll-finalize_<pollId>`): a second insert is refused by the database. */
+  idempotencyKey: string;
+  /** The durable hold this booking turns into (released in the same transaction). */
+  consumeHold?: HoldRef;
+  pollId?: string;
+  /** Under the host lock, before the slot check (e.g. lock the poll row and check its state). */
+  before?: (tx: BookingTx) => Promise<void>;
+  /** After the insert, in the same transaction (e.g. release other holds, finalize the poll). */
+  after?: (tx: BookingTx, bookingId: string, now: EpochMs) => Promise<void>;
 }
 
 /** Phase 11 M2: `POST /public/bookings` with the link token (from the body, never the URL). */
@@ -416,6 +442,92 @@ export function createBookingService(deps: BookingServiceDeps) {
         { eventType, username: command.username, slug: command.slug, link: null },
         command,
       );
+    },
+
+    /**
+     * Phase 11 M5: the server books for the owner (a finalized poll). Refusals are those of any
+     * booking: 409 SLOT_TAKEN / SLOT_HELD / BOOKING_LIMIT_REACHED with alternatives; the hooks'
+     * own errors pass through. A repeated idempotency key is 409 CONFLICT (never a second row).
+     */
+    async createInternal(command: InternalBookingCommand): Promise<BookingConfirmation> {
+      const { ownerId, startUtc: start, durationMin } = command;
+      const eventType = await availability.eventTypeFor(ownerId, command.eventTypeId);
+      const event =
+        eventType === null ? null : await bookings.findBookableEvent(ownerId, eventType.id);
+      if (eventType === null || event === null) throw new NotFoundError('Event type not found');
+      const alreadyBooked = () => new AppError(ErrorCode.CONFLICT, 409, 'This was already booked');
+      if ((await bookings.findByIdempotencyKey(command.idempotencyKey)) !== null)
+        throw alreadyBooked();
+
+      const end = start + durationMin * MINUTE_MS;
+      const tokens = newTokens(end);
+      const uid = newBookingUid();
+      const google = await availability.busyAround(eventType, start, durationMin);
+      const guestNames = Object.fromEntries(
+        command.guests.map((guest) => [guest.email, guest.name] as const),
+      );
+      try {
+        await bookings.withHostLock(ownerId, async (tx) => {
+          const now = deps.clock.now();
+          await command.before?.(tx);
+          const consumed =
+            command.consumeHold === undefined
+              ? null
+              : await tx.holds.findActive(ownerId, command.consumeHold, now);
+          const outcome = await availability.check(eventType, start, durationMin, {
+            repository: tx.slots,
+            google,
+            ...(consumed === null ? {} : { excludeHoldId: consumed.id }),
+          });
+          if (outcome !== 'ok') throw refusalFor(outcome);
+          const { id } = await tx.insert({
+            uid,
+            eventTypeId: eventType.id,
+            hostId: ownerId,
+            start,
+            end,
+            durationMin,
+            inviteeTimeZone: command.timeZone,
+            title: event.title,
+            location: { location: event.locations[0] ?? null, inviteePhone: null },
+            idempotencyKey: command.idempotencyKey,
+            requestHash: requestHashOf({ internal: command.idempotencyKey }),
+            invitee: { ...command.invitee, timeZone: command.timeZone },
+            guests: command.guests.map((guest) => guest.email),
+            guestNames,
+            answers: [],
+            tokens: tokens.rows,
+            pollId: command.pollId ?? null,
+            actor: 'owner',
+          });
+          if (consumed !== null) await tx.holds.release(ownerId, consumed.id, now);
+          await command.after?.(tx, id, now);
+          await tx.outbox('booking.created', {
+            bookingId: id,
+            hostId: ownerId,
+            version: 1,
+            links: encryptLinks(deps.cipher, id, tokens.raw),
+          });
+        });
+      } catch (error) {
+        if (error instanceof SlotTakenError)
+          throw slotTaken(await alternatives(eventType, start, durationMin));
+        if (error instanceof SlotHeldError)
+          throw slotHeld(await alternatives(eventType, start, durationMin));
+        if (error instanceof GlobalRuleError)
+          throw ruleRefused(error.rule, await alternatives(eventType, start, durationMin));
+        if (error instanceof IdempotencyConflictError) throw alreadyBooked();
+        throw error;
+      }
+
+      const stored = await bookings.findByIdempotencyKey(command.idempotencyKey);
+      if (stored === null) throw new Error('A committed booking was not found by its key');
+      await deps.onAvailabilityChange(ownerId);
+      await deps.afterCommit?.();
+      return confirmationOf(stored, {
+        manageUrl: manageUrlOf(deps.links, tokens.raw.manage),
+        icsUrl: icsUrlOf(deps.links, uid, tokens.raw.ics),
+      });
     },
 
     /**

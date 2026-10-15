@@ -58,4 +58,10 @@ export const PUBLIC_ROUTES = new Set([
   'GET /public/links/:token',
   'GET /public/links/:token/slots',
   'POST /public/bookings',
+  // Polls (Phase 11 M4): the poll token (and a voter's edit token) are the credentials;
+  // votes carry the bot checks; limited per token and per IP.
+  'GET /public/polls/:token',
+  'POST /public/polls/:token/votes',
+  'GET /public/polls/:token/votes/:editToken',
+  'PUT /public/polls/:token/votes/:editToken',
 ]);

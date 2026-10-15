@@ -212,6 +212,23 @@ describe('maintenance processor', () => {
     expect(purge).toHaveBeenCalledWith(30);
   });
 
+  it('poll-reminder, poll-close and poll-reconcile run the poll lifecycle (Phase 11 M5)', async () => {
+    const remind = vi.fn(() => Promise.resolve({ reminded: 1 }));
+    const close = vi.fn(() => Promise.resolve({ closed: true }));
+    const reconcile = vi.fn(() => Promise.resolve({ closed: 0, scheduled: 2 }));
+    const processor = createMaintenanceProcessor(redis, { polls: { remind, close, reconcile } });
+    const context = { prisma, logger: silentLogger };
+    const pollId = '0b8f3c3e-7a52-4f6e-9a1d-2f6c1d5e8a90';
+
+    await processor({ name: 'poll-reminder', data: { pollId } } as Job, context);
+    await processor({ name: 'poll-close', data: { pollId } } as Job, context);
+    await processor({ name: 'poll-reconcile', data: {} } as Job, context);
+
+    expect(remind).toHaveBeenCalledWith(pollId);
+    expect(close).toHaveBeenCalledWith(pollId);
+    expect(reconcile).toHaveBeenCalledTimes(1);
+  });
+
   it('retire-one-offs runs the one-off cleanup (Phase 11 M3)', async () => {
     const run = vi.fn(() => Promise.resolve({ retired: 2 }));
     const processor = createMaintenanceProcessor(redis, { oneOffs: { run } });

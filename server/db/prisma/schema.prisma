@@ -1341,6 +1341,8 @@ model Poll {
   deadline          DateTime   @db.Timestamptz(3)
   /// Hold every option until the deadline (M1 durable holds).
   holdSlots         Boolean    @default(false) @map("hold_slots")
+  /// M4: voters' names are shown on the public poll (otherwise counts only).
+  showVoterNames    Boolean    @default(true) @map("show_voter_names")
   status            PollStatus @default(OPEN)
   /// sha256(token), hex.
   publicTokenHash   String     @unique @map("public_token_hash")
@@ -1349,6 +1351,8 @@ model Poll {
   finalizedOptionId String?    @unique @map("finalized_option_id") @db.Uuid
   bookingId         String?    @unique @map("booking_id") @db.Uuid
   closedAt          DateTime?  @map("closed_at") @db.Timestamptz(3)
+  /// M5: when the "voting closes tomorrow" reminder went out (it goes once).
+  remindedAt        DateTime?  @map("reminded_at") @db.Timestamptz(3)
   createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
 
   owner           User         @relation(fields: [ownerId], references: [id], onDelete: Cascade)

@@ -417,6 +417,127 @@ Sent by Scheduler.",
 }
 `;
 
+exports[`every registry key > poll.cancelled matches its reviewed snapshot 1`] = `
+{
+  "subject": "Poll cancelled: Quarterly planning",
+  "text": "POLL CANCELLED
+
+Hi Sam Lee,
+
+Asha Rao cancelled the poll “Quarterly planning”. No meeting will be scheduled from it, and the voting link no longer works.
+
+You get this email because you were invited to, or voted on, this poll.
+
+Sent by Scheduler.",
+}
+`;
+
+exports[`every registry key > poll.finalized matches its reviewed snapshot 1`] = `
+{
+  "subject": "Time chosen: Quarterly planning",
+  "text": "TIME CHOSEN
+
+Hi Sam Lee,
+
+Asha Rao chose a time for “Quarterly planning”.
+
+Thu, 22 Oct 2026, 10:00–11:00 (India Standard Time)
+
+You are not on the invitation for this one. If you should be, reply to this email.
+
+Thanks for voting. The poll is now closed.
+
+Sent by Scheduler.",
+}
+`;
+
+exports[`every registry key > poll.invite matches its reviewed snapshot 1`] = `
+{
+  "subject": "Asha Rao asks: which times work for “Quarterly planning”?",
+  "text": "WHICH TIMES WORK FOR YOU?
+
+Hi Sam Lee,
+
+Asha Rao wants to find a time for “Quarterly planning”. Mark the times that suit you: yes, if needed, or no.
+
+Vote on times https://scheduler.example.com/p/9Hk2mLq7Xp4Rt8Vw1Yz3Ab/v/4Tg8Lp2Qw7Ez9Rk1Mn5Xc
+
+Voting closes Tue, 20 Oct 2026, 18:00 (India Standard Time).
+
+This link is yours: it records your answers and lets you change them later.
+
+Sent by Scheduler.",
+}
+`;
+
+exports[`every registry key > poll.owner-closed matches its reviewed snapshot 1`] = `
+{
+  "subject": "Voting closed: Quarterly planning",
+  "text": "VOTING HAS CLOSED
+
+Hi Asha Rao,
+
+Voting on “Quarterly planning” has closed. 5 of 6 people voted; Thu, 22 Oct, 10:00 leads with 4 yes and 1 if needed.
+
+Choose the time https://scheduler.example.com/app/polls/0b8f3c3e-7a52-4f6e-9a1d-2f6c1d5e8a90
+
+Held times were freed. You can still choose any time that has not started yet; everyone who voted hears about it.
+
+Sent by Scheduler.",
+}
+`;
+
+exports[`every registry key > poll.owner-closing matches its reviewed snapshot 1`] = `
+{
+  "subject": "Voting on “Quarterly planning” closes tomorrow",
+  "text": "YOUR POLL CLOSES TOMORROW
+
+Hi Asha Rao,
+
+Voting on “Quarterly planning” closes Tue, 20 Oct 2026, 18:00 (India Standard Time). So far: 4 of 6 people voted; Thu, 22 Oct, 10:00 leads with 3 yes and 1 if needed.
+
+We reminded everyone you invited who has not voted yet.
+
+See the results https://scheduler.example.com/app/polls/0b8f3c3e-7a52-4f6e-9a1d-2f6c1d5e8a90
+
+Sent by Scheduler.",
+}
+`;
+
+exports[`every registry key > poll.reminder matches its reviewed snapshot 1`] = `
+{
+  "subject": "Reminder: vote on “Quarterly planning”",
+  "text": "WHICH TIMES WORK FOR YOU?
+
+Hi Sam Lee,
+
+Voting on “Quarterly planning” closes Tue, 20 Oct 2026, 18:00 (India Standard Time). Asha Rao would like your answers before then.
+
+Vote on times https://scheduler.example.com/p/9Hk2mLq7Xp4Rt8Vw1Yz3Ab/v/4Tg8Lp2Qw7Ez9Rk1Mn5Xc
+
+This link is yours; it replaces the one in your invitation.
+
+Sent by Scheduler.",
+}
+`;
+
+exports[`every registry key > poll.vote-receipt matches its reviewed snapshot 1`] = `
+{
+  "subject": "Your answers for “Quarterly planning” are saved",
+  "text": "THANKS FOR VOTING
+
+Hi Sam Lee,
+
+Your answers for “Quarterly planning” are saved. Asha Rao picks a time after voting closes (Tue, 20 Oct 2026, 18:00 (India Standard Time)), and you will hear which one.
+
+Change my answers https://scheduler.example.com/p/9Hk2mLq7Xp4Rt8Vw1Yz3Ab/v/4Tg8Lp2Qw7Ez9Rk1Mn5Xc
+
+Keep this email: the link is the only way to change your answers.
+
+Sent by Scheduler.",
+}
+`;
+
 exports[`every registry key > raw matches its reviewed snapshot 1`] = `
 {
   "subject": "A pre-rendered message",

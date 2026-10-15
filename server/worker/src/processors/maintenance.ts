@@ -6,6 +6,7 @@ import { invalidateAvailability } from '@scheduler/cache';
 import type { JobProcessor, WorkerContext } from '../worker-factory';
 
 import type { HoldJobs } from './holds/holds';
+import type { PollLifecycle } from './polls/poll-lifecycle';
 
 export const HEARTBEAT_KEY = 'worker:heartbeat';
 export const HEARTBEAT_TTL_SECONDS = 600; // 10 minutes
@@ -28,6 +29,8 @@ export interface MaintenanceJobs {
   holds?: Pick<HoldJobs, 'expire' | 'purge'>;
   /** Phase 11 M3: retire the hidden events of unused, dead one-off links. */
   oneOffs?: { run: () => Promise<unknown> };
+  /** Phase 11 M5: poll reminders, closes and their reconcile. */
+  polls?: Pick<PollLifecycle, 'remind' | 'close' | 'reconcile'>;
 }
 
 export function createMaintenanceProcessor(redis: Redis, jobs: MaintenanceJobs = {}): JobProcessor {
@@ -118,6 +121,13 @@ export function createMaintenanceProcessor(redis: Redis, jobs: MaintenanceJobs =
 
     if (job.name === 'email-body-retention' && jobs.emailRetention !== undefined) {
       return jobs.emailRetention.run();
+    }
+
+    if (jobs.polls !== undefined) {
+      const { pollId } = (job.data ?? {}) as { pollId?: string };
+      if (job.name === 'poll-reminder' && pollId !== undefined) return jobs.polls.remind(pollId);
+      if (job.name === 'poll-close' && pollId !== undefined) return jobs.polls.close(pollId);
+      if (job.name === 'poll-reconcile') return jobs.polls.reconcile();
     }
 
     if (job.name === 'retire-one-offs' && jobs.oneOffs !== undefined) {

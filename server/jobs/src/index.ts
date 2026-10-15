@@ -113,3 +113,15 @@ export { domainCheckJobId, enqueueDomainCheck } from './producers/email-domain';
 export type { EmailDomainQueueLike } from './producers/email-domain';
 export { enqueueHoldExpire, holdExpireJobId } from './producers/holds';
 export type { HoldQueueLike } from './producers/holds';
+export { POLL_EMAIL_KINDS, pollEmailSchema } from './polls';
+export type { PollEmailKind, PollEmailPayload } from './polls';
+export { enqueuePollEmail } from './producers/polls';
+export type { PollEmailQueueLike } from './producers/polls';
+export {
+  cancelPollJobs,
+  pollCloseJobId,
+  pollReminderJobId,
+  POLL_REMINDER_LEAD_MS,
+  schedulePollJobs,
+} from './producers/poll-lifecycle';
+export type { PollJobsQueueLike } from './producers/poll-lifecycle';
