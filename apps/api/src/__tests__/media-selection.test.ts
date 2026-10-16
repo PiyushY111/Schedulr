@@ -7,23 +7,22 @@ import { selectMedia } from '../app-services';
 import { silentLogger, testEnv } from './helpers';
 
 describe('media selection', () => {
-  it('uses Cloudinary when credentials are set', () => {
+  it('uses the S3-compatible bucket when it is configured', () => {
     const env = testEnv({
-      CLOUDINARY_CLOUD_NAME: 'demo',
-      CLOUDINARY_API_KEY: 'k',
-      CLOUDINARY_API_SECRET: 's',
+      STORAGE_ENDPOINT: 'https://s3.us-west-004.backblazeb2.com',
+      STORAGE_BUCKET: 'schedulr',
+      STORAGE_ACCESS_KEY_ID: 'id',
+      STORAGE_SECRET_ACCESS_KEY: 'secret',
     });
 
-    expect(selectMedia(env, silentLogger).deliveryUrl('a/b', 1)).toContain(
-      'res.cloudinary.com/demo',
-    );
+    expect(selectMedia(env, silentLogger)).not.toHaveProperty('files');
   });
 
-  it('falls back to FakeMedia in development without credentials', () => {
-    expect(selectMedia(testEnv(), silentLogger).deliveryUrl('a/b', 1)).toContain('fake.invalid');
+  it('falls back to in-memory storage in development without a bucket', () => {
+    expect(selectMedia(testEnv(), silentLogger)).toHaveProperty('files');
   });
 
-  it('refuses production without credentials (env validation)', () => {
+  it('refuses production without a bucket (env validation)', () => {
     expect(() =>
       loadEnv(apiEnvSchema, {
         NODE_ENV: 'production',
@@ -36,6 +35,6 @@ describe('media selection', () => {
         CSRF_SECRET: 'x'.repeat(32),
         TRUST_PROXY: '1',
       }),
-    ).toThrow(/CLOUDINARY/);
+    ).toThrow(/STORAGE_/);
   });
 });

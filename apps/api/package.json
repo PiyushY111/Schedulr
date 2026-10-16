@@ -30,6 +30,7 @@
     "vitest": "5.0.2"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1152.0",
     "@bull-board/api": "9.10.1",
     "@bull-board/express": "9.10.1",
     "@scheduler/cache": "workspace:*",
@@ -42,7 +43,6 @@
     "@scheduler/shared": "workspace:*",
     "argon2": "0.45.1",
     "bullmq": "6.3.9",
-    "cloudinary": "2.11.0",
     "cookie-parser": "1.4.7",
     "cors": "2.8.6",
     "express": "5.2.1",
@@ -50,6 +50,7 @@
     "pino": "10.3.1",
     "pino-http": "11.0.0",
     "rate-limiter-flexible": "11.2.1",
+    "sharp": "0.35.5",
     "zod": "4.6.5"
   }
 }

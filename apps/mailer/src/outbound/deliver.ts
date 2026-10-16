@@ -40,7 +40,7 @@ import type { DeliveryResult, Transport } from './transport';
 
 export interface DeliverConfig {
   /** Warm-up caps apply to `direct` only: a relay or an API provider manages its own reputation. */
-  mode: 'direct' | 'relay' | 'brevo';
+  mode: 'direct' | 'relay' | 'brevo' | 'resend';
   /** EMAIL_DEFAULT_DOMAIN: used when the From domain has no EmailDomain row (dev). */
   defaultDomain: string;
   defaultFromName: string;

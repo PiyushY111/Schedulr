@@ -42,6 +42,9 @@ EMAIL_DEFAULT_DOMAIN=gmail.com
 EMAIL_FROM_LOCAL_PART=you
 ```
 
+Or use the same Resend API key as production: `MAIL_DELIVERY_MODE=resend` and
+`RESEND_API_KEY=re_...` (the From domain must be verified in Resend).
+
 The worker and the mailer must be running (`pnpm dev` starts both) for any email to leave.
 
 **Admin access.** Set `ADMIN_EMAILS` to your address. Once that account's email is verified it can

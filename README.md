@@ -73,7 +73,7 @@ Apps depend on packages, never on each other; the boundaries are enforced in CI.
 
 Production runs on Render from [`render.yaml`](render.yaml): a static site for the web app and one
 service running the API, worker and mailer, with Neon PostgreSQL, Render Key Value (Redis) and
-Gmail SMTP. Pushes to `main` deploy after CI passes. Step-by-step guide:
+the Resend email API. Pushes to `main` deploy after CI passes. Step-by-step guide:
 [docs/deployment/production.md](docs/deployment/production.md).
 
 ## Documentation

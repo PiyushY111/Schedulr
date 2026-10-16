@@ -4,8 +4,6 @@
  */
 
 const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com';
-const CLOUDINARY_IMAGES = 'https://res.cloudinary.com';
-const CLOUDINARY_UPLOADS = 'https://api.cloudinary.com';
 export const CSP_REPORT_PATH = '/api/v1/csp-reports';
 /** Reporting API group name: `report-to csp` + `Reporting-Endpoints: csp="…"`. */
 export const CSP_REPORT_GROUP = 'csp';
@@ -47,9 +45,10 @@ export function buildWebCsp({ nonce, apiOrigin, allowFraming = false }: WebCspOp
     ['default-src', "'self'"],
     ['script-src', nonceSource, "'strict-dynamic'", TURNSTILE_ORIGIN],
     ['style-src', "'self'", nonceSource],
-    ['img-src', "'self'", 'data:', 'blob:', CLOUDINARY_IMAGES],
+    // Avatars are served by the API.
+    ['img-src', "'self'", 'data:', 'blob:', api],
     ['font-src', "'self'"],
-    ['connect-src', "'self'", api, CLOUDINARY_UPLOADS],
+    ['connect-src', "'self'", api],
     ['frame-src', TURNSTILE_ORIGIN],
     // Phase 10 M4: the push service worker; `'strict-dynamic'` would otherwise block it.
     ['worker-src', "'self'"],
@@ -73,9 +72,9 @@ export function buildStaticWebCsp(): string {
     ['default-src', "'self'"],
     ['script-src', "'self'", TURNSTILE_ORIGIN],
     ['style-src', "'self'"],
-    ['img-src', "'self'", 'data:', 'blob:', CLOUDINARY_IMAGES],
+    ['img-src', "'self'", 'data:', 'blob:'],
     ['font-src', "'self'"],
-    ['connect-src', "'self'", CLOUDINARY_UPLOADS],
+    ['connect-src', "'self'"],
     ['frame-src', TURNSTILE_ORIGIN],
     ['worker-src', "'self'"],
     ['frame-ancestors', "'none'"],

@@ -1,71 +1,83 @@
-# Cloudinary (avatars) setup
+# File storage (avatars and backups)
 
-Avatars use a **signed direct upload** (decision D7, ADR 0009). The flow:
+Schedulr stores files in an S3-compatible bucket: Backblaze B2, Cloudflare R2 or AWS S3. Both
+buckets stay **private**; nothing in them is public.
 
-1. The API signs an upload to a path it chooses.
-2. The browser posts the file straight to Cloudinary, so no file bytes pass through the API.
-3. The API verifies Cloudinary's response signature.
-4. It then checks the stored resource and saves only `avatarPublicId` + `avatarVersion`.
+| What       | Bucket        | Written by                  | Read by                                    |
+| ---------- | ------------- | --------------------------- | ------------------------------------------ |
+| Avatars    | media bucket  | the API                     | the API (`GET /api/v1/public/avatars/...`) |
+| DB backups | backup bucket | the nightly Backup workflow | you, when restoring                        |
 
-The avatar URL is derived on every read. The delivery transformation is `c_fill,g_face,w_512,h_512/f_webp,q_auto`, which also strips metadata.
+## How avatars work
 
-Without credentials, development falls back to an in-memory **FakeMedia**. The API logs a warning, and avatar uploads cannot complete. Production refuses to start without credentials.
+1. The browser sends the photo to `PUT /api/v1/me/avatar` (JPG, PNG or WebP, at most 5 MB,
+   128 to 8000 px per side).
+2. The API decodes it and re-encodes a 512×512 WebP that is cropped around the most interesting
+   area and has no metadata (EXIF, GPS). Only that re-encoded file is stored, as
+   `<STORAGE_AVATAR_PREFIX>/<user id>/<random uuid>.webp`.
+3. The old avatar is deleted from the bucket. Removing the photo deletes it first and only then
+   clears the profile.
+4. Pages and emails link to `https://schedulr.piyushydv.com/api/v1/public/avatars/<user id>/<uuid>.webp`.
+   The API reads the file from the bucket and serves it, cacheable for a year. Because the
+   name changes with every upload, a cached copy never goes stale.
 
-## 1. Account settings (Cloudinary console)
+Without `STORAGE_*` settings (local development) avatars are kept in the API's memory and are
+lost when it restarts. Production refuses to start without them.
 
-| Setting                     | Where                             | Value                                     | Why                                                                                                                                               |
-| --------------------------- | --------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Signature algorithm**     | Settings → Security               | **SHA-256**                               | The API signs uploads and verifies responses with SHA-256 (`lib/media/cloudinary-media.ts`). With SHA-1 left on, every upload fails verification. |
-| **Strict transformations**  | Settings → Security               | **On**                                    | Only allowed transformations can be generated. This stops anyone deriving arbitrary (expensive or unexpected) versions from our URLs.             |
-| **Allowed transformation**  | Transformations → mark as allowed | `c_fill,g_face,w_512,h_512/f_webp,q_auto` | The single avatar delivery transformation. Open an avatar URL once and approve it.                                                                |
-| **Unsigned upload presets** | Settings → Upload                 | **None**                                  | Every upload must carry the API's signature.                                                                                                      |
-| **Restricted media types**  | Settings → Security               | Restrict everything the app doesn't use   | Defence in depth. The API also checks format, size and dimensions after upload.                                                                   |
+## Backblaze B2 setup
 
-Use separate folders per environment through `CLOUDINARY_AVATAR_FOLDER` (dev: `scheduler/dev/avatars`). Files land at `<folder>/<userId>/<uuid>`.
+1. **Buckets → Create a Bucket**: name it, for example, `schedulr-media`, and set it to **Private**.
+   Create a second private bucket, `schedulr-backups`.
+2. On each bucket choose **Lifecycle Settings**:
+   - `schedulr-media`: **Keep only the last version of the file**. B2 keeps deleted files as
+     hidden versions otherwise.
+   - `schedulr-backups`: a custom rule with prefix `db/`, _days from uploading to hiding_ `30`,
+     _days from hiding to deleting_ `1`.
+3. The bucket page shows the **Endpoint**, for example `s3.us-west-004.backblazeb2.com`. The
+   region is the part after `s3.`.
+4. **Application Keys → Add a New Application Key**: allow access to `schedulr-media` only,
+   with **Read and Write**. Create a second key for `schedulr-backups`.
 
-Also set **Settings → Upload → Maximum image file size** to 5 MB (or below). The upload signature can't cap the size, and the API only checks it after the file is stored.
+| Setting                     | Value                                        |
+| --------------------------- | -------------------------------------------- |
+| `STORAGE_ENDPOINT`          | `https://s3.us-west-004.backblazeb2.com`     |
+| `STORAGE_REGION`            | `us-west-004`                                |
+| `STORAGE_BUCKET`            | `schedulr-media`                             |
+| `STORAGE_ACCESS_KEY_ID`     | the key's `keyID`                            |
+| `STORAGE_SECRET_ACCESS_KEY` | the key's `applicationKey` (shown only once) |
 
-**Known gap (follow-up):** uploads whose `complete` is never called, and avatars whose destroy fails during a replace, stay in Cloudinary unreferenced. A periodic sweeper will remove assets under the folder that no user references. It needs Cloudinary credentials in the worker, so it's tracked as a follow-up.
+The `BACKUP_STORAGE_*` GitHub secrets take the same shape, with the backup bucket and its key.
 
-## 2. Configure the API
+## Cloudflare R2 setup
 
-In your `.env`, never committed:
+1. **R2 → Create bucket**: `schedulr-media` and `schedulr-backups`. Leave public access off.
+2. On `schedulr-backups` → **Settings → Object lifecycle rules**: delete objects with prefix `db/`
+   after 30 days.
+3. **R2 → Manage API tokens → Create API token**: **Object Read & Write**, limited to the one
+   bucket. Create one token per bucket.
 
-```bash
-CLOUDINARY_CLOUD_NAME=your-cloud
-CLOUDINARY_API_KEY=123456789012345
-CLOUDINARY_API_SECRET=...            # server only: never sent to the browser
-CLOUDINARY_AVATAR_FOLDER=scheduler/dev/avatars
-```
+| Setting                     | Value                                           |
+| --------------------------- | ----------------------------------------------- |
+| `STORAGE_ENDPOINT`          | `https://<account id>.r2.cloudflarestorage.com` |
+| `STORAGE_REGION`            | `auto`                                          |
+| `STORAGE_BUCKET`            | `schedulr-media`                                |
+| `STORAGE_ACCESS_KEY_ID`     | the token's Access Key ID                       |
+| `STORAGE_SECRET_ACCESS_KEY` | the token's Secret Access Key                   |
 
-Set all three credentials or none; the env schema enforces this, and production requires them.
+## Settings
 
-## 3. Endpoints (owner only, CSRF on writes)
+| Setting                 | Default   | Notes                                                    |
+| ----------------------- | --------- | -------------------------------------------------------- |
+| `STORAGE_REGION`        | `auto`    | R2: `auto`; B2: the endpoint's region                    |
+| `STORAGE_AVATAR_PREFIX` | `avatars` | Use a different one per environment (dev: `dev/avatars`) |
 
-| Endpoint                           | What it does                                                                                                                                                                                                                                  |
-| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /api/v1/me/avatar/signature` | Returns `{ cloudName, apiKey, timestamp, signature, publicId, allowedFormats, overwrite, uploadUrl }`. The signed params are `allowed_formats=jpg,png,webp`, `overwrite=false`, `public_id` and `timestamp`. Limited to 10 per hour per user. |
-| Browser → `uploadUrl`              | Multipart POST with `file` plus exactly those params, `api_key` and `signature`. Cloudinary answers with `public_id`, `version` and `signature`.                                                                                              |
-| `POST /api/v1/me/avatar/complete`  | Takes `{ publicId, version, signature }` (from that response).                                                                                                                                                                                |
-| `DELETE /api/v1/me/avatar`         | Destroys the avatar and clears it.                                                                                                                                                                                                            |
+No CORS rules are needed: the browser never talks to the bucket.
 
-`complete` checks, in order:
+## Troubleshooting
 
-1. The `publicId` sits under the caller's own folder, else 400.
-2. The response signature is valid, else 400.
-3. The upload is at most 10 minutes old (`version` is the upload time), else 400.
-4. The resource is jpg/png/webp, at most 5 MB and at least 128×128. Otherwise the file is destroyed and the call returns 400 `UNSUPPORTED_MEDIA`.
-
-On success the previous avatar is destroyed (best effort).
-
-The CSP allows `img-src https://res.cloudinary.com` and `connect-src https://api.cloudinary.com`.
-
-## 4. Troubleshooting
-
-| Symptom                                            | Likely cause                                                                                       |
-| -------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Upload returns `Invalid Signature` from Cloudinary | The account signature algorithm isn't SHA-256, or the browser sent a parameter that wasn't signed. |
-| `complete` → 400 "Upload could not be verified"    | Same algorithm mismatch, or the browser changed `public_id`/`version`.                             |
-| `complete` → 400 "Upload expired"                  | More than 10 minutes between the upload and `complete`. Upload again.                              |
-| Avatar URL returns 401/400                         | Strict transformations are on but the avatar transformation isn't marked as allowed.               |
-| Uploads never work in dev                          | No credentials, so FakeMedia is in use (see the API warning log).                                  |
+| Symptom                                            | Cause and fix                                                                                                                 |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Upload answers 503 "Could not save the photo"      | The bucket refused. Check the API log: `AccessDenied` = wrong key or bucket; `SignatureDoesNotMatch` = wrong secret or region |
+| API refuses to start: `STORAGE_*` required         | Production needs all four of endpoint, bucket, key ID and secret                                                              |
+| Avatar shows briefly, then is gone after a restart | No `STORAGE_*` settings, so the in-memory store was used                                                                      |
+| Storage keeps growing (B2)                         | The media bucket keeps old versions; set **Keep only the last version of the file**                                           |

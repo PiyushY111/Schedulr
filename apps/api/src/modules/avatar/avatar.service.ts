@@ -1,74 +1,50 @@
 import { randomUUID } from 'node:crypto';
 
-import {
-  AVATAR_FORMATS,
-  AVATAR_MAX_BYTES,
-  AVATAR_MAX_DIMENSION,
-  AVATAR_MIN_DIMENSION,
-  ErrorCode,
-} from '@scheduler/shared';
-import type { AvatarComplete } from '@scheduler/shared';
+import { AVATAR_ID_PATTERN, ErrorCode } from '@scheduler/shared';
 
-import {
-  AppError,
-  ServiceUnavailableError,
-  UnauthorizedError,
-  ValidationError,
-} from '../../lib/errors';
+import { AppError, ServiceUnavailableError, UnauthorizedError } from '../../lib/errors';
 import type { Logger } from '../../lib/logger';
-import type { MediaPort, MediaResource, SignedUpload } from '../../lib/media/media-port';
+import { normalizeAvatar } from '../../lib/media/avatar-image';
+import type { MediaPort, StoredFile } from '../../lib/media/media-port';
 import type { UserRecord, UserRepository } from '../auth/user.repository';
 import type { ProfileRepository } from '../profile/profile.repository';
 import type { AuthContext } from '../sessions/auth-context';
 
-/** Cloudinary versions are the upload's unix time; older receipts are refused. */
-const MAX_UPLOAD_AGE_SEC = 10 * 60;
-const UUID_SEGMENT = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
-const FORMATS: ReadonlySet<string> = new Set(AVATAR_FORMATS);
-
-const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-const isAcceptable = ({ format, bytes, width, height }: MediaResource) =>
-  FORMATS.has(format) &&
-  bytes <= AVATAR_MAX_BYTES &&
-  width >= AVATAR_MIN_DIMENSION &&
-  height >= AVATAR_MIN_DIMENSION &&
-  width <= AVATAR_MAX_DIMENSION &&
-  height <= AVATAR_MAX_DIMENSION;
+const AVATAR_CONTENT_TYPE = 'image/webp';
 
 export interface AvatarServiceDeps {
   media: MediaPort;
   users: Pick<UserRepository, 'findById'>;
   profiles: Pick<ProfileRepository, 'setAvatar'>;
-  folder: string;
+  /** Object-key prefix in the bucket (STORAGE_AVATAR_PREFIX). */
+  prefix: string;
   logger: Logger;
   now?: () => Date;
 }
 
 /**
- * Signed direct upload (decision D7): the browser sends the file straight to Cloudinary with a
- * signature the API made for a path it chose; `complete` then proves the upload and checks it.
+ * Avatars go through the API: it checks the upload, re-encodes it (normalizeAvatar) and stores
+ * only that result, under a key it chose. Ids are `<user id>/<uuid>.webp`; the bucket stays private
+ * and `read` serves them.
  */
 export function createAvatarService({
   media,
   users,
   profiles,
-  folder,
+  prefix,
   logger,
   now = () => new Date(),
 }: AvatarServiceDeps) {
-  const nowSec = () => Math.floor(now().getTime() / 1000);
-  const ownPath = (userId: string) =>
-    new RegExp(`^${escapeRegExp(folder)}/${escapeRegExp(userId)}/${UUID_SEGMENT}$`);
+  const keyOf = (avatarId: string) => `${prefix}/${avatarId}`;
+  /** Ids from an earlier storage provider were never in this bucket. */
+  const isStored = (avatarId: string | null): avatarId is string =>
+    avatarId !== null && AVATAR_ID_PATTERN.test(avatarId);
 
-  async function destroyQuietly(publicId: string, userId: string) {
+  async function destroyQuietly(avatarId: string, userId: string) {
     try {
-      await media.destroy(publicId);
+      await media.destroy(keyOf(avatarId));
     } catch (error) {
-      logger.warn(
-        { err: error, userId, publicId },
-        'Could not delete an avatar from media storage',
-      );
+      logger.warn({ err: error, userId, avatarId }, 'Could not delete an avatar from storage');
     }
   }
 
@@ -79,26 +55,9 @@ export function createAvatarService({
   }
 
   return {
-    createUploadSignature(auth: AuthContext): SignedUpload {
-      return media.signUpload({
-        publicId: `${folder}/${auth.userId}/${randomUUID()}`,
-        timestamp: nowSec(),
-      });
-    },
-
-    async complete(auth: AuthContext, receipt: AvatarComplete): Promise<UserRecord> {
-      if (!ownPath(auth.userId).test(receipt.publicId)) {
-        throw new ValidationError('This upload does not belong to you');
-      }
-      if (!media.verifyUpload(receipt)) throw new ValidationError('Upload could not be verified');
-      if (nowSec() - receipt.version > MAX_UPLOAD_AGE_SEC) {
-        throw new ValidationError('Upload expired, please try again');
-      }
-
-      const resource = await media.getResource(receipt.publicId);
-      if (resource === null) throw new ValidationError('Upload not found');
-      if (!isAcceptable(resource)) {
-        await destroyQuietly(receipt.publicId, auth.userId);
+    async upload(auth: AuthContext, body: Uint8Array): Promise<UserRecord> {
+      const image = await normalizeAvatar(body);
+      if (image === null) {
         throw new AppError(
           ErrorCode.UNSUPPORTED_MEDIA,
           400,
@@ -106,24 +65,40 @@ export function createAvatarService({
         );
       }
 
-      const previous = (await currentUser(auth)).avatarPublicId;
-      const user = await profiles.setAvatar(auth.userId, receipt.publicId, receipt.version);
-      if (previous !== null && previous !== receipt.publicId) {
-        await destroyQuietly(previous, auth.userId);
+      const avatarId = `${auth.userId}/${randomUUID()}.webp`;
+      try {
+        await media.put(keyOf(avatarId), { body: image, contentType: AVATAR_CONTENT_TYPE });
+      } catch (error) {
+        logger.error({ err: error, userId: auth.userId }, 'Could not store an avatar');
+        throw new ServiceUnavailableError('Could not save the photo right now, try again', {
+          expose: true,
+        });
       }
+
+      const previous = (await currentUser(auth)).avatarPublicId;
+      const version = Math.floor(now().getTime() / 1000);
+      const user = await profiles.setAvatar(auth.userId, avatarId, version);
+      if (isStored(previous) && previous !== avatarId) await destroyQuietly(previous, auth.userId);
       logger.info({ event: 'avatar.updated', userId: auth.userId }, 'Avatar updated');
       return user;
     },
 
+    /** A stored avatar by id; null for anything else (unknown ids, path tricks). */
+    async read(avatarId: string): Promise<StoredFile | null> {
+      if (!isStored(avatarId)) return null;
+      const file = await media.get(keyOf(avatarId));
+      return file === null ? null : { body: file.body, contentType: AVATAR_CONTENT_TYPE };
+    },
+
     /**
      * Deletes from storage first: if that fails the reference is kept (503, retry), instead of
-     * leaving a public image that nothing points to any more.
+     * leaving a stored image that nothing points to any more.
      */
     async remove(auth: AuthContext): Promise<UserRecord> {
       const previous = (await currentUser(auth)).avatarPublicId;
-      if (previous !== null) {
+      if (isStored(previous)) {
         try {
-          await media.destroy(previous);
+          await media.destroy(keyOf(previous));
         } catch (error) {
           logger.error({ err: error, userId: auth.userId }, 'Could not delete the avatar');
           throw new ServiceUnavailableError('Could not remove the avatar right now, try again', {

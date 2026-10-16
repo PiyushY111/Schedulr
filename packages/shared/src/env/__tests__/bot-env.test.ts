@@ -23,9 +23,10 @@ const productionSource = {
   CSRF_SECRET: 'x'.repeat(32),
   EMAIL_UNSUBSCRIBE_SECRET: 'u'.repeat(32),
   TRUST_PROXY: '1',
-  CLOUDINARY_CLOUD_NAME: 'demo',
-  CLOUDINARY_API_KEY: '123456789012345',
-  CLOUDINARY_API_SECRET: 'cloudinary-secret',
+  STORAGE_ENDPOINT: 'https://s3.us-west-004.backblazeb2.com',
+  STORAGE_BUCKET: 'schedulr',
+  STORAGE_ACCESS_KEY_ID: 'key-id',
+  STORAGE_SECRET_ACCESS_KEY: 'key-secret',
   TOKEN_ENCRYPTION_KEYS: `1:${Buffer.alloc(32, 7).toString('base64')}`,
   SNIPPET_SIGNING_SECRET: 'n'.repeat(32),
 };

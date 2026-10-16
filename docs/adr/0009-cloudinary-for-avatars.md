@@ -1,6 +1,6 @@
 # 0009. Cloudinary for avatars instead of a local S3-compatible store
 
-- Status: Accepted
+- Status: Superseded by [ADR-0014](0014-s3-compatible-storage.md)
 - Date: 2026-09-29
 
 ## Context

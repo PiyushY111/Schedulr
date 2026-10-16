@@ -68,23 +68,14 @@ services:
       # `1:<base64 of 32 random bytes>` (openssl rand -base64 32); see docs/runbooks/key-rotation.md
       - key: TOKEN_ENCRYPTION_KEYS
         sync: false
-      # --- email: Gmail SMTP, same as local. Outbound port 587 needs a paid plan (free blocks it).
+      # --- email: Resend's HTTPS API (works on the free plan, which blocks SMTP ports)
       - key: MAIL_DELIVERY_MODE
-        value: relay
-      - key: SMTP_RELAY_HOST
-        value: smtp.gmail.com
-      - key: SMTP_RELAY_PORT
-        value: '587'
-      - key: SMTP_RELAY_SECURE
-        value: 'false'
-      - key: SMTP_RELAY_USER
-        value: piyushydv.dev@gmail.com
-      # The Gmail App password: asked once by the Blueprint, never stored in the repo.
-      - key: SMTP_RELAY_PASS
+        value: resend
+      - key: RESEND_API_KEY
         sync: false
       - key: MAILER_INBOUND_ENABLED
         value: 'false'
-      # Mail comes From "Schedulr <schedulr@piyushydv.com>" (a Gmail "Send mail as" address).
+      # Mail comes From "Schedulr <schedulr@piyushydv.com>": verify piyushydv.com in Resend.
       - key: EMAIL_DEFAULT_DOMAIN
         value: piyushydv.com
       - key: EMAIL_FROM_LOCAL_PART
@@ -106,12 +97,16 @@ services:
         sync: false
       - key: TURNSTILE_SECRET_KEY
         sync: false
-      # --- avatars (Cloudinary, free)
-      - key: CLOUDINARY_CLOUD_NAME
+      # --- file storage (S3-compatible bucket: Backblaze B2 or Cloudflare R2, private)
+      - key: STORAGE_ENDPOINT
         sync: false
-      - key: CLOUDINARY_API_KEY
+      - key: STORAGE_REGION
         sync: false
-      - key: CLOUDINARY_API_SECRET
+      - key: STORAGE_BUCKET
+        sync: false
+      - key: STORAGE_ACCESS_KEY_ID
+        sync: false
+      - key: STORAGE_SECRET_ACCESS_KEY
         sync: false
 
   - type: web
@@ -144,7 +139,7 @@ services:
       # buildStaticWebCsp() in packages/shared/src/security/csp.ts; render-yaml.test.ts keeps them equal.
       - path: /*
         name: Content-Security-Policy
-        value: "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data: blob: https://res.cloudinary.com; font-src 'self'; connect-src 'self' https://api.cloudinary.com; frame-src https://challenges.cloudflare.com; worker-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; object-src 'none'; upgrade-insecure-requests; report-uri /api/v1/csp-reports"
+        value: "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src https://challenges.cloudflare.com; worker-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; object-src 'none'; upgrade-insecure-requests; report-uri /api/v1/csp-reports"
       - path: /*
         name: Strict-Transport-Security
         value: max-age=31536000; includeSubDomains

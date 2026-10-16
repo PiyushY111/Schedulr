@@ -6,7 +6,7 @@
 | [Getting started](getting-started.md)               | Run it locally, project commands, tests                            |
 | [Architecture](architecture/overview.md)            | Apps and packages, request and job flow, data model, guarantees    |
 | [Security](security.md)                             | Accounts, sessions, tenancy, tokens, abuse protection              |
-| [Deploying to production](deployment/production.md) | Render, database, email, Google, DNS, backups                      |
+| [Deploying to production](deployment/production.md) | Render, database, email, storage, Google, DNS, backups             |
 | [Launch checklist](deployment/launch-checklist.md)  | What to verify before and after going live                         |
 | [Runbooks](runbooks/)                               | Day-to-day operations and incident steps                           |
 | [Architecture decision records](adr/README.md)      | Why the big technical choices were made                            |
@@ -27,5 +27,5 @@ Reference material for the web app: [user flows](architecture/user-flows.md),
 | [Calendar invites](runbooks/ics-import-check.md) | Checking `.ics` files in Google, Outlook and Apple         |
 | [Slot holds](runbooks/holds.md)                  | Times held by polls or shared snippets                     |
 | [Web push](runbooks/web-push.md)                 | Browser notifications (VAPID keys)                         |
-| [Avatars](runbooks/cloudinary.md)                | Profile pictures (Cloudinary)                              |
+| [File storage](runbooks/storage.md)              | Avatars and backups in Backblaze B2 or Cloudflare R2       |
 | [Key rotation](runbooks/key-rotation.md)         | Rotating the token encryption key                          |

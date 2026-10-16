@@ -163,18 +163,22 @@ export class ApiClient {
   ): Promise<T> {
     const { signal, headers = {}, query, body } = options;
     const url = this.buildUrl(path, query);
+    // A file (e.g. an avatar) goes as-is with its own type; everything else as JSON.
+    const isFile = body instanceof Blob;
 
     const init: RequestInit = {
       method,
       credentials: 'include',
       headers: {
         Accept: 'application/json',
-        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(body !== undefined ? { 'Content-Type': isFile ? body.type : 'application/json' } : {}),
         ...(csrfToken === undefined ? {} : { [CSRF_HEADER]: csrfToken }),
         ...headers,
       },
       ...(signal ? { signal } : {}),
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      ...(body !== undefined
+        ? { body: isFile ? await body.arrayBuffer() : JSON.stringify(body) }
+        : {}),
     };
 
     let response: Response;

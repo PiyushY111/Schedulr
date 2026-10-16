@@ -1,6 +1,6 @@
-# Nightly database backup (go-live plan, 2026-10-16; replaces Phase 8 M9's S3 design for the
-# Render + Neon free setup). pg_dump → gzip → AES-256 (passphrase only the owner holds) →
-# a private workflow artifact kept 30 days. Restore: docs/deployment/production.md#restore.
+# Nightly database backup. pg_dump → gzip → AES-256 (passphrase only the owner holds) → the
+# backup bucket (S3-compatible: Backblaze B2 or Cloudflare R2; its lifecycle rule sets retention),
+# plus a private workflow artifact kept 30 days. Restore: docs/deployment/production.md#restore.
 name: Backup
 
 on:
@@ -41,7 +41,23 @@ jobs:
             -pass env:PASSPHRASE
           rm scheduler.dump.gz
 
-      - name: Keep it for 30 days
+      - name: Upload it to the backup bucket
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_STORAGE_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_STORAGE_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ secrets.BACKUP_STORAGE_REGION }}
+          ENDPOINT: ${{ secrets.BACKUP_STORAGE_ENDPOINT }}
+          BUCKET: ${{ secrets.BACKUP_STORAGE_BUCKET }}
+          # B2 and R2 reject the extra checksums newer AWS CLIs send by default.
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+        run: |
+          test -n "$ENDPOINT" && test -n "$BUCKET"
+          for file in scheduler-*.dump.gz.enc; do
+            aws s3 cp "$file" "s3://$BUCKET/db/$file" --endpoint-url "$ENDPOINT" --no-progress
+          done
+
+      - name: Also keep it in GitHub for 30 days
         uses: actions/upload-artifact@v4
         with:
           name: db-backup-${{ github.run_id }}

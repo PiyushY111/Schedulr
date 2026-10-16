@@ -1,8 +1,7 @@
 # Deploying to production
 
-Schedulr runs at `https://schedulr.piyushydv.com` on Render. Everything is free except the API
-service, which needs a paid instance (Starter) because Gmail SMTP uses port 587 and Render's free
-plan blocks outbound mail ports. The whole setup is described in [`render.yaml`](../../render.yaml);
+Schedulr runs at `https://schedulr.piyushydv.com` on Render's free plans. Email goes through
+Resend's HTTPS API, which works on the free plan (it blocks outbound SMTP ports). The whole setup is described in [`render.yaml`](../../render.yaml);
 the values you fill in are listed in `.env.production` (git-ignored).
 
 | Piece                 | Where                              | Notes                                                                                     |
@@ -11,16 +10,17 @@ the values you fill in are listed in `.env.production` (git-ignored).
 | API + worker + mailer | Render web service `scheduler-api` | One container, three processes ([`infra/render/start.mjs`](../../infra/render/start.mjs)) |
 | Redis                 | Render Key Value `scheduler-redis` | Not persistent; reminders are rebuilt from Postgres on boot                               |
 | Postgres              | Neon free                          | Render's free Postgres is deleted after 30 days                                           |
-| Email                 | Gmail SMTP (`smtp.gmail.com:587`)  | Needs a paid `scheduler-api` plan: Render free blocks outbound SMTP ports                 |
+| Email                 | Resend HTTPS API (free tier)       | Render free blocks SMTP ports; HTTPS is allowed                                           |
+| Files                 | Backblaze B2 or Cloudflare R2      | Two private buckets: avatars, database backups ([runbook](../runbooks/storage.md))        |
 
 ## 1. Accounts (once)
 
 1. **Neon**: create a project in the region nearest the Render region. Copy two URLs: the
    **pooled** one (`DATABASE_URL`) and the **direct** one (`MIGRATE_DATABASE_URL`, also
    `BACKUP_DATABASE_URL`). Note the Postgres major version; it goes in `PG_MAJOR` (step 4).
-2. **Gmail**: turn on 2-Step Verification, create an App password (`SMTP_RELAY_PASS`), and add
-   `schedulr@piyushydv.com` under Settings → Accounts → _Send mail as_. Switch `scheduler-api` to a
-   paid instance (Starter): the free plan blocks outbound port 587, so no mail would leave.
+2. **Resend**: add the domain `piyushydv.com` (mail comes from `schedulr@piyushydv.com`) under
+   _Domains_ and add the DNS records it shows (step 3). Once it says _Verified_, create an API key
+   with sending access (`RESEND_API_KEY`, starts with `re_`).
 3. **Google Cloud**: create an OAuth client (Web). Register both redirect URIs:
    - `https://schedulr.piyushydv.com/api/v1/auth/google/callback`
    - `https://schedulr.piyushydv.com/api/v1/integrations/google/callback`
@@ -31,7 +31,10 @@ the values you fill in are listed in `.env.production` (git-ignored).
    Google allows at most 100 users (see ADR-0013).
 
 4. **Cloudflare Turnstile** (free): add a widget for `schedulr.piyushydv.com` → site and secret keys.
-5. **Cloudinary** (free): cloud name, API key and secret (avatars).
+5. **Backblaze B2 or Cloudflare R2** (10 GB free): two private buckets, `schedulr-media` and
+   `schedulr-backups`, each with its own read/write key. The
+   [storage runbook](../runbooks/storage.md) lists the exact clicks, the lifecycle rules and which
+   value goes into each `STORAGE_*` and `BACKUP_STORAGE_*` setting.
 6. **Token key**: `openssl rand -base64 32`, then set `TOKEN_ENCRYPTION_KEYS=1:<that value>`. Keep
    a copy offline: without it, stored Google tokens and DKIM keys can't be decrypted.
 
@@ -50,11 +53,11 @@ For the static site, also set `VITE_OPERATOR_NAME` (your name) and `VITE_CONTACT
 
 ## 3. DNS (wherever `piyushydv.com` is managed)
 
-| Record | Name       | Value                                                                                      |
-| ------ | ---------- | ------------------------------------------------------------------------------------------ |
-| CNAME  | `schedulr` | `scheduler-web.onrender.com` (Render shows the exact target under _Custom domains_)        |
-| TXT    | `@`        | SPF for `piyushydv.com` including Google: `v=spf1 include:_spf.google.com ~all`            |
-| TXT    | `_dmarc`   | `v=DMARC1; p=none; rua=mailto:<your address>` (move to `p=quarantine` after 2 clean weeks) |
+| Record | Name            | Value                                                                                      |
+| ------ | --------------- | ------------------------------------------------------------------------------------------ |
+| CNAME  | `schedulr`      | `scheduler-web.onrender.com` (Render shows the exact target under _Custom domains_)        |
+| MX/TXT | as Resend shows | Resend's SPF (on its `send` subdomain) and DKIM (`resend._domainkey`) records              |
+| TXT    | `_dmarc`        | `v=DMARC1; p=none; rua=mailto:<your address>` (move to `p=quarantine` after 2 clean weeks) |
 
 Render issues the HTTPS certificate once the CNAME resolves.
 
@@ -62,12 +65,14 @@ Render issues the HTTPS certificate once the CNAME resolves.
 
 Repository → Settings → Environments → **production**. Add these secrets:
 
-| Secret                   | Value                                                      |
-| ------------------------ | ---------------------------------------------------------- |
-| `RENDER_DEPLOY_HOOK_API` | `scheduler-api` → Settings → Deploy Hook                   |
-| `RENDER_DEPLOY_HOOK_WEB` | `scheduler-web` → Settings → Deploy Hook                   |
-| `BACKUP_DATABASE_URL`    | Neon direct URL                                            |
-| `BACKUP_PASSPHRASE`      | a long random passphrase; keep it in your password manager |
+| Secret                                                                      | Value                                                      |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `RENDER_DEPLOY_HOOK_API`                                                    | `scheduler-api` → Settings → Deploy Hook                   |
+| `RENDER_DEPLOY_HOOK_WEB`                                                    | `scheduler-web` → Settings → Deploy Hook                   |
+| `BACKUP_DATABASE_URL`                                                       | Neon direct URL                                            |
+| `BACKUP_PASSPHRASE`                                                         | a long random passphrase; keep it in your password manager |
+| `BACKUP_STORAGE_ENDPOINT`, `BACKUP_STORAGE_REGION`, `BACKUP_STORAGE_BUCKET` | the backup bucket (same shape as `STORAGE_*`)              |
+| `BACKUP_STORAGE_ACCESS_KEY_ID`, `BACKUP_STORAGE_SECRET_ACCESS_KEY`          | the backup bucket's own key                                |
 
 Also add the repository variable `PG_MAJOR` = Neon's Postgres major version.
 
@@ -93,7 +98,8 @@ last good deploy. A rollback does not undo migrations, so keep migrations backwa
 
 ## Restore
 
-1. Actions → **Backup** → pick a run → download the artifact.
+1. Download `db/scheduler-YYYYMMDD.dump.gz.enc` from the backup bucket. Copies from the last 30
+   days are also attached to the **Backup** runs under Actions.
 2. Decrypt and unpack:
    `openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in scheduler-YYYYMMDD.dump.gz.enc -pass pass:'<passphrase>' | gunzip > scheduler.dump`
 3. Restore into a **new** Neon branch or database first, never straight over production:
@@ -114,8 +120,8 @@ If Render reports out-of-memory restarts, lower them with `API_HEAP_MB`, `WORKER
 ## Known limits of the free setup
 
 - About 0.1 CPU: pages are slower than on a paid instance.
-- Gmail sends at most about 500 emails a day, shared by every account (multi-user, ADR-0013).
-- Bounces aren't fed back automatically (no inbound SMTP); they arrive in the Gmail inbox, so suppress
+- Resend's free tier sends 100 emails a day (3,000 a month), shared by every account (ADR-0013).
+- Bounces aren't fed back automatically (no inbound SMTP); check Resend's _Emails_ log, and suppress
   addresses from the app's Email → Suppressions page if needed.
 - Google push sync is off, so calendar changes arrive on the periodic sync (minutes, not
   seconds).

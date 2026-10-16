@@ -20,7 +20,7 @@ import { googleAuthRoutes } from './modules/auth/google/google-auth.routes';
 import { createPasswordResetController } from './modules/auth/password-reset.controller';
 import { createAvailabilityController } from './modules/availability/controller';
 import { availabilityRoutes, publicSlotsRoutes } from './modules/availability/routes';
-import { avatarRoutes } from './modules/avatar/avatar.routes';
+import { avatarRoutes, publicAvatarRoutes } from './modules/avatar/avatar.routes';
 import { createManageController } from './modules/bookings/manage.controller';
 import { manageRoutes } from './modules/bookings/manage.routes';
 import { createOwnerBookingsController } from './modules/bookings/owner.controller';
@@ -133,6 +133,7 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
   mount(router, '/auth', auth, csrf.protect);
 
   mount(router, '/public', publicProfileRoutes(services.publicProfile, limits.publicProfileIp));
+  mount(router, '/public', publicAvatarRoutes(services.avatars, limits.publicAvatarIp));
   // Phase 11 M6: before the single-use link routes (it passes on their `POST /bookings`) and
   // before `/:username/…` (`q` is a reserved username).
   mount(

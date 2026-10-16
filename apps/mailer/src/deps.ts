@@ -38,6 +38,7 @@ import { createBrevoTransport } from './outbound/brevo-transport';
 import { createDeliver } from './outbound/deliver';
 import type { Deliver } from './outbound/deliver';
 import { createMxResolver, createRedisMxCache } from './outbound/mx-resolver';
+import { createResendTransport } from './outbound/resend-transport';
 import { createSendLock } from './outbound/send-lock';
 import { createSmtpPool } from './outbound/smtp-pool';
 import type { SmtpPool } from './outbound/smtp-pool';
@@ -125,6 +126,9 @@ export function buildMailerDeps(env: MailerEnv): MailerDeps {
       case 'brevo':
         // The env schema requires the key in this mode.
         return createBrevoTransport({ apiKey: env.BREVO_API_KEY ?? '' });
+      case 'resend':
+        // The env schema requires the key in this mode.
+        return createResendTransport({ apiKey: env.RESEND_API_KEY ?? '' });
       case 'direct':
         return createDirectTransport({
           resolveMx: createMxResolver({

@@ -1,39 +1,16 @@
 /**
- * Media storage behind a port, so tests and credential-less dev run without Cloudinary.
- * Phase 12 (OG images) and Phase 15 (branding) reuse it.
+ * File storage behind a port: an S3-compatible bucket in production, in memory for tests and for
+ * development without a bucket. Keys are full object keys; the bucket stays private.
  */
-export interface SignedUpload {
-  cloudName: string;
-  apiKey: string;
-  timestamp: number;
-  signature: string;
-  publicId: string;
-  allowedFormats: string;
-  overwrite: false;
-  /** Where the browser POSTs the file (straight to the provider, never through the API). */
-  uploadUrl: string;
-}
-
-/** What the provider returned to the browser after storing the file. */
-export interface UploadReceipt {
-  publicId: string;
-  version: number;
-  signature: string;
-}
-
-export interface MediaResource {
-  format: string;
-  bytes: number;
-  width: number;
-  height: number;
+export interface StoredFile {
+  body: Uint8Array;
+  contentType: string;
 }
 
 export interface MediaPort {
-  signUpload(params: { publicId: string; timestamp: number }): SignedUpload;
-  /** True only if the provider signed this receipt: proves the file really was stored. */
-  verifyUpload(receipt: UploadReceipt): boolean;
-  /** Null when the provider has no such resource. */
-  getResource(publicId: string): Promise<MediaResource | null>;
-  destroy(publicId: string): Promise<void>;
-  deliveryUrl(publicId: string, version: number): string | null;
+  put(key: string, file: StoredFile): Promise<void>;
+  /** Null when there is no such object. */
+  get(key: string): Promise<StoredFile | null>;
+  /** Resolves when the object is gone, including when it never existed. */
+  destroy(key: string): Promise<void>;
 }

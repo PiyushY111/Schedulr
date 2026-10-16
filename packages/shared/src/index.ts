@@ -22,7 +22,6 @@ export { AUTH_TOKEN_TTL_MINUTES } from './constants/auth-tokens';
 export type { AuthTokenPurpose } from './constants/auth-tokens';
 export { normaliseUsername } from './schemas/username';
 export {
-  avatarCompleteSchema,
   BIO_MAX_LENGTH,
   LOCALES,
   preferencesUpdateSchema,
@@ -38,7 +37,6 @@ export type {
   ProfileUpdate,
   PublicProfile,
   UsernameIssue,
-  AvatarComplete,
 } from './schemas/profile';
 export {
   changeEmailSchema,
@@ -52,7 +50,10 @@ export {
   AVATAR_MAX_BYTES,
   AVATAR_MAX_DIMENSION,
   AVATAR_MIME_TYPES,
+  AVATAR_ID_PATTERN,
   AVATAR_MIN_DIMENSION,
+  AVATAR_OUTPUT_SIZE,
+  AVATAR_ROUTE_PREFIX,
   buildAvatarUrl,
 } from './media/avatar';
 export { formatMinute, MINUTES_PER_DAY, normaliseRanges, parseTime } from './time-of-day';

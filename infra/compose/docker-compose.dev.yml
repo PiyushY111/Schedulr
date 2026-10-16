@@ -1,5 +1,5 @@
 # Local backing services for development. Start with `pnpm infra:up` (or `pnpm bootstrap`).
-# Every port is bound to 127.0.0.1. Avatars use Cloudinary (hosted), so there is no local object store.
+# Every port is bound to 127.0.0.1. Without STORAGE_* settings avatars are kept in the API's memory.
 name: scheduler
 
 services:

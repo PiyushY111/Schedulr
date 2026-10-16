@@ -87,6 +87,18 @@ describe('mailerEnvSchema', () => {
     expect(keyless).toThrow(EnvValidationError);
   });
 
+  it('delivers through the Resend HTTPS API when asked, and needs its key', () => {
+    const resend = loadEnv(mailerEnvSchema, {
+      ...base,
+      MAIL_DELIVERY_MODE: 'resend',
+      RESEND_API_KEY: 're_test_key',
+    });
+    const keyless = () => loadEnv(mailerEnvSchema, { ...base, MAIL_DELIVERY_MODE: 'resend' });
+
+    expect(resend).toMatchObject({ MAIL_DELIVERY_MODE: 'resend', RESEND_API_KEY: 're_test_key' });
+    expect(keyless).toThrow(EnvValidationError);
+  });
+
   it('logs in to your own mailbox through the relay; user and password come together', () => {
     const gmail = loadEnv(mailerEnvSchema, {
       ...base,

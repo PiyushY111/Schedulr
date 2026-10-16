@@ -104,10 +104,12 @@ export const apiMailerIdentityShape = {
 export const mailerShape = {
   /**
    * `relay`: hand everything to SMTP_RELAY_* (Mailpit in dev/CI). `direct`: to recipient MX.
-   * `brevo`: Brevo's HTTPS API, for hosts that block outbound SMTP (Render free).
+   * `brevo` / `resend`: an HTTPS email API, for hosts that block outbound SMTP (Render free).
    */
-  MAIL_DELIVERY_MODE: z.enum(['direct', 'relay', 'brevo']).default('relay'),
+  MAIL_DELIVERY_MODE: z.enum(['direct', 'relay', 'brevo', 'resend']).default('relay'),
   BREVO_API_KEY: optional(z.string().min(1)),
+  /** resend.com → API Keys (starts with `re_`); the From domain must be verified in Resend. */
+  RESEND_API_KEY: optional(z.string().min(1)),
   SMTP_RELAY_HOST: z.string().min(1).default('localhost'),
   SMTP_RELAY_PORT: port.default(1025),
   SMTP_RELAY_SECURE: booleanString.default(false),

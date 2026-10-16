@@ -39,10 +39,11 @@ describe('buildWebCsp', () => {
     expect(directives.get('worker-src')).toEqual(["'self'"]);
   });
 
-  it('lets the app call its API and Cloudinary', () => {
+  it('lets the app call its API and show the avatars it serves', () => {
     const connect = directivesOf(buildWebCsp(OPTIONS)).get('connect-src');
 
-    expect(connect).toEqual(["'self'", 'https://api.example.com', 'https://api.cloudinary.com']);
+    expect(connect).toEqual(["'self'", 'https://api.example.com']);
+    expect(directivesOf(buildWebCsp(OPTIONS)).get('img-src')).toContain('https://api.example.com');
   });
 
   it('forbids framing, plugins and <base> by default', () => {
@@ -98,14 +99,16 @@ describe('buildStaticWebCsp (static hosting, API proxied on the same origin)', (
   });
 
   it('talks to the API on its own origin and reports there', () => {
-    expect(directives.get('connect-src')).toEqual(["'self'", 'https://api.cloudinary.com']);
+    expect(directives.get('connect-src')).toEqual(["'self'"]);
     expect(directives.get('report-uri')).toEqual([CSP_REPORT_PATH]);
   });
 
   it('keeps the other protections of the nonce policy', () => {
     const nonced = directivesOf(buildWebCsp(OPTIONS));
-    for (const name of ['img-src', 'frame-src', 'worker-src', 'frame-ancestors', 'object-src'])
+    for (const name of ['frame-src', 'worker-src', 'frame-ancestors', 'object-src'])
       expect(directives.get(name), name).toEqual(nonced.get(name));
+    // Same origin here: avatars come through the /api proxy.
+    expect(directives.get('img-src')).toEqual(["'self'", 'data:', 'blob:']);
     expect(directives.get('base-uri')).toEqual(["'none'"]);
   });
 });

@@ -1,35 +1,10 @@
 import { screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { API, failure, owner } from '../../../test/fixtures.ts';
 import { renderRoute } from '../../../test/render.tsx';
 import { server } from '../../../test/server.ts';
-import type * as StorageModule from '../storage-upload.ts';
-
-const UPLOAD_URL = 'https://api.cloudinary.test/v1_1/demo/image/upload';
-
-// jsdom cannot send multipart bodies (vitest's Blob shim throws), so the browser → storage
-// request is replaced here; everything that talks to our API still goes through MSW.
-const storage = vi.hoisted(() => ({
-  calls: [] as string[],
-  fail: false,
-}));
-vi.mock('../storage-upload.ts', async (importOriginal) => {
-  const original = await importOriginal<typeof StorageModule>();
-  return {
-    ...original,
-    postToStorage: (url: string, form: FormData) => {
-      storage.calls.push(
-        `upload:${url}:${form.get('public_id') as string}:${form.get('signature') as string}`,
-      );
-      if (storage.fail)
-        return Promise.reject(new original.StorageError('The upload failed. Please try again.'));
-      return Promise.resolve({ public_id: 'avatars/u/p', version: 42, signature: 'resp-sig' });
-    },
-  };
-});
-
 describe('profile settings', () => {
   it('saves only the changed fields and confirms', async () => {
     let body: unknown;
@@ -126,32 +101,17 @@ describe('avatar uploader', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('at most 5 MB');
   });
 
-  it('signs, uploads straight to storage, then completes — in that order', async () => {
-    storage.calls = [];
-    storage.fail = false;
-    const calls = storage.calls;
+  it('sends the photo to the API as the request body and shows the result', async () => {
+    let received: { type: string | null; size: number } | undefined;
     server.use(
-      http.post(`${API}/me/avatar/signature`, () => {
-        calls.push('signature');
+      http.put(`${API}/me/avatar`, async ({ request }) => {
+        received = {
+          type: request.headers.get('content-type'),
+          size: (await request.arrayBuffer()).byteLength,
+        };
         return HttpResponse.json({
           success: true,
-          data: {
-            cloudName: 'demo',
-            apiKey: 'key',
-            timestamp: 1,
-            signature: 'sig',
-            publicId: 'avatars/u/p',
-            allowedFormats: 'jpg,png,webp',
-            overwrite: false,
-            uploadUrl: UPLOAD_URL,
-          },
-        });
-      }),
-      http.post(`${API}/me/avatar/complete`, async ({ request }) => {
-        calls.push(`complete:${JSON.stringify(await request.json())}`);
-        return HttpResponse.json({
-          success: true,
-          data: { me: { ...owner, avatarUrl: 'https://res.cloudinary.test/a.webp' } },
+          data: { me: { ...owner, avatarUrl: `${API}/public/avatars/u/a.webp` } },
         });
       }),
     );
@@ -160,36 +120,25 @@ describe('avatar uploader', () => {
     await user.upload(await screen.findByLabelText('Upload a photo'), file(1_000));
 
     expect(await screen.findByText('Photo updated')).toBeInTheDocument();
-    expect(calls).toEqual([
-      'signature',
-      `upload:${UPLOAD_URL}:avatars/u/p:sig`,
-      'complete:{"publicId":"avatars/u/p","version":42,"signature":"resp-sig"}',
-    ]);
+    expect(received).toEqual({ type: 'image/png', size: 1_000 });
   });
 
-  it('explains a storage failure', async () => {
+  it('explains a refused photo', async () => {
     server.use(
-      http.post(`${API}/me/avatar/signature`, () =>
-        HttpResponse.json({
-          success: true,
-          data: {
-            uploadUrl: UPLOAD_URL,
-            apiKey: 'k',
-            timestamp: 1,
-            signature: 's',
-            publicId: 'p',
-            allowedFormats: 'png',
-            overwrite: false,
-            cloudName: 'demo',
-          },
-        }),
+      http.put(`${API}/me/avatar`, () =>
+        HttpResponse.json(
+          failure(
+            'UNSUPPORTED_MEDIA',
+            'Use a JPG, PNG or WebP image of at least 128×128 px and at most 5 MB',
+          ),
+          { status: 400 },
+        ),
       ),
     );
-    storage.fail = true;
     const { user } = renderRoute('/app/settings/profile');
 
     await user.upload(await screen.findByLabelText('Upload a photo'), file(1_000));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('The upload failed');
+    expect(await screen.findByRole('alert')).toHaveTextContent('at least 128×128');
   });
 });

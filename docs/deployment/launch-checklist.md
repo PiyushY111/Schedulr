@@ -21,13 +21,14 @@ setup steps are in [production.md](production.md).
 
 ## Data
 
-- [ ] Nightly database backup runs; one restore tested into a scratch database
+- [ ] Nightly database backup runs and lands in the backup bucket; one restore tested into a scratch database
+- [ ] An avatar upload works and the image loads on the public booking page
 - [ ] Production database doesn't expire (Render's free Postgres is deleted after 30 days, so use another provider)
 
 ## Email
 
 - [ ] SPF and DKIM pass at Gmail and Outlook; DMARC is aligned (header screenshots)
-- [ ] Bounces land in the Gmail inbox and the address is added under Email → Suppressions
+- [ ] Bounced addresses from Resend's log are added under Email → Suppressions
 - [ ] Booking confirmation, reminder, reschedule and cancel emails arrive
 
 ## Google

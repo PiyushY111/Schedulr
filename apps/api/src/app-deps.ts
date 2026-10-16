@@ -31,7 +31,7 @@ export interface AppDeps {
   background?: BackgroundTasks;
   /** Google OIDC client; tests inject one backed by a fake issuer. Defaults from GOOGLE_* env. */
   googleIdentity?: GoogleIdentityClient;
-  /** Media storage; tests inject FakeMedia. Defaults from CLOUDINARY_* env. */
+  /** File storage; tests inject FakeMedia. Defaults from STORAGE_* env. */
   media?: MediaPort;
   /** Where calendar-sync jobs go (the worker imports Google busy time). Defaults to `queues`. */
   calendarSyncQueue?: {

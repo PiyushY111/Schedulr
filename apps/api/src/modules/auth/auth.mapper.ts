@@ -4,7 +4,7 @@ import { isAdminAccount } from '../../lib/admin';
 
 import type { UserRecord } from './user.repository';
 
-/** Delivery URL for a stored avatar (MediaPort.deliveryUrl); null when media is not configured. */
+/** URL of a stored avatar (buildAvatarUrl); null when it cannot be served. */
 export type AvatarUrlFn = (publicId: string, version: number) => string | null;
 
 const avatarOf = (user: UserRecord, avatarUrl: AvatarUrlFn) =>

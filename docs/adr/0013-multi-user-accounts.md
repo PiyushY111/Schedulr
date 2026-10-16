@@ -54,7 +54,7 @@ We will allow any number of accounts:
 ## Consequences
 
 - Positive: the product is multi-user, and global operations data stays with the operator.
-- Negative: one Gmail mailbox (about 500 emails a day) is shared by every account. A few busy
+- Negative: one Resend account (100 emails a day on the free tier) is shared by every account. A few busy
   accounts can use up the day's quota, and all mail then waits until the next day. Watch it
   before inviting many users, and upgrade or switch provider when needed.
 - Negative: Google Calendar scopes for other people's accounts need Google's OAuth verification.

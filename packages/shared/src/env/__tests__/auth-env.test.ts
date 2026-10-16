@@ -27,9 +27,10 @@ const productionApiSource = {
   SNIPPET_SIGNING_SECRET: 'n'.repeat(32),
   EMAIL_UNSUBSCRIBE_SECRET: 'u'.repeat(32),
   TRUST_PROXY: '1',
-  CLOUDINARY_CLOUD_NAME: 'demo',
-  CLOUDINARY_API_KEY: '123456789012345',
-  CLOUDINARY_API_SECRET: 'cloudinary-secret',
+  STORAGE_ENDPOINT: 'https://s3.us-west-004.backblazeb2.com',
+  STORAGE_BUCKET: 'schedulr',
+  STORAGE_ACCESS_KEY_ID: 'key-id',
+  STORAGE_SECRET_ACCESS_KEY: 'key-secret',
   // A throwaway production keyring (never the dev key).
   TOKEN_ENCRYPTION_KEYS: `1:${Buffer.alloc(32, 7).toString('base64')}`,
 };
@@ -68,8 +69,9 @@ describe('apiEnvSchema — auth, Google and media vars', () => {
     expect(env.CSRF_SECRET).toBeUndefined();
     expect(env.TRUST_PROXY).toBe(1);
     expect(env.GOOGLE_CLIENT_ID).toBeUndefined();
-    expect(env.CLOUDINARY_CLOUD_NAME).toBeUndefined();
-    expect(env.CLOUDINARY_AVATAR_FOLDER).toBe('scheduler/avatars');
+    expect(env.STORAGE_ENDPOINT).toBeUndefined();
+    expect(env.STORAGE_REGION).toBe('auto');
+    expect(env.STORAGE_AVATAR_PREFIX).toBe('avatars');
   });
 
   it('treats empty values (KEY= in .env) as unset', () => {
@@ -78,14 +80,15 @@ describe('apiEnvSchema — auth, Google and media vars', () => {
       CSRF_SECRET: '',
       GOOGLE_CLIENT_ID: '',
       GOOGLE_CLIENT_SECRET: ' ',
-      CLOUDINARY_CLOUD_NAME: '',
-      CLOUDINARY_API_KEY: '',
-      CLOUDINARY_API_SECRET: '',
+      STORAGE_ENDPOINT: '',
+      STORAGE_BUCKET: '',
+      STORAGE_ACCESS_KEY_ID: '',
+      STORAGE_SECRET_ACCESS_KEY: '',
     });
 
     expect(env.CSRF_SECRET).toBeUndefined();
     expect(env.GOOGLE_CLIENT_SECRET).toBeUndefined();
-    expect(env.CLOUDINARY_API_SECRET).toBeUndefined();
+    expect(env.STORAGE_SECRET_ACCESS_KEY).toBeUndefined();
   });
 
   it('accepts a complete Google configuration', () => {
@@ -138,13 +141,20 @@ describe('apiEnvSchema — auth, Google and media vars', () => {
     expect(issueKeys(() => loadEnv(apiEnvSchema, source))).toEqual(['CSRF_SECRET']);
   });
 
-  it('rejects partial Cloudinary credentials (all or none)', () => {
-    const source = { ...devApiSource, CLOUDINARY_CLOUD_NAME: 'demo' };
+  it('rejects partial storage settings (all or none)', () => {
+    const source = { ...devApiSource, STORAGE_BUCKET: 'schedulr' };
 
     expect(issueKeys(() => loadEnv(apiEnvSchema, source))).toEqual([
-      'CLOUDINARY_API_KEY',
-      'CLOUDINARY_API_SECRET',
+      'STORAGE_ACCESS_KEY_ID',
+      'STORAGE_ENDPOINT',
+      'STORAGE_SECRET_ACCESS_KEY',
     ]);
+  });
+
+  it('rejects an avatar prefix that could escape its folder', () => {
+    const source = { ...devApiSource, STORAGE_AVATAR_PREFIX: '../avatars' };
+
+    expect(issueKeys(() => loadEnv(apiEnvSchema, source))).toEqual(['STORAGE_AVATAR_PREFIX']);
   });
 
   it('rejects ARGON2_MEMORY_KIB below the 1 MiB floor', () => {
@@ -184,18 +194,20 @@ describe('apiEnvSchema — auth, Google and media vars', () => {
       );
     });
 
-    it('requires Cloudinary credentials', () => {
+    it('requires the storage bucket', () => {
       const {
-        CLOUDINARY_CLOUD_NAME: _name,
-        CLOUDINARY_API_KEY: _key,
-        CLOUDINARY_API_SECRET: _secret,
+        STORAGE_ENDPOINT: _endpoint,
+        STORAGE_BUCKET: _bucket,
+        STORAGE_ACCESS_KEY_ID: _id,
+        STORAGE_SECRET_ACCESS_KEY: _secret,
         ...source
       } = productionApiSource;
 
       expect(issueKeys(() => loadEnv(apiEnvSchema, source))).toEqual([
-        'CLOUDINARY_API_KEY',
-        'CLOUDINARY_API_SECRET',
-        'CLOUDINARY_CLOUD_NAME',
+        'STORAGE_ACCESS_KEY_ID',
+        'STORAGE_BUCKET',
+        'STORAGE_ENDPOINT',
+        'STORAGE_SECRET_ACCESS_KEY',
       ]);
     });
 

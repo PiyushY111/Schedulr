@@ -71,9 +71,9 @@ model User {
   username          String     @unique @db.Citext
   name              String     @db.VarChar(80)
   bio               String?    @db.VarChar(500)
-  /// Cloudinary public_id; the avatar URL is derived in the mapper, never stored.
+  /// `<user id>/<uuid>.webp` in the storage bucket; the URL is derived in the mapper, never stored.
   avatarPublicId    String?    @map("avatar_public_id")
-  /// Cloudinary version, busts CDN caches.
+  /// Unix time of the upload.
   avatarVersion     Int?       @map("avatar_version")
   /// IANA zone (ADR 0002).
   timeZone          String     @default("UTC") @map("time_zone")

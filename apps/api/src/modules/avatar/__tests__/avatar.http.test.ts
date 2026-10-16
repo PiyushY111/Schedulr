@@ -1,4 +1,5 @@
 import { Redis } from 'ioredis';
+import sharp from 'sharp';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, inject } from 'vitest';
 
 import { createPrismaClient } from '@scheduler/db';
@@ -10,22 +11,36 @@ import type { AuthClient } from '../../../__tests__/auth-client';
 import { appWith, testEnv } from '../../../__tests__/helpers';
 import { createFakeMedia } from '../../../lib/media/fake-media';
 import type { FakeMedia } from '../../../lib/media/fake-media';
+import { CSRF_HEADER } from '../../../middleware/csrf';
 
 const EMAIL = 'jane@example.com';
 const PASSWORD = 'violet-teapot-orbit-42';
-const FOLDER = 'scheduler/test/avatars';
-const GOOD = { format: 'png', bytes: 200_000, width: 800, height: 800 };
+const PREFIX = 'test/avatars';
+const IP = '203.0.113.10';
+const API_URL = 'http://localhost:3100';
+const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 
 let prisma: PrismaClient;
 let redis: Redis;
 let media: FakeMedia;
 let userId: string;
+let png: Buffer;
 const app = () =>
-  appWith({ env: testEnv({ CLOUDINARY_AVATAR_FOLDER: FOLDER }), prisma, redis, media });
+  appWith({
+    env: testEnv({ STORAGE_AVATAR_PREFIX: PREFIX, API_PUBLIC_URL: API_URL }),
+    prisma,
+    redis,
+    media,
+  });
 
-beforeAll(() => {
+beforeAll(async () => {
   prisma = createPrismaClient({ url: inject('databaseUrl') });
   redis = new Redis(inject('redisUrl'));
+  png = await sharp({
+    create: { width: 800, height: 600, channels: 3, background: { r: 10, g: 120, b: 200 } },
+  })
+    .png()
+    .toBuffer();
 });
 
 afterAll(async () => {
@@ -48,147 +63,157 @@ async function owner(): Promise<AuthClient> {
   return client;
 }
 
-/** signature → (browser uploads to the provider) → complete */
-async function uploadAvatar(client: AuthClient, resource = GOOD) {
-  const signed = await client.post('/api/v1/me/avatar/signature');
-  const receipt = media.upload(String(signed.body.data.publicId), resource);
-  const completed = await client.post('/api/v1/me/avatar/complete', receipt);
-  return { signed, receipt, completed };
-}
+const upload = (client: AuthClient, body: Buffer = png, type = 'image/png') =>
+  client.agent
+    .put('/api/v1/me/avatar')
+    .set('X-Forwarded-For', IP)
+    .set(CSRF_HEADER, client.csrfToken)
+    .set('Content-Type', type)
+    .send(body);
 
-describe('POST /me/avatar/signature', () => {
-  it('returns a server-chosen public id under my folder, with signed upload params', async () => {
+const storedId = async () =>
+  (await prisma.user.findUniqueOrThrow({ where: { id: userId } })).avatarPublicId;
+
+describe('PUT /me/avatar', () => {
+  it('stores a re-encoded 512×512 WebP under my id and returns its URL', async () => {
     const client = await owner();
 
-    const res = await client.post('/api/v1/me/avatar/signature');
+    const res = await upload(client);
 
     expect(res.status).toBe(200);
-    expect(res.body.data.publicId).toMatch(
-      new RegExp(
-        `^${FOLDER}/${userId}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`,
-      ),
-    );
-    expect(res.body.data).toMatchObject({ allowedFormats: 'jpg,png,webp', overwrite: false });
-    expect(typeof res.body.data.signature).toBe('string');
-    expect(Math.abs(Number(res.body.data.timestamp) - Date.now() / 1000)).toBeLessThan(5);
+    const avatarId = await storedId();
+    expect(avatarId).toMatch(new RegExp(`^${userId}/${UUID}\\.webp$`));
+    expect(res.body.data.me.avatarUrl).toBe(`${API_URL}/api/v1/public/avatars/${String(avatarId)}`);
+    const stored = media.files.get(`${PREFIX}/${String(avatarId)}`);
+    expect(stored?.contentType).toBe('image/webp');
+    expect(await sharp(stored?.body).metadata()).toMatchObject({
+      format: 'webp',
+      width: 512,
+      height: 512,
+    });
+  });
+
+  it('replaces the previous avatar and deletes it from storage', async () => {
+    const client = await owner();
+    await upload(client);
+    const first = await storedId();
+
+    await upload(client);
+
+    expect(await storedId()).not.toBe(first);
+    expect(media.destroyed).toEqual([`${PREFIX}/${String(first)}`]);
+  });
+
+  it.each([
+    ['a non-image', Buffer.from('<svg onload="alert(1)"/>'), 'image/png'],
+    ['a GIF content type', Buffer.from('GIF89a'), 'image/gif'],
+    ['a JSON body', Buffer.from('{}'), 'application/json'],
+  ])('refuses %s and stores nothing', async (_label, body, type) => {
+    const client = await owner();
+
+    const res = await upload(client, body, type);
+
+    expect([400, 415]).toContain(res.status);
+    expect(res.body.error.code).toBe('UNSUPPORTED_MEDIA');
+    expect(media.files.size).toBe(0);
+    expect(await storedId()).toBeNull();
+  });
+
+  it('refuses a body over 5 MB with 413', async () => {
+    const client = await owner();
+
+    const res = await upload(client, Buffer.alloc(5 * 1024 * 1024 + 1));
+
+    expect(res.status).toBe(413);
+    expect(media.files.size).toBe(0);
+  });
+
+  it('answers 503 and keeps the old avatar when storage is down', async () => {
+    const client = await owner();
+    await upload(client);
+    const first = await storedId();
+    media.failNextPut();
+
+    const res = await upload(client);
+
+    expect(res.status).toBe(503);
+    expect(await storedId()).toBe(first);
+  });
+
+  it('needs the CSRF token', async () => {
+    const client = await owner();
+
+    const res = await client.agent
+      .put('/api/v1/me/avatar')
+      .set('X-Forwarded-For', IP)
+      .set('Content-Type', 'image/png')
+      .send(png);
+
+    expect(res.status).toBe(403);
   });
 
   it('is limited to 10 per hour', async () => {
     const client = await owner();
-    for (let i = 0; i < 10; i += 1) await client.post('/api/v1/me/avatar/signature');
+    for (let i = 0; i < 10; i += 1) await upload(client, Buffer.from('x'));
 
-    expect((await client.post('/api/v1/me/avatar/signature')).status).toBe(429);
+    expect((await upload(client)).status).toBe(429);
   });
 });
 
-describe('POST /me/avatar/complete', () => {
-  it('saves the avatar and returns me with the delivery URL; replaces and destroys the previous one', async () => {
+describe('GET /public/avatars/:userId/:file', () => {
+  it('serves the stored image to anyone, cacheable for good', async () => {
     const client = await owner();
-    const first = await uploadAvatar(client);
+    await upload(client);
+    const anonymous = await authClient(app(), '198.51.100.7');
 
-    const second = await uploadAvatar(client);
+    const res = await anonymous.get(`/api/v1/public/avatars/${String(await storedId())}`);
 
-    expect(first.completed.status).toBe(200);
-    expect(second.completed.body.data.me.avatarUrl).toBe(
-      `https://fake.invalid/avatars/v${String(second.receipt.version)}/${second.receipt.publicId}`,
-    );
-    const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
-    expect(user).toMatchObject({
-      avatarPublicId: second.receipt.publicId,
-      avatarVersion: second.receipt.version,
-    });
-    expect(media.destroyed).toEqual([first.receipt.publicId]);
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toBe('image/webp');
+    expect(res.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect((await sharp(res.body as Buffer).metadata()).format).toBe('webp');
   });
 
   it.each([
     [
-      'another user',
-      `${FOLDER}/00000000-0000-4000-8000-000000000000/7f7c2c1e-9a55-4d8e-9c0f-3a1b2c3d4e5f`,
+      'an unknown avatar',
+      `${'0'.repeat(8)}-0000-4000-8000-${'0'.repeat(12)}/${'1'.repeat(8)}-1111-4111-8111-${'1'.repeat(12)}.webp`,
     ],
-    ['a traversal', `${FOLDER}/USER/../other/7f7c2c1e-9a55-4d8e-9c0f-3a1b2c3d4e5f`],
-    ['another folder', `elsewhere/USER/7f7c2c1e-9a55-4d8e-9c0f-3a1b2c3d4e5f`],
-  ])('rejects a public id belonging to %s with 400', async (_label, template) => {
-    const client = await owner();
-    const publicId = template.replace('USER', userId);
-    const receipt = media.upload(publicId, GOOD);
+    ['a path trick', '..%2F..%2Fsecrets/x.webp'],
+    ['a non-avatar file name', `${'0'.repeat(8)}-0000-4000-8000-${'0'.repeat(12)}/index.html`],
+  ])('answers 404 for %s', async (_label, id) => {
+    const anonymous = await authClient(app(), '198.51.100.7');
 
-    const res = await client.post('/api/v1/me/avatar/complete', receipt);
+    const res = await anonymous.get(`/api/v1/public/avatars/${id}`);
 
-    expect(res.status).toBe(400);
-    expect(res.body.error.code).toBe('VALIDATION_FAILED');
-  });
-
-  it('rejects a forged response signature', async () => {
-    const client = await owner();
-    const signed = await client.post('/api/v1/me/avatar/signature');
-    const receipt = media.upload(String(signed.body.data.publicId), GOOD);
-
-    const res = await client.post('/api/v1/me/avatar/complete', {
-      ...receipt,
-      signature: 'f'.repeat(64),
-    });
-
-    expect(res.status).toBe(400);
-    expect(res.body.error.code).toBe('VALIDATION_FAILED');
-  });
-
-  it('rejects an upload finished more than 10 minutes ago', async () => {
-    const client = await owner();
-    const signed = await client.post('/api/v1/me/avatar/signature');
-    const publicId = String(signed.body.data.publicId);
-    media.upload(publicId, GOOD);
-    const staleVersion = Math.floor(Date.now() / 1000) - 11 * 60;
-
-    const res = await client.post(
-      '/api/v1/me/avatar/complete',
-      media.receiptFor(publicId, staleVersion),
-    );
-
-    expect(res.status).toBe(400);
-    expect(res.body.error.code).toBe('VALIDATION_FAILED');
-  });
-
-  it.each([
-    ['a PDF', { ...GOOD, format: 'pdf' }],
-    ['a 6 MB file', { ...GOOD, bytes: 6 * 1024 * 1024 }],
-    ['a 64×64 image', { ...GOOD, width: 64, height: 64 }],
-    ['a 9000×9000 image', { ...GOOD, width: 9000, height: 9000 }],
-  ])('refuses %s with 400 UNSUPPORTED_MEDIA and destroys it', async (_label, resource) => {
-    const client = await owner();
-
-    const { completed, receipt } = await uploadAvatar(client, resource);
-
-    expect(completed.status).toBe(400);
-    expect(completed.body.error.code).toBe('UNSUPPORTED_MEDIA');
-    expect(media.destroyed).toEqual([receipt.publicId]);
-    expect(
-      (await prisma.user.findUniqueOrThrow({ where: { id: userId } })).avatarPublicId,
-    ).toBeNull();
+    expect(res.status).toBe(404);
   });
 });
 
 describe('DELETE /me/avatar', () => {
-  it('destroys the avatar and clears it', async () => {
+  it('deletes the avatar from storage and clears it', async () => {
     const client = await owner();
-    const { receipt } = await uploadAvatar(client);
+    await upload(client);
+    const avatarId = await storedId();
 
     const res = await client.delete('/api/v1/me/avatar');
 
     expect(res.status).toBe(200);
     expect(res.body.data.me.avatarUrl).toBeNull();
-    expect(media.destroyed).toEqual([receipt.publicId]);
+    expect(media.destroyed).toEqual([`${PREFIX}/${String(avatarId)}`]);
   });
 
-  it('keeps the avatar (503) when media storage cannot delete it, so nothing stays public unreferenced', async () => {
+  it('keeps the avatar (503) when storage cannot delete it, so nothing stays stored unreferenced', async () => {
     const client = await owner();
-    const { receipt } = await uploadAvatar(client);
+    await upload(client);
+    const avatarId = await storedId();
     media.failNextDestroy();
 
     const res = await client.delete('/api/v1/me/avatar');
 
     expect(res.status).toBe(503);
-    const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
-    expect(user.avatarPublicId).toBe(receipt.publicId);
+    expect(await storedId()).toBe(avatarId);
   });
 
   it('is fine without an avatar', async () => {
@@ -197,16 +222,29 @@ describe('DELETE /me/avatar', () => {
     expect((await client.delete('/api/v1/me/avatar')).status).toBe(200);
     expect(media.destroyed).toEqual([]);
   });
+
+  it('clears an avatar from an earlier provider without touching storage', async () => {
+    const client = await owner();
+    await prisma.user.update({
+      where: { id: userId },
+      data: { avatarPublicId: 'scheduler/avatars/old/abc', avatarVersion: 1 },
+    });
+
+    const res = await client.delete('/api/v1/me/avatar');
+
+    expect(res.status).toBe(200);
+    expect(media.destroyed).toEqual([]);
+  });
 });
 
 describe('public profile', () => {
   it('shows the avatar URL', async () => {
     const client = await owner();
-    const { receipt } = await uploadAvatar(client);
+    await upload(client);
     const { username } = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
 
     const res = await client.get(`/api/v1/public/users/${username}`);
 
-    expect(res.body.data.avatarUrl).toContain(receipt.publicId);
+    expect(res.body.data.avatarUrl).toContain(String(await storedId()));
   });
 });

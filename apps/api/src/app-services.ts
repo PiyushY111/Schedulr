@@ -24,6 +24,7 @@ import type {
   NotificationsQueueLike,
 } from '@scheduler/jobs';
 import { toIsoUtc } from '@scheduler/scheduling';
+import { buildAvatarUrl } from '@scheduler/shared';
 import { createTokenCipher, parseKeyring } from '@scheduler/shared/crypto';
 import type { ApiEnv } from '@scheduler/shared/env';
 
@@ -35,9 +36,9 @@ import type { Clock } from './lib/clock';
 import { isSecureCookieEnv } from './lib/cookies';
 import { NotFoundError } from './lib/errors';
 import type { Logger } from './lib/logger';
-import { createCloudinaryMedia } from './lib/media/cloudinary-media';
 import { createFakeMedia } from './lib/media/fake-media';
 import type { MediaPort } from './lib/media/media-port';
+import { createS3Media } from './lib/media/s3-media';
 import { createPasswordHasher } from './lib/password';
 import { createLimiter } from './lib/rate-limit/limiter';
 import { createTurnstileVerifier } from './lib/turnstile';
@@ -284,20 +285,23 @@ export interface AppServices {
 }
 
 /**
- * Cloudinary when configured (production requires it: env schema); otherwise an in-memory
- * FakeMedia, so development and tests run without an account (avatar uploads cannot complete).
+ * The S3-compatible bucket when configured (production requires it: env schema); otherwise
+ * in-memory storage, so development and tests run without one (uploads are lost on restart).
  */
 export function selectMedia(env: ApiEnv, logger: Logger): MediaPort {
-  const { CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET } = env;
-  if (CLOUDINARY_CLOUD_NAME && CLOUDINARY_API_KEY && CLOUDINARY_API_SECRET) {
-    return createCloudinaryMedia({
-      cloudName: CLOUDINARY_CLOUD_NAME,
-      apiKey: CLOUDINARY_API_KEY,
-      apiSecret: CLOUDINARY_API_SECRET,
+  const { STORAGE_ENDPOINT, STORAGE_BUCKET, STORAGE_ACCESS_KEY_ID, STORAGE_SECRET_ACCESS_KEY } =
+    env;
+  if (STORAGE_ENDPOINT && STORAGE_BUCKET && STORAGE_ACCESS_KEY_ID && STORAGE_SECRET_ACCESS_KEY) {
+    return createS3Media({
+      endpoint: STORAGE_ENDPOINT,
+      region: env.STORAGE_REGION,
+      bucket: STORAGE_BUCKET,
+      accessKeyId: STORAGE_ACCESS_KEY_ID,
+      secretAccessKey: STORAGE_SECRET_ACCESS_KEY,
     });
   }
   if (env.NODE_ENV === 'development') {
-    logger.warn('Cloudinary is not configured: using FakeMedia, avatar uploads will not work');
+    logger.warn('File storage is not configured: avatars are kept in memory until restart');
   }
   return createFakeMedia();
 }
@@ -487,7 +491,7 @@ export function buildServices(deps: AppDeps): AppServices {
   });
   const media = deps.media ?? selectMedia(env, logger);
   const views = createUserViews(
-    (publicId, version) => media.deliveryUrl(publicId, version),
+    (avatarId) => buildAvatarUrl(env.API_PUBLIC_URL, avatarId),
     env.ADMIN_EMAILS,
   );
 
@@ -858,7 +862,7 @@ export function buildServices(deps: AppDeps): AppServices {
       media,
       users,
       profiles,
-      folder: env.CLOUDINARY_AVATAR_FOLDER,
+      prefix: env.STORAGE_AVATAR_PREFIX,
       logger,
     }),
     background,

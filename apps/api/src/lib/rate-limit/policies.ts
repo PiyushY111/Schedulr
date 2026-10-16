@@ -37,6 +37,8 @@ export const POLICIES = {
   authGoogleStartIp: policy('auth-google-start-ip', 20, 15 * MINUTE_MS, 'closed'),
 
   publicProfileIp: policy('public-profile-ip', 120, MINUTE_MS, 'open'),
+  /** Avatar images: browsers cache them for good, so repeats are rare. */
+  publicAvatarIp: policy('public-avatar-ip', 300, MINUTE_MS, 'open'),
   /** The limit comes from PUBLIC_SLOTS_RATE_LIMIT_PER_MIN (Phase 4); 60 by default. */
   publicSlotsIp: policy('public-slots-ip', 60, MINUTE_MS, 'open'),
   /** Soft holds: stops one visitor from holding a whole calendar. */

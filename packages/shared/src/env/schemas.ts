@@ -74,10 +74,11 @@ export const baseEnvSchema = z.object({
   REDIS_URL: redisUrl,
 });
 
-const CLOUDINARY_CREDENTIALS = [
-  'CLOUDINARY_CLOUD_NAME',
-  'CLOUDINARY_API_KEY',
-  'CLOUDINARY_API_SECRET',
+const STORAGE_SETTINGS = [
+  'STORAGE_ENDPOINT',
+  'STORAGE_BUCKET',
+  'STORAGE_ACCESS_KEY_ID',
+  'STORAGE_SECRET_ACCESS_KEY',
 ] as const;
 
 const apiEnvObject = baseEnvSchema.extend({
@@ -125,11 +126,21 @@ const apiEnvObject = baseEnvSchema.extend({
   GOOGLE_CLIENT_SECRET: optional(z.string()),
   GOOGLE_REDIRECT_URI: optional(httpUrl),
 
-  // Avatars (Cloudinary): credentials all or none; FakeMedia outside production when absent
-  CLOUDINARY_CLOUD_NAME: optional(z.string()),
-  CLOUDINARY_API_KEY: optional(z.string()),
-  CLOUDINARY_API_SECRET: optional(z.string()),
-  CLOUDINARY_AVATAR_FOLDER: z.string().min(1).default('scheduler/avatars'),
+  /**
+   * File storage: any S3-compatible bucket (Backblaze B2, Cloudflare R2, AWS S3). The bucket stays
+   * private; the API serves avatars itself. All four settings or none; in-memory storage outside
+   * production when absent. Region: `auto` for R2, the endpoint's region for B2 (`us-west-004`).
+   */
+  STORAGE_ENDPOINT: optional(httpUrl),
+  STORAGE_REGION: z.string().min(1).default('auto'),
+  STORAGE_BUCKET: optional(z.string()),
+  STORAGE_ACCESS_KEY_ID: optional(z.string()),
+  STORAGE_SECRET_ACCESS_KEY: optional(z.string()),
+  /** Key prefix for avatars, so one bucket can hold several environments. */
+  STORAGE_AVATAR_PREFIX: z
+    .string()
+    .regex(/^[a-z0-9-]+(?:\/[a-z0-9-]+)*$/)
+    .default('avatars'),
 
   // Public slots (Phase 4): cache freshness and per-IP limit
   SLOTS_CACHE_TTL_SEC: z.coerce.number().int().min(1).max(3600).default(60),
@@ -185,12 +196,12 @@ function refineGoogle(env: ApiEnvShape, ctx: z.RefinementCtx): void {
   }
 }
 
-function refineCloudinary(env: ApiEnvShape, ctx: z.RefinementCtx): void {
-  const missing = CLOUDINARY_CREDENTIALS.filter((key) => env[key] === undefined);
-  const partial = missing.length > 0 && missing.length < CLOUDINARY_CREDENTIALS.length;
+function refineStorage(env: ApiEnvShape, ctx: z.RefinementCtx): void {
+  const missing = STORAGE_SETTINGS.filter((key) => env[key] === undefined);
+  const partial = missing.length > 0 && missing.length < STORAGE_SETTINGS.length;
   if (!partial && !(missing.length > 0 && env.NODE_ENV === 'production')) return;
 
-  const message = partial ? 'Set every Cloudinary credential, or none' : 'Required in production';
+  const message = partial ? 'Set every storage setting, or none' : 'Required in production';
   for (const key of missing) ctx.addIssue({ code: 'custom', path: [key], message });
 }
 
@@ -229,7 +240,7 @@ export const apiEnvSchema = apiEnvObject
   .superRefine(refineUnsubscribeSecret)
   .superRefine(refineSessions)
   .superRefine(refineGoogle)
-  .superRefine(refineCloudinary)
+  .superRefine(refineStorage)
   .superRefine(refineApiProduction)
   .superRefine(refineTokenKeys)
   .superRefine(refineCalendar)
@@ -322,6 +333,13 @@ export const mailerEnvSchema = baseEnvSchema
         code: 'custom',
         path: ['BREVO_API_KEY'],
         message: 'Required when MAIL_DELIVERY_MODE is brevo',
+      });
+    }
+    if (env.MAIL_DELIVERY_MODE === 'resend' && env.RESEND_API_KEY === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['RESEND_API_KEY'],
+        message: 'Required when MAIL_DELIVERY_MODE is resend',
       });
     }
     if ((env.SMTP_RELAY_USER === undefined) !== (env.SMTP_RELAY_PASS === undefined)) {

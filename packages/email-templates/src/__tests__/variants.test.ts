@@ -104,10 +104,10 @@ describe('optional content', () => {
   it('shows the host avatar as an https image with alt text', async () => {
     const { html } = await renderTemplate('booking.confirmed.invitee', {
       ...meeting,
-      hostAvatarUrl: 'https://res.cloudinary.com/demo/avatar.png',
+      hostAvatarUrl: 'https://schedulr.example.com/api/v1/public/avatars/u/a.webp',
     });
 
-    expect(html).toMatch(/<img[^>]+alt="Asha Rao"[^>]+src="https:\/\/res\.cloudinary\.com/);
+    expect(html).toMatch(/<img[^>]+alt="Asha Rao"[^>]+src="https:\/\/schedulr\.example\.com/);
   });
 
   it('uses a 12-hour clock when asked', async () => {
