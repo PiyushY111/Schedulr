@@ -10,7 +10,7 @@ datasource db {
   provider = "postgresql"
 }
 
-/// A BullMQ job that exhausted its retries (or had an unrecoverable payload). Written by server/worker.
+/// A BullMQ job that exhausted its retries (or had an unrecoverable payload). Written by apps/worker.
 model DeadLetterJob {
   id           String   @id @default(uuid()) @db.Uuid
   queue        String
@@ -28,8 +28,8 @@ model DeadLetterJob {
 }
 
 // --- Phase 2: owner account ---------------------------------------------------------------
-// Raw SQL in migration *_single_owner_index (not expressible in Prisma): at most one OWNER row,
-// username format check, bio length check.
+// Raw SQL in migration *_single_owner_index: username format check, bio length check. Its
+// one-OWNER index was dropped by *_multi_user (2026-10-16): every account owns its own page.
 
 enum UserRole {
   OWNER // CO_HOST added in Phase 13
@@ -81,6 +81,9 @@ model User {
   weekStart         WeekStart  @default(MONDAY) @map("week_start")
   timeFormat        TimeFormat @default(H24) @map("time_format")
   role              UserRole   @default(OWNER)
+  /// Multi-user (2026-10-16): the operator. Set for ADMIN_EMAILS once verified; opens the
+  /// Email section and Bull Board, and receives delivery alerts.
+  isAdmin           Boolean    @default(false) @map("is_admin")
   /// Phase 9 D4: "pause all bookings" — while set, the slot engine offers nothing.
   bookingsPausedAt  DateTime?  @map("bookings_paused_at") @db.Timestamptz(3)
   /// Phase 9: ISO 3166-1 alpha-2 of the last holiday import (the yearly job re-imports it).
@@ -660,7 +663,7 @@ model GlobalRule {
   id        String         @id @default(uuid()) @db.Uuid
   ownerId   String         @map("owner_id") @db.Uuid
   type      GlobalRuleType
-  /// Validated by shared/shared globalRuleSchema (M4); never trusted raw.
+  /// Validated by packages/shared globalRuleSchema (M4); never trusted raw.
   config    Json
   active    Boolean        @default(true)
   position  Int            @default(0)
@@ -882,7 +885,7 @@ model EmailMessage {
   toEmail          String        @map("to_email") @db.Citext
   toName           String?       @map("to_name")
   fromEmail        String        @map("from_email")
-  /// Display name of the From header (`Asha Rao via Scheduler`); null = the default sender name.
+  /// Display name of the From header (`Asha Rao via Schedulr`); null = the default sender name.
   fromName         String?       @map("from_name")
   /// Invitee mail → the owner's address; owner mail → the invitee's.
   replyTo          String?       @map("reply_to") @db.Citext
@@ -1384,7 +1387,7 @@ model PollOption {
   @@map("poll_options")
 }
 
-/// One voter per email per poll (D4); not in the BUILD_PLAN table, needed for edit links.
+/// One voter per email per poll (D4); needed for vote edit links.
 model PollVoter {
   id            String    @id @default(uuid()) @db.Uuid
   pollId        String    @map("poll_id") @db.Uuid
