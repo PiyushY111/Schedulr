@@ -40,24 +40,23 @@ async function sqlStateOf(promise: Promise<unknown>): Promise<string | undefined
 
 const CHECK_VIOLATION = '23514';
 
-describe('single owner', () => {
-  it('rejects a second OWNER with a unique violation (P2002)', async () => {
-    // Arrange
+describe('many owners (multi-user, 2026-10-16)', () => {
+  it('allows any number of OWNER accounts (the single-owner index is gone)', async () => {
+    await insertUser();
     await insertUser();
 
-    // Act
-    const second = insertUser();
-
-    // Assert
-    await expect(second).rejects.toMatchObject({ code: 'P2002' });
-    expect(await prisma.user.count()).toBe(1);
+    expect(await prisma.user.count()).toBe(2);
   });
 
-  it('lets exactly one of two concurrent owner inserts win', async () => {
-    const results = await Promise.allSettled([insertUser(), insertUser()]);
+  it('keeps emails and usernames unique across accounts (P2002)', async () => {
+    const first = await insertUser();
 
-    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
-    expect(await prisma.user.count()).toBe(1);
+    await expect(insertUser({ email: first.email })).rejects.toMatchObject({ code: 'P2002' });
+    await expect(insertUser({ username: first.username })).rejects.toMatchObject({ code: 'P2002' });
+  });
+
+  it('starts every account as a non-admin', async () => {
+    expect((await insertUser()).isAdmin).toBe(false);
   });
 });
 

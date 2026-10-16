@@ -6,7 +6,7 @@ import { startRedis } from './containers';
 import './global-setup';
 
 /**
- * Vitest globalSetup for suites that need only Redis (e.g. `server/cache`): one container, no
+ * Vitest globalSetup for suites that need only Redis (e.g. `packages/cache`): one container, no
  * Postgres. Provides `inject('redisUrl')`. Use `globalSetup: ['@scheduler/testing/redis-setup']`.
  */
 export default async function setup(project: TestProject): Promise<() => Promise<void>> {

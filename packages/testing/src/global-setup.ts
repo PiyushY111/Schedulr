@@ -5,7 +5,7 @@ import { loadEnv, testEnvSchema } from '@scheduler/shared/env';
 import { startPostgres, startRedis } from './containers';
 
 // Consumers declare the same keys against their own vitest copy (pnpm may install one per peer set),
-// e.g. server/api/src/types/testing.d.ts.
+// e.g. apps/api/src/types/testing.d.ts.
 declare module 'vitest' {
   export interface ProvidedContext {
     databaseUrl: string;

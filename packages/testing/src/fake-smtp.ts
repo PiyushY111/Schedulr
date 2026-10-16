@@ -30,6 +30,8 @@ export interface FakeSmtpOptions {
   rcpt?: (recipient: string) => { code: number; message: string } | null;
   /** Hold DATA for this long before answering (lock / graceful-shutdown tests). */
   dataDelayMs?: number;
+  /** Require AUTH with these credentials (needs `tls`: AUTH is only offered after STARTTLS). */
+  auth?: { user: string; pass: string };
 }
 
 const OK: SmtpScript = () => ({ code: 250, message: '2.0.0 OK queued' });
@@ -46,14 +48,29 @@ export async function startFakeSmtp({
   script = OK,
   rcpt,
   dataDelayMs = 0,
+  auth,
 }: FakeSmtpOptions = {}): Promise<FakeSmtp> {
   const received: ReceivedMessage[] = [];
   let connections = 0;
   const sockets = new Map<number, Socket>();
   const server = new SMTPServer({
-    authOptional: true,
-    disabledCommands: tls ? ['AUTH'] : ['AUTH', 'STARTTLS'],
+    authOptional: auth === undefined,
+    disabledCommands: [
+      ...(tls ? [] : ['STARTTLS']),
+      ...(auth === undefined || !tls ? ['AUTH'] : []),
+    ],
     logger: false,
+    onAuth(credentials, _session, callback) {
+      const ok =
+        auth !== undefined &&
+        credentials.username === auth.user &&
+        credentials.password === auth.pass;
+      if (ok) {
+        callback(null, { user: credentials.username });
+        return;
+      }
+      callback(smtpError(535, '5.7.8 Username and Password not accepted'));
+    },
     onConnect(_session, callback) {
       connections += 1;
       callback();

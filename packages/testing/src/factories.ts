@@ -6,7 +6,7 @@ import type { Prisma, PrismaClient, User } from '@scheduler/db';
 
 /**
  * Cheap argon2id parameters so tests stay fast. Production parameters come from
- * `ARGON2_MEMORY_KIB` (server/api); hashes made here still verify there because argon2
+ * `ARGON2_MEMORY_KIB` (apps/api); hashes made here still verify there because argon2
  * encodes its parameters in the hash string.
  */
 export const TEST_ARGON2_OPTIONS = {
@@ -66,7 +66,9 @@ export async function createOwner(
   prisma: PrismaClient,
   overrides: Partial<UserFixture> = {},
 ): Promise<CreatedOwner<string | null>> {
-  const { password, ...data } = { ...buildUser(), ...overrides };
+  // Verified by default (multi-user: only verified accounts have a public page); pass
+  // `emailVerifiedAt: null` for an account that has not confirmed its email yet.
+  const { password, ...data } = { ...buildUser(), emailVerifiedAt: new Date(), ...overrides };
   const passwordHash = password === null ? null : await argon2.hash(password, TEST_ARGON2_OPTIONS);
   const user = await prisma.user.create({ data: { ...data, passwordHash, role: 'OWNER' } });
   return { user, password };

@@ -123,6 +123,8 @@ export function createSlotHold(
       startUtc,
       endUtc: new Date(startUtc.getTime() + durationMin * MINUTE_MS),
       expiresAt: new Date(startUtc.getTime() + 24 * HOUR_MS),
+      // The app stamps holds from its own clock (releasedAt too); never mix in the DB clock.
+      createdAt: new Date(),
       ...overrides,
     },
   });
