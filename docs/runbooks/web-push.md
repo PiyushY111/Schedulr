@@ -1,6 +1,6 @@
 # Runbook: browser notifications (Web Push, VAPID)
 
-The owner gets a browser notification for a new, rescheduled or cancelled booking (Phase 10 M4).
+The owner gets a browser notification for a new, rescheduled or cancelled booking.
 The worker signs each push with a VAPID key pair (RFC 8292) and sends it to the browser vendor's
 push service (FCM for Chrome/Edge, Mozilla autopush for Firefox, Apple for Safari). Each browser's
 subscription is stored in `push_subscriptions` and is tied to the public key it was created with.
@@ -35,8 +35,8 @@ Then deploy both.
 4. Revoke the permission in the browser's site settings, then trigger another push. The push service
    answers 410, and the worker deletes the subscription (it disappears from **Devices**).
 
-The service worker is `client/web/public/push-sw.js`, served with `Cache-Control: no-cache` and
-registered with scope `/app/`. CSP must allow `worker-src 'self'` (already in the Phase 8 policy).
+The service worker is `apps/web/public/push-sw.js`, served with `Cache-Control: no-cache` and
+registered with scope `/app/`. CSP must allow `worker-src 'self'` (already in the policy).
 
 ## 3. Rotating the VAPID keys
 

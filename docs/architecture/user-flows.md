@@ -1,38 +1,37 @@
 # User flows
 
-The six core flows, as Mermaid diagrams (GitHub renders them inline). Each step names the phase from [BUILD_PLAN.md](../BUILD_PLAN.md) that builds it. Screens referenced here are listed in [screens.md](./screens.md).
+The core flows as Mermaid diagrams (GitHub renders them inline). Screens referenced here are
+listed in [screens.md](./screens.md).
 
-Status today (Phase 1): only the background-job flow (6) exists in code. Flows 1–5 are the target behaviour for later phases.
+## 1. Sign-up and first run
 
-## 1. Owner first-run
-
-Signup is only possible while the instance has no owner (Phase 2). The rest of first-run spans Phases 2, 3 and 5.
+Anyone can sign up unless the operator sets `SIGNUP_MODE=closed`. The booking page goes live once
+the account's email is verified.
 
 ```mermaid
 flowchart TD
-    start(["Visit instance URL"]) --> root["/ redirects to /app"]
-    root --> guard{"Signed in?"}
+    start(["Visit /"]) --> guard{"Signed in?"}
     guard -- "yes" --> dash["Dashboard"]
-    guard -- "no" --> login["/auth/login"]
-    login --> hasOwner{"Owner exists?"}
-    hasOwner -- "yes" --> signin["Sign in with password or Google"]
+    guard -- "no" --> landing["Landing page"]
+    landing --> hasAccount{"Has an account?"}
+    hasAccount -- "yes" --> signin["/auth/login - password or Google"]
     signin --> dash
-    hasOwner -- "no" --> signup["/auth/signup - create owner account"]
-    signup --> verify["Verify email via link - Mailpit in dev"]
+    hasAccount -- "no" --> signup["/auth/signup - bot-checked"]
+    signup --> verify["Verify email via link"]
     verify --> profile["Settings - Profile: username, name, avatar, time zone"]
-    profile --> google["Integrations - connect Google Calendar - Phase 5"]
-    google --> event["Create first event type - Phase 3"]
+    profile --> google["Integrations - connect Google Calendar"]
+    google --> event["Create first event type"]
     event --> ready(["Public page live at /username"])
-    signup -. "owner already exists" .-> blocked["Redirect to login: this site already has an owner"]
+    signup -. "sign-up closed" .-> blocked["Redirect to login with a notice"]
 ```
 
-| Step                       | Phase | Notes                                                                           |
-| -------------------------- | ----- | ------------------------------------------------------------------------------- |
-| `/` redirect, `/app` guard | 1, 2  | Redirect exists today; the route guard (`/auth/login?next=`) arrives in Phase 2 |
-| Signup, verify, login      | 2     | argon2id, Redis sessions, double-submit CSRF, lockout; dev emails go to Mailpit |
-| Profile                    | 2     | Username 3–30 chars, reserved words rejected, live availability check           |
-| Connect Google             | 5     | OAuth with offline access and PKCE; tokens encrypted with AES-256-GCM           |
-| First event type           | 3     | Default schedule seeded Mon–Fri 09:00–17:00                                     |
+| Step                   | Notes                                                                       |
+| ---------------------- | --------------------------------------------------------------------------- |
+| `/app` guard           | Anonymous visitors go to `/auth/login?next=` and come back after signing in |
+| Sign-up, verify, login | argon2id, sessions, double-submit CSRF, lockout, bot check on sign-up       |
+| Profile                | Username 3–30 chars, reserved words rejected, live availability check       |
+| Connect Google         | OAuth with offline access and PKCE; tokens encrypted with AES-256-GCM       |
+| First event type       | A default schedule is created: Mon–Fri 09:00–17:00                          |
 
 ## 2. Event setup
 
@@ -43,22 +42,22 @@ flowchart TD
     details --> sched["Scheduling tab: pick schedule, window, notice, slot step, buffers"]
     sched --> limits["Limits tab: daily and weekly limits, reschedule and cancel policy"]
     limits --> invitee["Invitee options: guests, redirect URL, time zone mode"]
-    invitee --> loc["Location: in person, phone, link, Google Meet - Phase 5"]
-    loc --> questions["Booking questions - Phase 6"]
+    invitee --> loc["Location: in person, phone, link, Google Meet"]
+    loc --> questions["Booking questions"]
     questions --> avail{"Schedule fits?"}
     avail -- "no" --> editSched["Availability: weekly hours and date overrides"]
     editSched --> preview
-    avail -- "yes" --> preview["Availability preview - Phase 4"]
+    avail -- "yes" --> preview["Availability preview"]
     preview --> share(["Copy link /username/event-slug"])
 ```
 
-- Phase 3 builds the list, editor tabs, schedules and overrides; invalid setting combinations are rejected by the same Zod schema on web and API.
-- Phase 4 adds the owner preview page that runs the real slot engine.
-- Phase 12 adds the Share & embed panel (embed code, QR code, Open Graph image) after "Copy link".
+- Invalid setting combinations are rejected by the same Zod schema on the web and the API.
+- The preview page runs the real slot engine, so it shows exactly what invitees will see.
 
 ## 3. Invitee booking
 
-Built in Phase 6 on top of the Phase 4 slot engine and Phase 5 calendar writer. Emails go through the MailerPort (dev adapter until Phase 7 replaces it with the own engine).
+Built on the slot engine and the Google Calendar writer; emails go through the app's own email
+engine.
 
 ```mermaid
 sequenceDiagram
@@ -101,12 +100,12 @@ sequenceDiagram
 ```
 
 - Retrying the same `Idempotency-Key` replays the original response instead of creating a second booking.
-- Phase 8 adds Turnstile and a honeypot to the form, and rate limits on every public route.
-- Owner confirmation email and reminders (default 24 h and 1 h before) are Phase 7.
+- The form passes the bot guard (Turnstile, honeypot, timing), and every public route is rate-limited.
+- The host gets a confirmation email too; reminders go out 24 h and 1 h before by default.
 
 ## 4. Reschedule or cancel via manage link
 
-Manage tokens are stored hashed (Phase 6). Reminder moves and removals are Phase 7.
+Manage tokens are stored hashed. Reminders move with a reschedule and are removed on cancel.
 
 ```mermaid
 flowchart TD
@@ -131,12 +130,11 @@ flowchart TD
 ```
 
 - A reschedule never loses or duplicates a slot: the old and new slots change in one transaction under the exclusion constraint.
-- Phase 10 adds owner-initiated "request reschedule", which emails the invitee a fresh manage link.
-- Phase 13 adds cancel-one or cancel-all for recurring series, and waitlist claim links when a slot frees up.
+- The host can send a "request reschedule" email, which gives the invitee a fresh link to pick a new time.
 
 ## 5. Email lifecycle
 
-Every email is a stored `EmailMessage` whose status changes are written as `EmailEvent` rows (Phase 7). The main path is queued, sending, then sent; 4xx replies are deferred and retried for up to 72 h, 5xx replies bounce, and bounced or complained addresses are suppressed before any future send.
+Every email is a stored `EmailMessage` whose status changes are written as `EmailEvent` rows. The main path is queued, sending, then sent; 4xx replies are deferred and retried for up to 72 h, 5xx replies bounce, and bounced or complained addresses are suppressed before any future send.
 
 ```mermaid
 stateDiagram-v2
@@ -162,21 +160,18 @@ stateDiagram-v2
     SUPPRESSED_ADDRESS --> [*]
 ```
 
-| Rule                                                                            | Source                                                   |
-| ------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| Suppression checked before every send                                           | BUILD_PLAN Phase 7                                       |
-| 4xx retried up to 72 h, 5xx bounced                                             | BUILD_PLAN Phase 7                                       |
-| Redis lock prevents duplicate sends                                             | BUILD_PLAN Phase 7                                       |
-| Retry spacing 5 min, 15 min, 30 min, 1 h, 2 h, 4 h, then every 8 h, ±10% jitter | Phase 7 implementation plan (M4); planned, not yet built |
-| Bounces and complaints flag `Booking.emailIssue`                                | BUILD_PLAN Phase 7                                       |
-| Forced hard bounce suppressed within a minute                                   | BUILD_PLAN Phase 7 exit check                            |
+- Suppression is checked before every send.
+- 4xx replies are retried for up to 72 h; 5xx replies bounce.
+- A Redis lock prevents duplicate sends.
+- Retry spacing: 5 min, 15 min, 30 min, 1 h, 2 h, 4 h, then every 8 h, with ±10% jitter.
+- Bounces and complaints flag `Booking.emailIssue`, which shows on the host's booking.
 
 - SMTP retries are driven by the engine's own schedule (`nextAttemptAt`), not by the BullMQ attempt count in flow 6.
-- Phase 10 adds the message log with per-message timeline, resend, and "remove from suppression".
+- Admins see the message log with each message's timeline, resend, and "remove from suppression".
 
 ## 6. Background jobs
 
-This flow exists today. Shared contracts live in `server/jobs`; the runtime is `server/worker`.
+Shared contracts live in `packages/jobs`; the runtime is `apps/worker`.
 
 ```mermaid
 flowchart TD
@@ -199,18 +194,77 @@ flowchart TD
     pg --> purge["Daily 03:00 UTC purge removes rows older than 30 days"]
 ```
 
-| Setting                  | Value                                                                                          | Source                                     |
-| ------------------------ | ---------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| Attempts                 | 5                                                                                              | `server/jobs/src/defaults.ts`              |
-| Backoff                  | Exponential, base delay 1000 ms (BullMQ: base × 2^(attempt−1))                                 | `server/jobs/src/defaults.ts`              |
-| Completed retention      | 1 day, max 1000 jobs                                                                           | `server/jobs/src/defaults.ts`              |
-| Failed retention (Redis) | 7 days                                                                                         | `server/jobs/src/defaults.ts`              |
-| Key prefix               | `scheduler`                                                                                    | `server/jobs/src/defaults.ts`              |
-| Worker concurrency       | 5 (default)                                                                                    | `server/worker/src/worker-factory.ts`      |
-| Dead-letter trigger      | Unrecoverable error, or `attemptsMade >= attempts`                                             | `server/worker/src/worker-factory.ts`      |
-| Dead-letter storage      | `DeadLetterJob` upsert on (queue, jobId); DB write failure is logged, not rethrown             | `server/worker/src/dead-letter.ts`         |
-| Repeatable jobs          | `maintenance:heartbeat` every 5 min; `maintenance:purge-dead-letters` daily 03:00 UTC, 30 days | `server/worker/src/schedulers/register.ts` |
+| Setting                  | Value                                                                                          | Source                                   |
+| ------------------------ | ---------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| Attempts                 | 5                                                                                              | `packages/jobs/src/defaults.ts`          |
+| Backoff                  | Exponential, base delay 1000 ms (BullMQ: base × 2^(attempt−1))                                 | `packages/jobs/src/defaults.ts`          |
+| Completed retention      | 1 day, max 1000 jobs                                                                           | `packages/jobs/src/defaults.ts`          |
+| Failed retention (Redis) | 7 days                                                                                         | `packages/jobs/src/defaults.ts`          |
+| Key prefix               | `scheduler`                                                                                    | `packages/jobs/src/defaults.ts`          |
+| Worker concurrency       | 5 (default)                                                                                    | `apps/worker/src/worker-factory.ts`      |
+| Dead-letter trigger      | Unrecoverable error, or `attemptsMade >= attempts`                                             | `apps/worker/src/worker-factory.ts`      |
+| Dead-letter storage      | `DeadLetterJob` upsert on (queue, jobId); DB write failure is logged, not rethrown             | `apps/worker/src/dead-letter.ts`         |
+| Repeatable jobs          | `maintenance:heartbeat` every 5 min; `maintenance:purge-dead-letters` daily 03:00 UTC, 30 days | `apps/worker/src/schedulers/register.ts` |
 
-- Queues today: `email`, `reminders`, `calendar-sync`, `calendar-write`, `maintenance` (`server/jobs/src/names.ts`). Only `maintenance` has job schemas in Phase 1; later phases add jobs to the others.
+- Queues (`packages/jobs/src/names.ts`): `email`, `reminders`, `calendar-sync`, `calendar-write`, `maintenance`, `domain-events` (the booking outbox), `email-delivery` and `email-domain` (consumed by the mailer), and `notifications` (browser push).
 - Bull Board is mounted by the API at `/admin/queues`.
-- Reminder jobs (Phase 7) use deterministic job IDs so they can be moved on reschedule and removed on cancel; a recovery job restores missing reminders after restarts.
+- Reminder jobs use deterministic job IDs so they can be moved on reschedule and removed on cancel; a recovery job restores missing reminders after restarts.
+
+## 7. Single-use links and one-off meetings
+
+The link token is stored hashed for lookup and encrypted so the owner can copy it again. A one-off meeting is a single-use link over a hidden event type that carries its custom title, duration and location ([ADR-0011](../adr/0011-hidden-event-types-for-one-offs-and-polls.md)).
+
+```mermaid
+flowchart TD
+    owner["Owner creates a link or a one-off"] --> url["/l/token"]
+    url --> state{"Link state?"}
+    state -- "used / expired / revoked" --> gone["410 page: ask for a new link"]
+    state -- "active" --> slots["Event slots, limited to the link's dates or windows"]
+    slots --> book["POST /public/bookings with the link token"]
+    book --> tx["Booking transaction: consume the link atomically"]
+    tx --> first{"First to consume it?"}
+    first -- "no" --> used["410 LINK_USED"]
+    first -- "yes" --> done["Normal booking: emails, calendar, reminders, manage link"]
+```
+
+- Reschedules go through the manage link and keep the link's dates or windows. Cancelling does not reopen the link.
+
+## 8. Poll lifecycle
+
+```mermaid
+flowchart TD
+    create["Owner creates a poll: 3-10 free times, deadline, optional holds"] --> holds{"Hold times?"}
+    holds -- "yes" --> held["Durable holds hide the times until the deadline"]
+    holds -- "no" --> open
+    held --> open["/p/token open for votes"]
+    open --> vote["Voter: Yes / If needed / No per time, name and email"]
+    vote --> edit["Edit link emailed and shown; voter can change answers until it closes"]
+    open --> deadline["Deadline: reminders before, auto-close at it"]
+    open --> finalize["Owner picks a time and attendees"]
+    deadline --> finalize
+    finalize --> check{"Time still free?"}
+    check -- "no" --> conflict["409: poll stays open, holds kept"]
+    check -- "yes" --> booking["One booking via the normal booking service"]
+    booking --> release["Holds released"]
+    booking --> mails["Attendees get the invite; other voters get 'Time chosen'"]
+```
+
+- Finalize runs once: concurrent finalizes produce exactly one booking, the rest get 409 `POLL_FINALIZED`.
+
+## 9. Shared-availability snippet
+
+```mermaid
+flowchart TD
+    pick["Owner picks 3-5 free times, optional 24 h holds"] --> copy["Email-safe HTML + text copied to the clipboard"]
+    copy --> paste["Owner pastes it into their own email"]
+    paste --> click["Invitee clicks a time: /q/token (HMAC-signed)"]
+    click --> verify{"Signature, expiry, snippet state"}
+    verify -- "invalid" --> invalid["'This link is no longer valid' + event link"]
+    verify -- "taken / past / used / revoked" --> fallback["Next free times of the event + 'See all times'"]
+    verify -- "available" --> confirm["Prefilled confirm step"]
+    confirm --> book["POST /public/bookings with the snippet token"]
+    book --> result["Booking; its hold consumed, sibling holds released, snippet marked booked"]
+```
+
+- `GET /public/q/:token` is read-only, so mail scanners that open every link cannot book or consume a hold.
+- Holds, polls and bookings share one per-host lock ([ADR-0012](../adr/0012-advisory-lock-for-holds-and-bookings.md)).

@@ -1,4 +1,4 @@
-# Google Calendar and Meet (Phase 5)
+# Google Calendar and Meet
 
 The owner connects one or more Google accounts from **Integrations**. Busy events block slots, and
 bookings are written to one destination calendar, with a Google Meet link when the event type's
@@ -9,7 +9,7 @@ location is Google Meet.
 1. In the same project as Google sign-in (`docs/runbooks/google-oauth.md`), enable the
    **Google Calendar API**.
 2. OAuth consent screen: keep it in **Testing** and add the owner's Google account as a test user
-   (the calendar scopes are sensitive; publishing needs Google verification, Phase 8).
+   (the calendar scopes are sensitive; publishing needs Google verification).
 3. Add these scopes to the consent screen:
    - `openid`, `email`
    - `https://www.googleapis.com/auth/calendar.calendarlist.readonly`
@@ -45,14 +45,14 @@ Seeded events count after the next import ("Refresh now").
 
 ## 4. How it works
 
-| Piece                                                                           | Where                                                   |
-| ------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| Connect / callback / disconnect (PKCE, single-use state, scope check)           | `server/api/src/modules/integrations/oauth.service.ts`  |
-| Tokens: AES-256-GCM, bound to row and field (AAD), refreshed under a Redis lock | `server/integrations/src/google-oauth/token-manager.ts` |
-| Calendar list sync, 90-day import, 10-minute refresh                            | `server/worker/src/processors/calendar-sync/`           |
-| Busy time for slots (toggles at query time, FreeBusy when stale)                | `server/api/src/modules/availability/busy-source.ts`    |
-| Writing bookings (idempotent event id, Meet, invites off by default)            | `server/worker/src/processors/calendar-write/`          |
-| Sync strategy and Phase 9 plan                                                  | `docs/adr/0010-google-calendar-sync-strategy.md`        |
+| Piece                                                                           | Where                                                     |
+| ------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| Connect / callback / disconnect (PKCE, single-use state, scope check)           | `apps/api/src/modules/integrations/oauth.service.ts`      |
+| Tokens: AES-256-GCM, bound to row and field (AAD), refreshed under a Redis lock | `packages/integrations/src/google-oauth/token-manager.ts` |
+| Calendar list sync, 90-day import, 10-minute refresh                            | `apps/worker/src/processors/calendar-sync/`               |
+| Busy time for slots (toggles at query time, FreeBusy when stale)                | `apps/api/src/modules/availability/busy-source.ts`        |
+| Writing bookings (idempotent event id, Meet, invites off by default)            | `apps/worker/src/processors/calendar-write/`              |
+| Sync strategy                                                                   | `docs/adr/0010-google-calendar-sync-strategy.md`          |
 
 ## 5. Manual checks with a real account
 

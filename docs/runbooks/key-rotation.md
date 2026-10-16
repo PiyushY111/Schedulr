@@ -22,7 +22,7 @@ encrypted with. Old keys keep working until every row has moved to the new one.
    active connections move within a day).
 4. Confirm nothing uses the old key:
    `SELECT count(*) FROM calendar_connections WHERE encrypted_refresh_token LIKE 'v1.%';`
-   (Phase 15 adds a command that re-encrypts every row eagerly.)
+   (A command that re-encrypts every row at once is on the roadmap.)
 5. When the count is 0, remove `1:<old>` from `TOKEN_ENCRYPTION_KEYS` and deploy again.
 
 ## Never

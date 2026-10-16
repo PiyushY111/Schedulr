@@ -17,7 +17,7 @@ same `singleEvents`/`showDeleted` parameters it was issued for.
    to 90 days ahead and replaces the calendar's busy blocks in that window in one transaction.
    It runs on connect, every 10 minutes (`calendar-sync:refresh-all`), on "Refresh now", and when a
    calendar starts blocking time. The single entry point is `importCalendarWindow()`
-   (`server/worker/src/processors/calendar-sync/full-import.ts`).
+   (`apps/worker/src/processors/calendar-sync/full-import.ts`).
 2. **Stale fallback.** A calendar not imported in the last 20 minutes (or never) is asked through
    FreeBusy for the requested range (1.5 s timeout, cached 2 minutes); on failure the stored blocks
    are used. FreeBusy already ignores free events and cannot apply the "ignore declined" toggle.

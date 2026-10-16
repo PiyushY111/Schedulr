@@ -1,7 +1,7 @@
 # Runbook: email delivery alerts
 
 The worker rolls up delivery numbers every 15 minutes (`maintenance:email-stats-rollup`) and then
-checks the rules below (Phase 10 M7). An alert opens once per problem. The owner gets a browser push and an
+checks the rules below. An alert opens once per problem. The owner gets a browser push and an
 email (ALERT mail, never held back by warm-up), and critical alerts show a banner on every page.
 A problem is notified at most every 6 hours, but an escalation from warning to critical is notified
 straight away. An alert resolves after two clean checks in a row (about 30 minutes).
@@ -42,11 +42,11 @@ least 100 delivered.
    it is throttling you; the mailer backs off on its own.
 2. Many providers at once usually means the mailer host cannot reach port 25, or DNS is failing.
    Check the mailer logs and `nc -vz gmail-smtp-in.l.google.com 25` from the host.
-3. During warm-up (M10) deferrals to the next day are expected and do not count as failures.
+3. During warm-up, deferrals to the next day are expected and do not count as failures.
 
 ## blocklist
 
-**Fires when** the latest blocklist check (M9) finds the sending IP listed on a zone.
+**Fires when** the latest blocklist check finds the sending IP listed on a zone.
 
 1. The row's detail in Email → Domain names the reason the list gave (e.g. `SBL (spam source)`,
    `PBL`) and links its delisting page. Open it for the IP or domain and read the full reason. A
@@ -58,13 +58,13 @@ least 100 delivered.
 
 ## dkim-failure
 
-**Fires when** more than 2% of messages in the last 3 days of DMARC reports (M10) failed DKIM, or
+**Fires when** more than 2% of messages in the last 3 days of DMARC reports failed DKIM, or
 the live DKIM self-check finds the published key does not match the signing key.
 
 1. Run `pnpm --filter @scheduler/mailer cli domain:check <domain>` and compare the `dkim` and `self-test`
    lines with the DNS record (see [email-domain.md](email-domain.md)).
 2. After a key rotation, the old selector must stay published until mail signed with it has been
-   delivered (M9 handles this; check the selector in the failing reports).
+   delivered (DKIM rotation handles this; check the selector in the failing reports).
 
 ## dns-misconfigured
 

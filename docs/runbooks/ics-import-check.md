@@ -8,16 +8,16 @@ Calendar clients decide on their own what to do with it:
 - **METHOD** is `REQUEST` for a new or moved booking and `CANCEL` for a cancellation.
 
 Automated tests already check that two parsers (`ical.js` and `node-ical`) read the same UID,
-SEQUENCE, times and METHOD (`server/integrations/src/ical/__tests__/ics-parser-compat.test.ts`).
+SEQUENCE, times and METHOD (`packages/integrations/src/ical/__tests__/ics-parser-compat.test.ts`).
 This check covers what tests cannot: how the real clients behave. Run it once per release that
-changes `server/integrations/src/ical/`, and whenever a client update is suspected.
+changes `packages/integrations/src/ical/`, and whenever a client update is suspected.
 
 ## Files
 
 Use either source:
 
 - **Fixtures** (fixed times, no setup):
-  `server/integrations/src/ical/__tests__/__fixtures__/{create,reschedule,cancel}.ics`.
+  `packages/integrations/src/ical/__tests__/__fixtures__/{create,reschedule,cancel}.ics`.
   The tests regenerate them. After an intended change, review the diff and commit them.
 - **Real emails** (`pnpm dev`, Mailpit on <http://localhost:8025>):
   1. Book a time on your own page.
@@ -51,7 +51,7 @@ Known client behaviour to note, not to fix:
 
 - Google's file import ignores `METHOD:CANCEL` and does not delete events. Cancellations reach
   Google users through the email invitation (open it in Gmail) or through the owner's connected
-  calendar (Phase 5 writer).
+  calendar (the calendar writer).
 - Outlook may ask to accept the update. Accepting must replace the event.
 
 ## Results

@@ -25,7 +25,7 @@ Use separate folders per environment through `CLOUDINARY_AVATAR_FOLDER` (dev: `s
 
 Also set **Settings → Upload → Maximum image file size** to 5 MB (or below). The upload signature can't cap the size, and the API only checks it after the file is stored.
 
-**Known gap (follow-up):** uploads whose `complete` is never called, and avatars whose destroy fails during a replace, stay in Cloudinary unreferenced. A periodic sweeper will remove assets under the folder that no user references. It needs Cloudinary credentials in the worker, so it's tracked as a follow-up rather than built in M9.
+**Known gap (follow-up):** uploads whose `complete` is never called, and avatars whose destroy fails during a replace, stay in Cloudinary unreferenced. A periodic sweeper will remove assets under the folder that no user references. It needs Cloudinary credentials in the worker, so it's tracked as a follow-up.
 
 ## 2. Configure the API
 
@@ -58,7 +58,7 @@ Set all three credentials or none; the env schema enforces this, and production 
 
 On success the previous avatar is destroyed (best effort).
 
-CSP (Phase 8, `phase-8/m00-security-headers.md`) allows `img-src https://res.cloudinary.com` and `connect-src https://api.cloudinary.com`.
+The CSP allows `img-src https://res.cloudinary.com` and `connect-src https://api.cloudinary.com`.
 
 ## 4. Troubleshooting
 

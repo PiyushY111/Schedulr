@@ -1,6 +1,6 @@
 # Runbook: email open/click tracking and body retention
 
-Phase 10 M8. Tracking is optional and off by default. Email bodies are deleted after a set number
+Tracking is optional and off by default. Email bodies are deleted after a set number
 of days.
 
 ## How tracking works

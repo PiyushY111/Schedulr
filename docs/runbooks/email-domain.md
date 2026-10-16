@@ -1,6 +1,6 @@
 # Runbook: setting up a sending domain
 
-The app sends its own email (Phase 7): `server/mailer` signs every message with DKIM and delivers it
+The app sends its own email: `apps/mailer` signs every message with DKIM and delivers it
 straight to each recipient's MX from one static IP. Receivers trust that mail only when DNS says
 this IP and this key may send for the domain. This runbook takes a new domain from nothing to
 `domain:check` all green, then proves delivery in real inboxes (verification log at the end).
@@ -22,7 +22,7 @@ Examples use `example.com`, mailer IP `203.0.113.10` and mailer host `mail.examp
   STARTTLS: `MAILER_TLS_CERT` / `MAILER_TLS_KEY` (PEM paths).
 - **A clean IP.** Before the first send, look the IP up on
   [Spamhaus](https://check.spamhaus.org/) (ZEN) and [Barracuda](https://www.barracudacentral.org/lookups).
-  If it is listed, ask the provider for another IP. Phase 10 automates this check.
+  If it is listed, ask the provider for another IP. The mailer also checks this daily (section 12).
 - **Mailer env** (on the host, and wherever you run the CLI):
 
   | Variable                                                  | Value                                                                  |
@@ -75,7 +75,7 @@ What to publish:
 | DKIM                     | `s2026a._domainkey.example.com` | TXT  | `v=DKIM1; k=rsa; p=<key>`                                                      |
 | DKIM (optional)          | `s2026e._domainkey.example.com` | TXT  | `v=DKIM1; k=ed25519; p=<key>`                                                  |
 | DMARC                    | `_dmarc.example.com`            | TXT  | `v=DMARC1; p=none; rua=mailto:dmarc@bounce.example.com; adkim=s; aspf=r; fo=1` |
-| TLS-RPT (Phase 10 M9)    | `_smtp._tls.example.com`        | TXT  | `v=TLSRPTv1; rua=mailto:tlsrpt@bounce.example.com`                             |
+| TLS-RPT                  | `_smtp._tls.example.com`        | TXT  | `v=TLSRPTv1; rua=mailto:tlsrpt@bounce.example.com`                             |
 | MTA-STS (optional, §11)  | `_mta-sts.example.com`          | TXT  | `v=STSv1; id=<policy id>`                                                      |
 
 Notes:
@@ -90,7 +90,7 @@ Notes:
 - **Long DKIM keys:** the CLI prints the TXT value as several quoted strings of at most 255
   characters. Most DNS panels accept the whole value pasted at once and split it themselves. In a
   zone file, paste the quoted strings as printed. Never add spaces inside the key.
-- **`rua` mailbox (Phase 10 M9/M10):** DMARC aggregate and TLS-RPT reports go to `dmarc@` /
+- **`rua` mailbox:** DMARC aggregate and TLS-RPT reports go to `dmarc@` /
   `tlsrpt@` the bounce domain, whose MX is the mailer. The bounce listener accepts both. DMARC
   reports are parsed and shown under Email → Domain → DMARC (§13). TLS-RPT reports are only logged
   for now.
@@ -124,9 +124,9 @@ Overall: PASS
 | `dmarc`                  | `_dmarc` has `v=DMARC1` and a `p=` policy. `p=none` becomes a warning 30 days after warm-up start.                                                       |
 | `mx`                     | an MX of the return-path domain resolves to the mailer IP                                                                                                |
 | `ptr`                    | the PTR of the IP is `MAILER_HELO_HOSTNAME`, and that name's A record is the IP (forward-confirmed)                                                      |
-| `spf` (M9 additions)     | fails on more than 10 DNS lookups (counted through nested `include:`/`redirect=`), an include loop, or an include without an SPF record                  |
-| `dkim` (M9 additions)    | fails when an RSA key is published with another `k=`; warns on an RSA key under 2048 bits; quoted, split TXT strings are accepted                        |
-| `dmarc` (M9 additions)   | warns without `rua=` or when `rua` leaves out `dmarc@<bounce domain>`; fails when an external `rua` domain lacks `<domain>._report._dmarc.<rua domain>`  |
+| `spf`                    | fails on more than 10 DNS lookups (counted through nested `include:`/`redirect=`), an include loop, or an include without an SPF record                  |
+| `dkim`                   | fails when an RSA key is published with another `k=`; warns on an RSA key under 2048 bits; quoted, split TXT strings are accepted                        |
+| `dmarc`                  | warns without `rua=` or when `rua` leaves out `dmarc@<bounce domain>`; fails when an external `rua` domain lacks `<domain>._report._dmarc.<rua domain>`  |
 | `mta-sts`                | `_mta-sts` TXT with `id=`, the policy fetched over strict HTTPS (no redirects, ≤ 64 KB), `mx:` covering every live MX, `max_age` ≥ 1 day. Missing → warn |
 | `tls-rpt`                | `_smtp._tls` TXT `v=TLSRPTv1` with a `rua=`. Missing → warn                                                                                              |
 | `dkim-rotation`          | only during a rotation: warn while the new key waits for DNS, pass on the run that activates it (§10)                                                    |
@@ -167,7 +167,7 @@ sent there. A complaint suppresses the recipient (`COMPLAINED` event, suppressio
 
 ## 6. Warm-up: what to expect
 
-A new IP has no reputation. Since Phase 10 M10 the mailer caps sends **per provider group**
+A new IP has no reputation. The mailer caps sends **per provider group**
 (Gmail, Outlook, Yahoo, Apple, others) per UTC day. Day 1 is the UTC day of `warmupStartedAt`
 (set by `domain:add`). The default ramp:
 
@@ -232,7 +232,7 @@ delivered late still goes out, so keep the stop short). To keep the mailer runni
 nothing (e.g. while investigating), set `MAIL_DELIVERY_MODE=relay` with `SMTP_RELAY_HOST` pointing
 at a sink such as Mailpit.
 
-**Rotate the DKIM key** (manual until Phase 10):
+**Rotate the DKIM key by hand** (prefer the automated rotation in section 10):
 
 1. Stop the mailer.
 2. Note the domain's `warmup_started_at`, then delete the row:
@@ -250,7 +250,7 @@ If a key leaked, publish the old selector as revoked (`v=DKIM1; p=`) instead of 
 `email_domains`: keep the old key id in the mailer's keyring until the domain row is re-added with
 the new active key.
 
-## 9. Deliverability verification (Phase 7 M9)
+## 9. Deliverability verification
 
 Do this once for the first domain, and again after any change to the mailer host or DNS.
 
@@ -312,8 +312,7 @@ Do this once for the first domain, and again after any change to the mailer host
 Pass criteria: Gmail and Outlook.com both `spf=pass dkim=pass dmarc=pass` and in the inbox (Gmail
 Primary or Updates, Outlook Inbox not Junk); invites render and cancel; both bounce paths
 suppress in under 60 s; a second send to a bounced address is `SUPPRESSED` without an SMTP
-connection. Move anything that fails and cannot be fixed now to Phase 8 (hardening) or Phase 10
-(email tooling).
+connection. Record anything that fails and can't be fixed now as a follow-up.
 
 ### Verification log
 
@@ -337,7 +336,7 @@ Fill in one row per provider per run. Paste the raw `Authentication-Results` hea
 (paste here)
 ```
 
-## 10. DKIM rotation (Phase 10 M9)
+## 10. DKIM rotation
 
 Rotate yearly, or right away if a private key may have leaked. Nothing fails in between: the old
 key stays published and valid for 7 days after the switch.
@@ -359,7 +358,7 @@ key stays published and valid for 7 days after the switch.
 To stop a rotation before it activates, `POST …/dkim/rotate/cancel` deletes the pending key, and
 you can delete its TXT record. Only one rotation can wait at a time.
 
-## 11. MTA-STS (Phase 10 M9)
+## 11. MTA-STS
 
 MTA-STS makes other servers deliver **to** this domain over verified TLS only. It's optional
 hardening. Missing setup is only a warning.
@@ -376,7 +375,7 @@ hardening. Missing setup is only a warning.
 4. Leave `mode: testing` for at least 14 days and read the TLS-RPT reports. Then switch to
    `enforce`, which is the same call with a new `id=`.
 
-## 12. Blocklists (Phase 10 M9)
+## 12. Blocklists
 
 Every day at 05:30 UTC the mailer looks up `MAILER_PUBLIC_IP` on `zen.spamhaus.org`,
 `b.barracudacentral.org`, `bl.spamcop.net` and `psbl.surriel.com`, and each domain on
@@ -390,10 +389,10 @@ Every day at 05:30 UTC the mailer looks up `MAILER_PUBLIC_IP` on `zen.spamhaus.o
 
 Spamhaus refuses queries from big public resolvers. Set `DNSBL_RESOLVER` to a resolver of your own
 (for example the VPS provider's, or a local unbound), or set `SPAMHAUS_DQS_KEY` (free Data Query
-Service account). Then queries go to `<key>.zen.dq.spamhaus.net`. A `fail` row raises the M7
+Service account). Then queries go to `<key>.zen.dq.spamhaus.net`. A `fail` row raises the
 `blocklist:<zone>` alert ([alerts.md](alerts.md#blocklist)). `unknown` never does.
 
-## 13. DMARC aggregate reports (Phase 10 M10)
+## 13. DMARC aggregate reports
 
 Receivers mail one report a day to `dmarc@<bounce domain>`. The mailer:
 
@@ -411,6 +410,6 @@ Email → Domain → DMARC shows the last 30 days:
   checks flagged as likely spoofing;
 - the reports received.
 
-The M7 `dkim_failure` alert counts only rows from our own IP when the worker has
+The `dkim_failure` alert counts only rows from our own IP when the worker has
 `MAILER_PUBLIC_IP`, so spoofers can't trigger it. Rejected reports appear in the mailer log as
 `dmarc.rejected` with the reason.

@@ -5,14 +5,15 @@
 
 ## Context
 
-The system has several deployables (`client/web`, `server/api`, `server/worker`, `server/mailer`,
-`client/embed`) that share Zod schemas, types, the env loader, job contracts, and the Prisma client.
+The system has several deployables (`apps/web`, `apps/api`, `apps/worker`, `apps/mailer`,
+and a planned embed script) that share Zod schemas, types, the env loader, job contracts, and the Prisma client.
 One strict TypeScript codebase with shared types is a build-plan requirement, and a fresh clone must
 be running in under five minutes.
 
 ## Decision
 
-- Use pnpm workspaces (`pnpm-workspace.yaml` includes `client/*`, `server/*` and `shared/*`) with the
+- Use pnpm workspaces (`pnpm-workspace.yaml` includes `apps/*`, `packages/*` and `e2e`; they started as
+  `client/*`, `server/*` and `shared/*` and moved on 2026-10-16) with the
   `@scheduler/*` scope and `workspace:*` dependencies.
 - Use Turborepo (`turbo.json`) to run `build`, `lint`, `typecheck`, `test`, and `test:coverage`
   with `dependsOn: ["^build"]` and caching; `dev` is uncached and persistent.

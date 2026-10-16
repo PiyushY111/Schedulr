@@ -1,0 +1,122 @@
+# Deploying to production
+
+Schedulr runs at `https://schedulr.piyushydv.com` on Render. Everything is free except the API
+service, which needs a paid instance (Starter) because Gmail SMTP uses port 587 and Render's free
+plan blocks outbound mail ports. The whole setup is described in [`render.yaml`](../../render.yaml);
+the values you fill in are listed in `.env.production` (git-ignored).
+
+| Piece                 | Where                              | Notes                                                                                     |
+| --------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------- |
+| Web app               | Render static site `scheduler-web` | Never sleeps. Forwards `/api/*` to the API (same origin)                                  |
+| API + worker + mailer | Render web service `scheduler-api` | One container, three processes ([`infra/render/start.mjs`](../../infra/render/start.mjs)) |
+| Redis                 | Render Key Value `scheduler-redis` | Not persistent; reminders are rebuilt from Postgres on boot                               |
+| Postgres              | Neon free                          | Render's free Postgres is deleted after 30 days                                           |
+| Email                 | Gmail SMTP (`smtp.gmail.com:587`)  | Needs a paid `scheduler-api` plan: Render free blocks outbound SMTP ports                 |
+
+## 1. Accounts (once)
+
+1. **Neon**: create a project in the region nearest the Render region. Copy two URLs: the
+   **pooled** one (`DATABASE_URL`) and the **direct** one (`MIGRATE_DATABASE_URL`, also
+   `BACKUP_DATABASE_URL`). Note the Postgres major version; it goes in `PG_MAJOR` (step 4).
+2. **Gmail**: turn on 2-Step Verification, create an App password (`SMTP_RELAY_PASS`), and add
+   `schedulr@piyushydv.com` under Settings → Accounts → _Send mail as_. Switch `scheduler-api` to a
+   paid instance (Starter): the free plan blocks outbound port 587, so no mail would leave.
+3. **Google Cloud**: create an OAuth client (Web). Register both redirect URIs:
+   - `https://schedulr.piyushydv.com/api/v1/auth/google/callback`
+   - `https://schedulr.piyushydv.com/api/v1/integrations/google/callback`
+
+   Set the consent screen to **In production**, and put the privacy URL
+   `https://schedulr.piyushydv.com/privacy` on it. Other people connecting their calendars
+   need Google's OAuth verification. Until it's done they see an "unverified app" warning, and
+   Google allows at most 100 users (see ADR-0013).
+
+4. **Cloudflare Turnstile** (free): add a widget for `schedulr.piyushydv.com` → site and secret keys.
+5. **Cloudinary** (free): cloud name, API key and secret (avatars).
+6. **Token key**: `openssl rand -base64 32`, then set `TOKEN_ENCRYPTION_KEYS=1:<that value>`. Keep
+   a copy offline: without it, stored Google tokens and DKIM keys can't be decrypted.
+
+## 2. Create the services
+
+Render dashboard → **New → Blueprint** → this repo. Render reads `render.yaml`, creates the three
+services, and asks for every `sync: false` value from step 1. It generates the other secrets
+itself.
+
+Set `ADMIN_EMAILS` to your own address. Once that account's email is verified, it can open the
+Email section and Bull Board. `SIGNUP_MODE` is `open`; set it to `closed` to stop new
+sign-ups.
+
+For the static site, also set `VITE_OPERATOR_NAME` (your name) and `VITE_CONTACT_EMAIL` (shown on
+`/privacy` and `/terms`).
+
+## 3. DNS (wherever `piyushydv.com` is managed)
+
+| Record | Name       | Value                                                                                      |
+| ------ | ---------- | ------------------------------------------------------------------------------------------ |
+| CNAME  | `schedulr` | `scheduler-web.onrender.com` (Render shows the exact target under _Custom domains_)        |
+| TXT    | `@`        | SPF for `piyushydv.com` including Google: `v=spf1 include:_spf.google.com ~all`            |
+| TXT    | `_dmarc`   | `v=DMARC1; p=none; rua=mailto:<your address>` (move to `p=quarantine` after 2 clean weeks) |
+
+Render issues the HTTPS certificate once the CNAME resolves.
+
+## 4. GitHub settings
+
+Repository → Settings → Environments → **production**. Add these secrets:
+
+| Secret                   | Value                                                      |
+| ------------------------ | ---------------------------------------------------------- |
+| `RENDER_DEPLOY_HOOK_API` | `scheduler-api` → Settings → Deploy Hook                   |
+| `RENDER_DEPLOY_HOOK_WEB` | `scheduler-web` → Settings → Deploy Hook                   |
+| `BACKUP_DATABASE_URL`    | Neon direct URL                                            |
+| `BACKUP_PASSPHRASE`      | a long random passphrase; keep it in your password manager |
+
+Also add the repository variable `PG_MAJOR` = Neon's Postgres major version.
+
+## 5. Keep it awake
+
+Free web services sleep after 15 idle minutes, and reminders don't fire while asleep. Add a free
+[UptimeRobot](https://uptimerobot.com) HTTP monitor on
+`https://scheduler-api.onrender.com/ready` every 5 minutes, with alerts to your email. One
+always-on service uses about 744 of the 750 free instance hours a month.
+
+## Deploying
+
+Push to `main`. When CI is green, `.github/workflows/deploy.yml` triggers both deploy hooks and
+waits until `/api/v1/meta` reports the new commit. Migrations run at container start
+(`start.mjs`); a failing migration stops the start, and Render keeps the previous version
+serving.
+
+## Rollback
+
+Render dashboard → `scheduler-api` (and/or `scheduler-web`) → **Events** → **Rollback** on the
+last good deploy. A rollback does not undo migrations, so keep migrations backward-compatible
+(add columns first, remove them in a later deploy).
+
+## Restore
+
+1. Actions → **Backup** → pick a run → download the artifact.
+2. Decrypt and unpack:
+   `openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in scheduler-YYYYMMDD.dump.gz.enc -pass pass:'<passphrase>' | gunzip > scheduler.dump`
+3. Restore into a **new** Neon branch or database first, never straight over production:
+   `pg_restore --no-owner --no-privileges --dbname "<target direct URL>" scheduler.dump`
+4. Check it (owner can sign in, bookings are there). Then point `DATABASE_URL` and
+   `MIGRATE_DATABASE_URL` at it and redeploy.
+5. Neon's free plan also keeps a short point-in-time history: for a mistake made minutes ago,
+   restoring a branch there is faster.
+
+Do one practice restore before launch and note the time it took.
+
+## Memory
+
+The free instance has 512 MB. `start.mjs` caps the heaps: API 176 MB, worker 128 MB, mailer 96 MB.
+If Render reports out-of-memory restarts, lower them with `API_HEAP_MB`, `WORKER_HEAP_MB` and
+`MAILER_HEAP_MB`, or move to the Starter plan.
+
+## Known limits of the free setup
+
+- About 0.1 CPU: pages are slower than on a paid instance.
+- Gmail sends at most about 500 emails a day, shared by every account (multi-user, ADR-0013).
+- Bounces aren't fed back automatically (no inbound SMTP); they arrive in the Gmail inbox, so suppress
+  addresses from the app's Email → Suppressions page if needed.
+- Google push sync is off, so calendar changes arrive on the periodic sync (minutes, not
+  seconds).
+- No staging environment; test locally and in CI.

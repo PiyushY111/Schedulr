@@ -1,86 +1,75 @@
 # Design tokens
 
-`client/ui/src/styles/tokens.css` is the implementation, and this document describes it. If the two disagree, the CSS wins: update this file in the same change that edits the tokens.
+`packages/ui/src/styles/tokens.css` is the implementation, and this document describes it. If the two disagree, the CSS wins: update this file in the same change that edits the tokens.
 
 ## Where tokens live
 
 | File                                                   | Role                                                                                                                                                                                 |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `client/ui/src/styles/tokens.css`                      | Raw CSS custom properties: colors for `:root` (light) and `.dark`, plus `--radius` and its steps                                                                                     |
-| `client/ui/src/styles/globals.css`                     | `@import 'tailwindcss'`, imports `tokens.css`, maps tokens into Tailwind v4 with `@theme inline` (`--color-*`, `--radius-*`), base layer sets border, body background and text color |
-| `client/web/src/index.css`                             | One line: `@import '@scheduler/ui/styles.css'`                                                                                                                                       |
+| `packages/ui/src/styles/tokens.css`                    | Raw CSS custom properties: colors for `:root` (light) and `.dark`, plus `--radius` and its steps                                                                                     |
+| `packages/ui/src/styles/globals.css`                   | `@import 'tailwindcss'`, imports `tokens.css`, maps tokens into Tailwind v4 with `@theme inline` (`--color-*`, `--radius-*`), base layer sets border, body background and text color |
+| `apps/web/src/index.css`                               | One line: `@import '@scheduler/ui/styles.css'`                                                                                                                                       |
 | Tailwind v4 defaults (`tailwindcss@4.3.3` `theme.css`) | Everything not overridden: typography, spacing, shadows, easing, breakpoints                                                                                                         |
 
 Components use the semantic utilities (`bg-background`, `text-muted-foreground`, `ring-ring`, `rounded-lg` …), never raw color values.
 
 ## Theming
 
-- Three modes: light, dark, system. `ThemeProvider` (`client/web/src/lib/theme.tsx`) stores the choice in `localStorage` key `theme` and toggles the `dark` class on `<html>`; system mode follows `prefers-color-scheme` live.
-- `client/web/public/theme-init.js` runs before the app bundle and applies the class early, so there is no light flash on dark-mode loads.
+- Three modes: light, dark, system. `ThemeProvider` (`apps/web/src/lib/theme.tsx`) stores the choice in `localStorage` key `theme` and toggles the `dark` class on `<html>`; system mode follows `prefers-color-scheme` live.
+- `apps/web/public/theme-init.js` runs before the app bundle and applies the class early, so there is no light flash on dark-mode loads.
 - `globals.css` declares `@custom-variant dark (&:where(.dark, .dark *));`, so Tailwind's `dark:` utilities (theme toggle icon swap, the dashboard's `dark:text-emerald-400`) follow the same `.dark` class as the token colors, not the OS setting.
 
 ## Color
 
-Values are transcribed from `tokens.css` (OKLCH). Hex is the computed sRGB equivalent, for reference only. All colors except `destructive` are neutral (chroma 0).
+"Calm & focused" (UI revamp, 2026-10-16): warm paper, deep ink and one electric-blue accent. Values are transcribed from `tokens.css` (OKLCH); hex is the computed sRGB equivalent, for reference only.
 
-| Token                      | Light                       | Light hex | Dark                        | Dark hex  | Used for                                   |
-| -------------------------- | --------------------------- | --------- | --------------------------- | --------- | ------------------------------------------ |
-| `--background`             | `oklch(1 0 0)`              | `#ffffff` | `oklch(0.145 0 0)`          | `#0a0a0a` | Page background                            |
-| `--foreground`             | `oklch(0.145 0 0)`          | `#0a0a0a` | `oklch(0.985 0 0)`          | `#fafafa` | Body text                                  |
-| `--card`                   | `oklch(1 0 0)`              | `#ffffff` | `oklch(0.145 0 0)`          | `#0a0a0a` | Card surface                               |
-| `--card-foreground`        | `oklch(0.145 0 0)`          | `#0a0a0a` | `oklch(0.985 0 0)`          | `#fafafa` | Text on cards                              |
-| `--popover`                | `oklch(1 0 0)`              | `#ffffff` | `oklch(0.145 0 0)`          | `#0a0a0a` | Menus, dropdowns                           |
-| `--popover-foreground`     | `oklch(0.145 0 0)`          | `#0a0a0a` | `oklch(0.985 0 0)`          | `#fafafa` | Text in menus                              |
-| `--primary`                | `oklch(0.205 0 0)`          | `#171717` | `oklch(0.985 0 0)`          | `#fafafa` | Primary buttons, logo tile, links          |
-| `--primary-foreground`     | `oklch(0.985 0 0)`          | `#fafafa` | `oklch(0.205 0 0)`          | `#171717` | Text on primary                            |
-| `--secondary`              | `oklch(0.97 0 0)`           | `#f5f5f5` | `oklch(0.269 0 0)`          | `#262626` | Secondary buttons, active nav item, badges |
-| `--secondary-foreground`   | `oklch(0.205 0 0)`          | `#171717` | `oklch(0.985 0 0)`          | `#fafafa` | Text on secondary                          |
-| `--muted`                  | `oklch(0.97 0 0)`           | `#f5f5f5` | `oklch(0.269 0 0)`          | `#262626` | Skeletons, subtle panels, layout tints     |
-| `--muted-foreground`       | `oklch(0.439 0 0)`          | `#525252` | `oklch(0.708 0 0)`          | `#a1a1a1` | Secondary text, placeholders, icons        |
-| `--accent`                 | `oklch(0.97 0 0)`           | `#f5f5f5` | `oklch(0.269 0 0)`          | `#262626` | Hover and focus background in menus        |
-| `--accent-foreground`      | `oklch(0.205 0 0)`          | `#171717` | `oklch(0.985 0 0)`          | `#fafafa` | Text on accent                             |
-| `--destructive`            | `oklch(0.505 0.213 27.518)` | `#c10007` | `oklch(0.704 0.191 22.216)` | `#ff6467` | Destructive buttons, error text            |
-| `--destructive-foreground` | `oklch(0.985 0 0)`          | `#fafafa` | `oklch(0.145 0 0)`          | `#0a0a0a` | Text on destructive                        |
-| `--border`                 | `oklch(0.922 0 0)`          | `#e5e5e5` | `oklch(0.269 0 0)`          | `#262626` | All borders (base layer default)           |
-| `--input`                  | `oklch(0.65 0 0)`           | `#8f8f8f` | `oklch(0.5 0 0)`            | `#636363` | Input borders                              |
-| `--ring`                   | `oklch(0.556 0 0)`          | `#737373` | `oklch(0.556 0 0)`          | `#737373` | Focus ring                                 |
-
-Tailwind palette colors used directly today (not tokens): `emerald-400/500/700` for the dashboard "API Connected" pill.
+| Token                      | Light                    | Light hex | Dark                     | Dark hex  | Used for                                               |
+| -------------------------- | ------------------------ | --------- | ------------------------ | --------- | ------------------------------------------------------ |
+| `--background`             | `oklch(0.983 0.004 75)`  | `#fbf9f6` | `oklch(0.18 0.01 265)`   | `#0f1216` | Page background (warm paper)                           |
+| `--foreground`             | `oklch(0.205 0.01 265)`  | `#15171c` | `oklch(0.95 0.004 75)`   | `#f0eeeb` | Body text (ink)                                        |
+| `--card`                   | `oklch(1 0 0)`           | `#ffffff` | `oklch(0.225 0.012 265)` | `#191c22` | Cards and sheets                                       |
+| `--card-foreground`        | `oklch(0.205 0.01 265)`  | `#15171c` | `oklch(0.95 0.004 75)`   | `#f0eeeb` | Text on cards                                          |
+| `--popover`                | `oklch(1 0 0)`           | `#ffffff` | `oklch(0.225 0.012 265)` | `#191c22` | Menus, dropdowns, ConfirmMorph prompt                  |
+| `--popover-foreground`     | `oklch(0.205 0.01 265)`  | `#15171c` | `oklch(0.95 0.004 75)`   | `#f0eeeb` | Text in menus                                          |
+| `--primary`                | `oklch(0.55 0.24 266)`   | `#2f5cfa` | `oklch(0.66 0.19 268)`   | `#6187ff` | Accent: candy buttons, selected day/time, links, rails |
+| `--primary-foreground`     | `oklch(0.99 0.003 75)`   | `#fdfbfa` | `oklch(0.16 0.01 265)`   | `#0b0d12` | Text on primary                                        |
+| `--secondary`              | `oklch(0.946 0.006 80)`  | `#efede9` | `oklch(0.27 0.012 265)`  | `#24262c` | Side panels, secondary buttons                         |
+| `--secondary-foreground`   | `oklch(0.205 0.01 265)`  | `#15171c` | `oklch(0.95 0.004 75)`   | `#f0eeeb` | Text on secondary                                      |
+| `--muted`                  | `oklch(0.946 0.006 80)`  | `#efede9` | `oklch(0.27 0.012 265)`  | `#24262c` | Skeletons, subtle panels                               |
+| `--muted-foreground`       | `oklch(0.47 0.012 265)`  | `#575b62` | `oklch(0.72 0.01 265)`   | `#a1a5ab` | Secondary text, icons                                  |
+| `--accent`                 | `oklch(0.955 0.025 270)` | `#e9f0ff` | `oklch(0.3 0.06 268)`    | `#212c4c` | Blue wash: hover, selected time, attention tiles       |
+| `--accent-foreground`      | `oklch(0.32 0.14 266)`   | `#112879` | `oklch(0.95 0.004 75)`   | `#f0eeeb` | Text on accent                                         |
+| `--destructive`            | `oklch(0.52 0.2 27)`     | `#c2181d` | `oklch(0.7 0.17 25)`     | `#f66d67` | Destructive actions, errors                            |
+| `--destructive-foreground` | `oklch(0.99 0.003 75)`   | `#fdfbfa` | `oklch(0.16 0.01 265)`   | `#0b0d12` | Text on destructive                                    |
+| `--success`                | `oklch(0.52 0.13 155)`   | `#007e46` | `oklch(0.72 0.14 155)`   | `#4ebe7d` | Confirmations, success badges                          |
+| `--success-foreground`     | `oklch(0.99 0.003 75)`   | `#fdfbfa` | `oklch(0.16 0.01 265)`   | `#0b0d12` | Text on success                                        |
+| `--border`                 | `oklch(0.905 0.007 80)`  | `#e2dfdb` | `oklch(0.3 0.012 265)`   | `#2b2e34` | All borders                                            |
+| `--input`                  | `oklch(0.65 0.01 265)`   | `#8c8f95` | `oklch(0.52 0.012 265)`  | `#656970` | Field outlines                                         |
+| `--ring`                   | `oklch(0.55 0.24 266)`   | `#2f5cfa` | `oklch(0.66 0.19 268)`   | `#6187ff` | Focus ring                                             |
 
 ### Contrast (WCAG 2.x)
 
-Computed, not estimated: OKLCH → OKLab → linear sRGB (Ottosson matrices, clamped to gamut) → WCAG relative luminance → `(L1 + 0.05) / (L2 + 0.05)`. Semi-transparent tints (`bg-muted/40`) are resolved against `--background`; this is exact here because both colors are achromatic and Tailwind mixes in OKLab. Thresholds: 4.5 normal text, 3.0 large text and non-text UI (WCAG 1.4.3, 1.4.11).
+Computed, not estimated: OKLCH → OKLab → linear sRGB (Ottosson matrices, clamped to gamut) → WCAG relative luminance → `(L1 + 0.05) / (L2 + 0.05)`. Thresholds: 4.5 for normal text, 3.0 for large text and non-text UI (WCAG 1.4.3, 1.4.11).
 
-| Pair (foreground on background)                         | Light         | Dark  | Requirement          | Result                                                                                      |
-| ------------------------------------------------------- | ------------- | ----- | -------------------- | ------------------------------------------------------------------------------------------- |
-| `foreground` on `background` (also card, popover)       | 19.79         | 18.96 | 4.5                  | Pass                                                                                        |
-| `primary-foreground` on `primary`                       | 17.16         | 17.16 | 4.5                  | Pass                                                                                        |
-| `secondary-foreground` on `secondary`                   | 16.42         | 14.48 | 4.5                  | Pass                                                                                        |
-| `accent-foreground` on `accent`                         | 16.42         | 14.48 | 4.5                  | Pass                                                                                        |
-| `primary` on `background` (links)                       | 17.91         | 18.96 | 4.5                  | Pass                                                                                        |
-| `muted-foreground` on `background`                      | 7.80          | 7.63  | 4.5                  | Pass                                                                                        |
-| `muted-foreground` on `muted`                           | 7.15          | 5.83  | 4.5                  | Pass                                                                                        |
-| `muted-foreground` on `muted/40` (auth layout)          | 7.54          | 7.06  | 4.5                  | Pass                                                                                        |
-| `foreground` on `muted/40`                              | 19.12         | 17.53 | 4.5                  | Pass                                                                                        |
-| `destructive-foreground` on `destructive`               | 6.15          | 6.84  | 4.5                  | Pass                                                                                        |
-| `destructive` on `background` (error text)              | 6.42          | 6.84  | 4.5                  | Pass                                                                                        |
-| `ring` on `background` (focus indicator)                | 4.73          | 4.18  | 3.0                  | Pass                                                                                        |
-| `input` on `background` (input border)                  | 3.23          | 3.30  | 3.0                  | Pass                                                                                        |
-| `border` on `background` (decorative dividers)          | 1.26          | 1.31  | None when decorative | Informational                                                                               |
-| `emerald-700` on `background` (status pill text, light) | 5.37          | —     | 4.5                  | Pass                                                                                        |
-| `emerald-400` on `background` (status pill text, dark)  | 1.93 on white | 10.24 | 4.5                  | Pass (`dark:` follows the `.dark` class, so this color only renders on the dark background) |
-
-Notes:
-
-- Emerald ratios are against the solid background; the pill's `bg-emerald-500/10` tint lowers them slightly further.
-- Disabled controls (`opacity-50`) are exempt from contrast requirements.
-- Selection (`selection:bg-primary selection:text-primary-foreground`) uses the primary pair: 17.16.
-
-- Dark mode uses a lighter red (`red-400`) for `--destructive` with dark text on top, because white on that red would be only 2.77.
+| Pair (foreground on background)           | Light | Dark  | Requirement | Result |
+| ----------------------------------------- | ----- | ----- | ----------- | ------ |
+| `foreground` on `background`              | 17.06 | 16.25 | 4.5         | Pass   |
+| `primary-foreground` on `primary`         | 5.04  | 5.95  | 4.5         | Pass   |
+| `primary` on `background`                 | 4.94  | 5.77  | 4.5         | Pass   |
+| `secondary-foreground` on `secondary`     | 15.30 | 13.02 | 4.5         | Pass   |
+| `muted-foreground` on `background`        | 6.50  | 7.58  | 4.5         | Pass   |
+| `muted-foreground` on `muted`             | 5.83  | 6.07  | 4.5         | Pass   |
+| `accent-foreground` on `accent`           | 11.48 | 11.87 | 4.5         | Pass   |
+| `destructive-foreground` on `destructive` | 5.94  | 6.74  | 4.5         | Pass   |
+| `destructive` on `background`             | 5.82  | 6.53  | 4.5         | Pass   |
+| `success-foreground` on `success`         | 5.02  | 8.30  | 4.5         | Pass   |
+| `success` on `background`                 | 4.92  | 8.04  | 4.5         | Pass   |
+| `input` on `background`                   | 3.08  | 3.41  | 3.0         | Pass   |
+| `ring` on `background`                    | 4.94  | 5.77  | 3.0         | Pass   |
 
 ## Typography
 
-No custom font is loaded; the app uses Tailwind's default `--font-sans` system stack (in `tailwindcss@4.3.3`: `-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', 'Noto Sans', Arial, sans-serif`, plus emoji fonts). `--font-mono` (system monospace stack) is used for error codes and request IDs in `RouteError`. `body` has `antialiased`.
+One family: **Manrope Variable** (`@fontsource-variable/manrope@5.3.0`, OFL), self-hosted because the CSP allows fonts from `'self'` only. `--font-sans` is `'Manrope Variable', ui-sans-serif, system-ui, sans-serif`; browsers fetch only the subsets a page uses (Latin ≈ 25 KB). Times use `tabular-nums` so they line up. `body` is antialiased; `h1`–`h3` get −0.015em tracking and balanced wrapping. `--font-mono` (system monospace) remains for codes and IDs.
 
 | Utility     | Size             | Line height | Used for today                             |
 | ----------- | ---------------- | ----------- | ------------------------------------------ |
@@ -94,7 +83,7 @@ No custom font is loaded; the app uses Tailwind's default `--font-sans` system s
 
 - Weights: `font-medium` 500 (buttons, labels), `font-semibold` 600 (logo, active nav), `font-bold` 700 (headings, stats).
 - Headings use `tracking-tight` (−0.025em).
-- Phase 15 adds Hindi for public pages; the system stack's `Noto Sans` covers Devanagari on most platforms, but verify rendering before relying on it.
+- Hindi for public pages is on the [roadmap](../roadmap.md); the system stack's `Noto Sans` covers Devanagari on most platforms, but verify rendering before relying on it.
 
 ## Spacing and sizing
 
@@ -129,14 +118,16 @@ Changing `--radius` rescales every step. Steps above `xl` (`2xl`, `3xl`) are Tai
 
 ## Shadows
 
-Tailwind v4 defaults; no dark-mode variants (shadows are nearly invisible on the dark background, so borders carry separation there).
+Soft "sheets of paper" depth, defined in `globals.css` with a themed `--shadow-color` (dark mode uses a near-black so shadows stay visible against the dark background).
 
-| Utility     | Value                                                                | Used for                                     |
-| ----------- | -------------------------------------------------------------------- | -------------------------------------------- |
-| `shadow-xs` | `0 1px 2px 0 rgb(0 0 0 / 0.05)`                                      | Outline/secondary buttons, inputs, logo tile |
-| `shadow-sm` | `0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)`      | Cards, primary buttons                       |
-| `shadow-md` | `0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)`   | Skip link                                    |
-| `shadow-lg` | `0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)` | Auth, profile and error cards; menus; sheet  |
+| Utility     | Value                                            | Used for                                   |
+| ----------- | ------------------------------------------------ | ------------------------------------------ |
+| `shadow-xs` | `0 1px 2px hsl(var(--shadow-color) / 0.06)`      | Inputs, outline buttons, time slots, tiles |
+| `shadow-sm` | two layers, 2 px / 6 px at 5 %                   | Cards                                      |
+| `shadow-md` | `0 2px 4px … / 0.05, 0 8px 24px -6px … / 0.12`   | Booking and confirmation cards             |
+| `shadow-lg` | `0 4px 8px … / 0.06, 0 24px 48px -12px … / 0.18` | Dialogs, menus                             |
+
+Candy buttons (the DevClub UI finish in `button.tsx`) carry their own coloured glow and inner highlights instead.
 
 ## Motion
 
@@ -164,7 +155,7 @@ Tailwind v4 defaults, verified in `tailwindcss@4.3.3` `theme.css`; not overridde
 | `xl`  | 80rem / 1280 px | Unused so far                                                                              |
 | `2xl` | 96rem / 1536 px | Unused                                                                                     |
 
-Phase 15 sets 360 px as the minimum polished mobile width.
+The minimum supported mobile width is 360 px.
 
 ## Focus ring
 

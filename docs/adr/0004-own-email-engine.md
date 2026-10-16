@@ -14,10 +14,10 @@ Success is measured by deliverability (SPF and DKIM pass) and by hard bounces be
 
 We will build and run our own email engine:
 
-- `server/email-templates`: React Email templates with a typed registry, HTML plus plain text.
-- `server/email-engine`: `sendEmail()` API, message state machine, suppression list, bounce
+- `packages/email-templates`: React Email templates with a typed registry, HTML plus plain text.
+- `packages/email-engine`: `sendEmail()` API, message state machine, suppression list, bounce
   parsing.
-- `server/mailer`: the runtime (outbound, inbound, dkim, throttle), built in Phase 7. Outbound mail is
+- `apps/mailer`: the runtime (outbound, inbound, dkim, throttle), built in Phase 7. Outbound mail is
   DKIM-signed with our keys (stored encrypted with AES-256-GCM) and delivered direct to MX, with
   per-domain throttles, a warm-up cap, and retries for 4xx responses.
 - A VERP return path and an inbound SMTP listener on the bounce subdomain parse DSN and ARF reports

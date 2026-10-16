@@ -1,7 +1,7 @@
 # Google sign-in (OAuth client) setup
 
-Phase 2 uses Google for **identity only**: the scopes are `openid email profile`, and no access tokens are stored.
-Calendar scopes are added in Phase 5 through incremental authorization.
+Google sign-in uses Google for **identity only**: the scopes are `openid email profile`, and no access tokens are stored.
+Calendar scopes are requested separately, when the user connects a calendar (incremental authorization).
 
 Google sign-in stays off until `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are both set.
 `GET /api/v1/auth/setup-status` reports `googleEnabled`.
