@@ -96,7 +96,8 @@ jobs:
           path: '**/coverage/lcov.info'
           if-no-files-found: ignore
 
-      # Phase 6 "done when": the booking races stay green 20 runs in a row.
+      # Phase 6 and Phase 11 "done when": booking, link, poll, snippet and hold races stay green
+      # 20 runs in a row.
       - name: Repeat the booking concurrency tests (20 runs)
         run: pnpm test:races
         env:

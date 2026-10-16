@@ -1,0 +1,53 @@
+# Deploys to Render once CI is green on main (go-live plan, 2026-10-16). render.yaml sets
+# autoDeploy: false, so a failing build never ships. Rollback: Render dashboard → service →
+# Events → "Rollback" on the last good deploy (docs/deployment/production.md).
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to Render
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Trigger the API deploy
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_API }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: curl --fail --silent --show-error -X POST "${HOOK}&ref=${SHA}"
+
+      - name: Trigger the web deploy
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_WEB }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: curl --fail --silent --show-error -X POST "${HOOK}&ref=${SHA}"
+
+      - name: Wait for the new API version to be live
+        env:
+          URL: https://schedulr.piyushydv.com/api/v1/meta
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          # /meta reports RENDER_GIT_COMMIT. The old version keeps answering until the new one is
+          # healthy, so wait for this commit, not just any answer. A free build takes minutes.
+          for attempt in $(seq 1 90); do
+            live=$(curl --silent --max-time 10 "$URL" | jq -r '.data.commit // empty' || true)
+            if [ "$live" = "$SHA" ]; then
+              echo "Commit ${SHA} is live after ${attempt} checks"; exit 0
+            fi
+            sleep 10
+          done
+          echo "Commit ${SHA} did not go live; check the Render logs, roll back if needed"; exit 1

@@ -1,0 +1,50 @@
+# Nightly database backup (go-live plan, 2026-10-16; replaces Phase 8 M9's S3 design for the
+# Render + Neon free setup). pg_dump → gzip → AES-256 (passphrase only the owner holds) →
+# a private workflow artifact kept 30 days. Restore: docs/deployment/production.md#restore.
+name: Backup
+
+on:
+  schedule:
+    - cron: '30 2 * * *' # 02:30 UTC, after the nightly retention jobs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    name: Dump, encrypt and store the database
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Dump the database
+        env:
+          # Neon's direct (unpooled) URL: pg_dump needs a session, not a pooled transaction.
+          DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          # Must match the Neon server's major version (pg_dump refuses newer servers).
+          PG_MAJOR: ${{ vars.PG_MAJOR || '17' }}
+        run: |
+          docker run --rm -e DATABASE_URL "postgres:${PG_MAJOR}-alpine" \
+            sh -c 'pg_dump --format=custom --no-owner --no-privileges "$DATABASE_URL"' \
+            > scheduler.dump
+          test -s scheduler.dump
+          ls -lh scheduler.dump
+
+      - name: Encrypt it
+        env:
+          PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          test -n "$PASSPHRASE"
+          gzip -9 scheduler.dump
+          openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt \
+            -in scheduler.dump.gz -out "scheduler-$(date -u +%Y%m%d).dump.gz.enc" \
+            -pass env:PASSPHRASE
+          rm scheduler.dump.gz
+
+      - name: Keep it for 30 days
+        uses: actions/upload-artifact@v4
+        with:
+          name: db-backup-${{ github.run_id }}
+          path: scheduler-*.dump.gz.enc
+          retention-days: 30
+          if-no-files-found: error

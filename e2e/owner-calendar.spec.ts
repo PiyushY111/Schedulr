@@ -1,7 +1,7 @@
-import type { APIRequestContext, Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 
 import { API_URL } from './env.ts';
+import { ownerPost, signIn } from './fixtures/owner.ts';
 import { readSeed } from './fixtures/seed-owner.ts';
 
 /**
@@ -22,24 +22,6 @@ function nextWeekday(): string {
     if (weekday !== 0 && weekday !== 6) return local.toISOString().slice(0, 10);
     day += DAY_MS;
   }
-}
-
-async function signIn(page: Page, email: string, password: string) {
-  await page.goto('/auth/login');
-  await page.getByLabel('Email').fill(email);
-  await page.getByLabel('Password').fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).toHaveURL(/\/app/);
-}
-
-/** An unsafe API call as the signed-in owner (session cookie plus a CSRF token). */
-async function ownerPost(request: APIRequestContext, path: string, data: object) {
-  const csrf = await request.get(`${API_URL}/api/v1/auth/csrf`);
-  const token = ((await csrf.json()) as { data: { token: string } }).data.token;
-  return request.post(`${API_URL}/api/v1${path}`, {
-    data,
-    headers: { 'X-CSRF-Token': token },
-  });
 }
 
 test('a new Google event shows in the week view and hides the slot', async ({ page }, info) => {

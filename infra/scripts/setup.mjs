@@ -61,10 +61,10 @@ function startServices() {
 }
 
 function runDatabaseSteps() {
-  const dbPackage = JSON.parse(readFileSync(join(ROOT, 'packages', 'db', 'package.json'), 'utf8'));
+  const dbPackage = JSON.parse(readFileSync(join(ROOT, 'server', 'db', 'package.json'), 'utf8'));
   const scripts = dbPackage.scripts ?? {};
   if (!scripts['db:migrate:deploy']) {
-    log('• Skipping migrations and seed (server/db has no migrations yet)');
+    log('• Skipping migrations and seed (packages/db has no migrations yet)');
     return;
   }
   execFileSync('pnpm', ['--filter', '@scheduler/db', 'db:migrate:deploy'], {
