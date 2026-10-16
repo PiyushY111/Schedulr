@@ -19,33 +19,33 @@ export const ignores = globalIgnores([
 
 /** Phase 1–3 files that predate the raw-time rule. */
 const LEGACY_RAW_TIME_FILES = [
-  'server/api/src/lib/media/fake-media.ts',
-  'server/api/src/modules/account/account.service.ts',
-  'server/api/src/modules/auth/google/google-auth.service.ts',
-  'server/api/src/modules/avatar/avatar.service.ts',
-  'server/api/src/modules/event-types/event-settings.service.ts',
-  'server/api/src/modules/event-types/event-types.repository.ts',
-  'server/api/src/modules/schedules/overrides.service.ts',
-  'server/api/src/modules/schedules/schedules.repository.ts',
-  'server/api/src/modules/sessions/session.service.ts',
-  'server/api/src/modules/verification/verification.service.ts',
-  'client/web/src/features/availability/lib/calendar.ts',
-  'client/web/src/features/availability/lib/rules-form.ts',
-  'client/web/src/features/settings/components/sessions-list.tsx',
-  'client/web/src/routes/owner/settings/preferences.tsx',
-  'server/worker/src/dead-letter.ts',
-  'server/worker/src/processors/maintenance.ts',
-  'server/db/src/iso-date.ts',
-  'server/integrations/src/google-identity/client.ts',
-  'shared/shared/src/calendar-date.ts',
-  'shared/shared/src/schemas/common.ts',
+  'apps/api/src/lib/media/fake-media.ts',
+  'apps/api/src/modules/account/account.service.ts',
+  'apps/api/src/modules/auth/google/google-auth.service.ts',
+  'apps/api/src/modules/avatar/avatar.service.ts',
+  'apps/api/src/modules/event-types/event-settings.service.ts',
+  'apps/api/src/modules/event-types/event-types.repository.ts',
+  'apps/api/src/modules/schedules/overrides.service.ts',
+  'apps/api/src/modules/schedules/schedules.repository.ts',
+  'apps/api/src/modules/sessions/session.service.ts',
+  'apps/api/src/modules/verification/verification.service.ts',
+  'apps/web/src/features/availability/lib/calendar.ts',
+  'apps/web/src/features/availability/lib/rules-form.ts',
+  'apps/web/src/features/settings/components/sessions-list.tsx',
+  'apps/web/src/routes/owner/settings/preferences.tsx',
+  'apps/worker/src/dead-letter.ts',
+  'apps/worker/src/processors/maintenance.ts',
+  'packages/db/src/iso-date.ts',
+  'packages/integrations/src/google-identity/client.ts',
+  'packages/shared/src/calendar-date.ts',
+  'packages/shared/src/schemas/common.ts',
 ];
 
 const TIME_HELPERS = 'Use @scheduler/scheduling time helpers';
 
 /**
  * Phase 4: zone math lives in one DST-safe place. Raw `Date` construction/parsing and direct Luxon
- * imports are banned outside `server/scheduling/src/time`; the clock is read only through
+ * imports are banned outside `packages/scheduling/src/time`; the clock is read only through
  * `<server|client>/<app>/src/lib/clock.ts`, which apps inject as a dependency.
  */
 const rawTimeRules = [
@@ -78,9 +78,9 @@ const rawTimeRules = [
     // The time module itself, config files, test code, and the Phase 1–3 files that predate the
     // rule (to move onto the time helpers and injected clock as they are next touched).
     files: [
-      'server/scheduling/src/time/**',
+      'packages/scheduling/src/time/**',
       '**/*.config.*',
-      'shared/testing/**',
+      'packages/testing/**',
       '**/__tests__/**',
       '**/*.test.{ts,tsx}',
       ...LEGACY_RAW_TIME_FILES,
