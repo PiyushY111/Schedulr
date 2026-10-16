@@ -1,25 +1,25 @@
 BEGIN:VCALENDAR
 VERSION:2.0
-PRODID:-//Scheduler//Booking//EN
+PRODID:-//Schedulr//Booking//EN
 CALSCALE:GREGORIAN
-METHOD:REQUEST
+METHOD:CANCEL
 BEGIN:VEVENT
 UID:bk_Ab3dEf5hIj@api.scheduler.test
-SEQUENCE:0
+SEQUENCE:2
 DTSTAMP:20261001T120000Z
-DTSTART:20261005T043000Z
-DTEND:20261005T050000Z
+DTSTART:20261006T090000Z
+DTEND:20261006T093000Z
 SUMMARY:Intro call\; 30 min\, "quick" — Alice Ng & Piyush Owner
 DESCRIPTION:Reschedule or cancel: https://app.scheduler.test/manage/tok_exa
  mple\nJoin: https://meet.google.com/abc-defg-hij
 LOCATION:https://meet.google.com/abc-defg-hij
-URL:https://app.scheduler.test/booking/bk_Ab3dEf5hIj
+URL:https://app.scheduler.test/booking/bk_Kl2mNo4pQr
 ORGANIZER;CN=Piyush Owner:mailto:no-reply@scheduler.test
 ATTENDEE;CN=Alice Ng;ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;RSVP=FALSE:mail
  to:alice@example.com
 ATTENDEE;CN=bob@example.com;ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;RSVP=FAL
  SE:mailto:bob@example.com
-STATUS:CONFIRMED
+STATUS:CANCELLED
 TRANSP:OPAQUE
 END:VEVENT
 END:VCALENDAR

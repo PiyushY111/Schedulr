@@ -55,7 +55,7 @@ describe('buildIcs', () => {
 
     expect(ics.replaceAll('\r\n', '')).not.toMatch(/[\r\n]/);
     expect(
-      ics.startsWith('BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Scheduler//Booking//EN\r\n'),
+      ics.startsWith('BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Schedulr//Booking//EN\r\n'),
     ).toBe(true);
     expect(ics.endsWith('END:VCALENDAR\r\n')).toBe(true);
     expect(lines(ics)).toContain('DTSTART:20261005T043000Z');

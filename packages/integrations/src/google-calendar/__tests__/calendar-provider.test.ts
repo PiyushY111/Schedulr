@@ -35,7 +35,7 @@ const input = (overrides: Partial<CalendarEventInput> = {}): CalendarEventInput 
   bookingId: BOOKING,
   version: 1,
   summary: 'Intro with Sam',
-  description: 'Booked via Scheduler',
+  description: 'Booked via Schedulr',
   start: fromIsoUtc('2026-10-05T12:00:00Z'),
   end: fromIsoUtc('2026-10-05T12:30:00Z'),
   timeZone: parseZone('Europe/London'),

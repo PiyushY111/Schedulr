@@ -63,7 +63,7 @@ export function buildIcs(input: IcsInput): string {
   const calendar = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Scheduler//Booking//EN',
+    'PRODID:-//Schedulr//Booking//EN',
     'CALSCALE:GREGORIAN',
     `METHOD:${input.method}`,
     ...event,
