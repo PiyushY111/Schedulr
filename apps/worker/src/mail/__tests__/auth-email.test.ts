@@ -37,7 +37,7 @@ beforeAll(() => {
     logger: silentLogger,
     sender: {
       fromEmail: 'notifications@example.com',
-      fromName: 'Scheduler',
+      fromName: 'Schedulr',
       domain: 'example.com',
     },
   });

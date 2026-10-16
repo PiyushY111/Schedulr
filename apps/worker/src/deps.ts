@@ -48,6 +48,7 @@ import { createAdminEmailJobs } from './mail/admin-email';
 import { createAdminEmailRepository } from './mail/admin-email.repository';
 import { createAttentionNotifier } from './mail/attention-email';
 import { createNotificationTemplateRepository } from './mail/notification-template.repository';
+import { createOperatorsRepository } from './mail/operators.repository';
 import { sendPollEmail } from './mail/poll-email';
 import { createTrackingPolicy } from './mail/tracking-policy.repository';
 import {
@@ -168,7 +169,7 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
     if (queue === undefined) throw new Error(`${name} queue not initialized`);
     return queue as unknown as { readonly name: N; add: Queue['add'] };
   };
-  // Phase 7: mail is stored through the engine here and delivered by server/mailer.
+  // Phase 7: mail is stored through the engine here and delivered by apps/mailer.
   const emailStore = createPrismaEmailStore(prisma);
   const deliveryQueue = createEmailQueue(
     queueFor(QueueName.EMAIL_DELIVERY) as unknown as EmailQueueLike,
@@ -252,7 +253,7 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
     enqueue: (payload) => enqueuePush(notificationsQueue, payload),
   });
 
-  /** server/mailer consumes the rest (MAILER_QUEUE_NAMES). */
+  /** apps/mailer consumes the rest (MAILER_QUEUE_NAMES). */
   // The mailer's queues (MAILER_QUEUE_NAMES): delivery, and the Phase 10 M9 domain checks.
   type WorkerQueueName = Exclude<
     QueueName,
@@ -338,11 +339,8 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
           env.MAILER_PUBLIC_IP === undefined ? [] : [env.MAILER_PUBLIC_IP],
         ),
         notify: createAlertNotifier({
-          owners: () =>
-            prisma.user.findMany({
-              where: { role: 'OWNER' },
-              select: { id: true, email: true, name: true },
-            }),
+          // Multi-user: the operator, not every account.
+          owners: createOperatorsRepository(prisma, env.ADMIN_EMAILS).list,
           sendEmail,
           enqueuePush: (payload) => enqueuePush(notificationsQueue, payload),
           pushEnabled: vapid !== null,

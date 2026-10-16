@@ -39,7 +39,7 @@ describe('buildWorkerDeps & logger', () => {
 
     const deps = buildWorkerDeps(env);
 
-    // email-delivery belongs to server/mailer.
+    // email-delivery belongs to apps/mailer.
     expect([...deps.workers.keys()].sort()).toEqual([...WORKER_QUEUE_NAMES].sort());
     expect(deps.queues.size).toBe(QUEUE_NAMES.length);
 

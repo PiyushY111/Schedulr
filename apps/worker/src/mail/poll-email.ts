@@ -24,7 +24,7 @@ export function sendPollEmail(
     to: { email: to, name: data.name },
     category: 'TRANSACTIONAL',
     dedupeKey,
-    fromName: `${data.hostName} via Scheduler`,
+    fromName: `${data.hostName} via Schedulr`,
   } as const;
   const fields = {
     name: data.name,
@@ -62,7 +62,7 @@ export function sendPollEmail(
       });
     case 'owner-closing':
     case 'owner-closed':
-      // To the owner: from the scheduler itself, not "<owner> via Scheduler".
+      // To the owner: from the scheduler itself, not "<owner> via Schedulr".
       return sendEmail({
         ...base,
         fromName: undefined,

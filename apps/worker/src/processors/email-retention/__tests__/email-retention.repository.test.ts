@@ -86,8 +86,11 @@ describe('email body retention repository', () => {
   });
 
   it('with 0 days drops every settled body, but never one still being delivered', async () => {
-    const sent = await message('SENT', 0);
-    const sending = await message('SENDING', 0);
+    // A minute old: the cutoff is strict (`created_at < now − days`), and the nightly run always
+    // comes after the send.
+    const ONE_MINUTE_IN_DAYS = 1 / (24 * 60);
+    const sent = await message('SENT', ONE_MINUTE_IN_DAYS);
+    const sending = await message('SENDING', ONE_MINUTE_IN_DAYS);
 
     await retention(0).run();
 

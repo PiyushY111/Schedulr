@@ -87,7 +87,7 @@ export function calendarSnapshotOf(view: EffectsView, version: number): Calendar
     event: {
       summary: `${view.title} with ${invitee?.name ?? 'invitee'}`.slice(0, 1024),
       description: [
-        'Booked with Scheduler.',
+        'Booked with Schedulr.',
         invitee ? `Invitee: ${invitee.name} <${invitee.email}>` : '',
         ...answers,
       ]

@@ -10,7 +10,7 @@ import { createRemindersProcessor } from '../reminders';
 const NOW = Date.UTC(2026, 9, 6, 12);
 const HOUR = 3_600_000;
 const SECRET = 'u'.repeat(32);
-const SETTINGS = { webUrl: 'https://app.test', senderName: 'Scheduler', unsubscribeSecret: SECRET };
+const SETTINGS = { webUrl: 'https://app.test', senderName: 'Schedulr', unsubscribeSecret: SECRET };
 
 const view = (overrides: Partial<EffectsView> = {}): EffectsView => ({
   id: '0b8f3c3e-7a52-4f6e-9a1d-2f6c1d5e8a90',

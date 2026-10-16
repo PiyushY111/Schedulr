@@ -79,7 +79,7 @@ const snapshot = (
   userId: ownerId,
   event: {
     summary: 'Intro with Sam',
-    description: 'Booked via Scheduler',
+    description: 'Booked via Schedulr',
     start: fromIsoUtc('2026-10-06T10:00:00Z'),
     end: fromIsoUtc('2026-10-06T10:30:00Z'),
     timeZone: 'Europe/London',

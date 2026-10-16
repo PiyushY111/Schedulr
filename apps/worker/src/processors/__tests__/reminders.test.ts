@@ -40,7 +40,7 @@ import { createRemindersProcessor } from '../reminders';
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const SECRET = 'u'.repeat(32);
-const SETTINGS = { webUrl: 'https://app.test', senderName: 'Scheduler', unsubscribeSecret: SECRET };
+const SETTINGS = { webUrl: 'https://app.test', senderName: 'Schedulr', unsubscribeSecret: SECRET };
 
 let prisma: PrismaClient;
 let redis: Redis;
@@ -84,7 +84,7 @@ function engine(deliveryQueue?: EmailQueueLike): SendEmail {
     logger: silentLogger,
     sender: {
       fromEmail: 'notifications@scheduler.test',
-      fromName: 'Scheduler',
+      fromName: 'Schedulr',
       domain: 'scheduler.test',
     },
   });

@@ -38,7 +38,7 @@ const view: EffectsView = {
   calendarFailed: false,
   feedback: { mode: 'BUILTIN', url: null },
 };
-const settings = { webUrl: 'https://app.test', senderName: 'Scheduler' };
+const settings = { webUrl: 'https://app.test', senderName: 'Schedulr' };
 const calendar = { method: 'REQUEST' as const, ics: 'BEGIN:VCALENDAR' };
 const payload = {
   bookingId: BOOKING,

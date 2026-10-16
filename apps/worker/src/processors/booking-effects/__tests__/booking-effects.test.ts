@@ -43,7 +43,7 @@ const SETTINGS = {
   webUrl: 'https://app.test',
   apiUrl: 'https://api.test',
   organizerEmail: 'no-reply@scheduler.test',
-  senderName: 'Scheduler',
+  senderName: 'Schedulr',
 };
 
 let prisma: PrismaClient;
@@ -86,7 +86,7 @@ function engine(now: number): SendEmail {
     logger: silentLogger,
     sender: {
       fromEmail: 'notifications@scheduler.test',
-      fromName: 'Scheduler',
+      fromName: 'Schedulr',
       domain: 'scheduler.test',
     },
   });
@@ -372,7 +372,7 @@ describe('booking emails (through the Phase 7 engine)', () => {
       toEmail: 'alice@example.com',
       subject: 'Confirmed: Intro with Piyush',
       dedupeKey: `booking:${row.id}:confirmed:invitee`,
-      fromName: 'Piyush via Scheduler',
+      fromName: 'Piyush via Schedulr',
       replyTo: ownerEmail,
       icsMethod: 'REQUEST',
     });
