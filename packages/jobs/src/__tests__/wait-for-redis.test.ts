@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { waitForRedis } from '../connection';
 
-// State-machine tests with a stand-in client; server/api covers waitForRedis against a real Redis.
+// State-machine tests with a stand-in client; apps/api covers waitForRedis against a real Redis.
 class FakeRedis extends EventEmitter {
   constructor(public status: string) {
     super();

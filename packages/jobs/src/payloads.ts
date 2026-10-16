@@ -28,7 +28,7 @@ const MAX_SESSION_RETENTION_DAYS = 365;
 /** Decision D8: 1 MB of raw message is kept (larger DSNs are truncated by the listener). */
 const MAX_INBOUND_RAW_CHARS = 1_048_576;
 
-/** Auth emails the worker can render (server/worker/src/mail/auth-templates.ts). */
+/** Auth emails the worker can render (apps/worker/src/mail/auth-templates.ts). */
 export const AUTH_EMAIL_KINDS = [
   'verify-email',
   'reset-password',
@@ -54,7 +54,7 @@ export type SendAuthEmailPayload = z.infer<typeof sendAuthEmailSchema>;
 /** Payload schema for every job, per queue. Queues without jobs yet stay empty until their phase. */
 export const jobPayloadSchemas = {
   email: {
-    /** Holds a live token link: enqueue with removeOnComplete (server/api/src/lib/auth-mail.ts). */
+    /** Holds a live token link: enqueue with removeOnComplete (apps/api/src/lib/auth-mail.ts). */
     'send-auth': sendAuthEmailSchema,
     /** A booking email (Phase 6 M5); links inside stay encrypted until the worker renders it. */
     'booking-email': bookingEmailSchema,

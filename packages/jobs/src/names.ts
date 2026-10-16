@@ -8,14 +8,14 @@ export const QueueName = {
   /** Phase 6 outbox relay: DomainEvent rows → side-effect jobs. */
   DOMAIN_EVENTS: 'domain-events',
   /**
-   * Phase 7: SMTP delivery and inbound bounces, consumed only by server/mailer. Separate from
+   * Phase 7: SMTP delivery and inbound bounces, consumed only by apps/mailer. Separate from
    * `email` (worker jobs): BullMQ cannot split one queue between two consumers by job name.
    */
   EMAIL_DELIVERY: 'email-delivery',
   /** Phase 10 M4: browser push (Web Push) to the owner's devices. */
   NOTIFICATIONS: 'notifications',
   /**
-   * Phase 10 M9: DNS checks, blocklists and DKIM rotation, consumed by server/mailer (it holds the
+   * Phase 10 M9: DNS checks, blocklists and DKIM rotation, consumed by apps/mailer (it holds the
    * signer for the DKIM self-test and the DNS resolvers).
    */
   EMAIL_DOMAIN: 'email-domain',
@@ -25,7 +25,7 @@ export type QueueName = (typeof QueueName)[keyof typeof QueueName];
 
 export const QUEUE_NAMES: readonly QueueName[] = Object.values(QueueName);
 
-/** Queues server/mailer consumes; server/worker consumes every other queue. */
+/** Queues apps/mailer consumes; apps/worker consumes every other queue. */
 export const MAILER_QUEUE_NAMES: readonly QueueName[] = [
   QueueName.EMAIL_DELIVERY,
   QueueName.EMAIL_DOMAIN,
