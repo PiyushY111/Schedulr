@@ -44,7 +44,8 @@ describe('UI package components', () => {
     const { rerender } = render(<Button>Click me</Button>);
     const button = screen.getByRole('button', { name: 'Click me' });
     expect(button).toBeInTheDocument();
-    expect(button).toHaveClass('bg-primary');
+    // The candy finish paints the variant's colour through --candy.
+    expect(button).toHaveClass('[--candy:var(--primary)]', 'text-primary-foreground');
 
     rerender(
       <Button variant="destructive" size="sm">
@@ -52,7 +53,7 @@ describe('UI package components', () => {
       </Button>,
     );
     const deleteBtn = screen.getByRole('button', { name: 'Delete' });
-    expect(deleteBtn).toHaveClass('bg-destructive');
+    expect(deleteBtn).toHaveClass('[--candy:var(--destructive)]');
     expect(deleteBtn).toHaveClass('h-8');
   });
 

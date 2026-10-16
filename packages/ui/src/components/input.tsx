@@ -3,7 +3,7 @@ import * as React from 'react';
 import { cn } from '../lib/cn.ts';
 
 const fieldBase =
-  'flex w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/30';
+  'flex w-full rounded-lg border border-input bg-card px-3 py-1 text-sm shadow-xs transition-[border-color,box-shadow] placeholder:text-muted-foreground hover:border-foreground/40 focus-visible:border-primary focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/15 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/30';
 
 export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   className?: string | undefined;
@@ -12,7 +12,7 @@ export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> 
 
 export const Input = React.forwardRef<HTMLInputElement, InputProps>(
   ({ className, type = 'text', ...props }, ref) => (
-    <input type={type} className={cn(fieldBase, 'h-9', className)} ref={ref} {...props} />
+    <input type={type} className={cn(fieldBase, 'h-10', className)} ref={ref} {...props} />
   ),
 );
 Input.displayName = 'Input';
@@ -35,7 +35,7 @@ export interface NativeSelectProps extends React.SelectHTMLAttributes<HTMLSelect
 /** A styled native `<select>`: keyboard and screen-reader behaviour for free. */
 export const NativeSelect = React.forwardRef<HTMLSelectElement, NativeSelectProps>(
   ({ className, ...props }, ref) => (
-    <select className={cn(fieldBase, 'h-9 pr-8', className)} ref={ref} {...props} />
+    <select className={cn(fieldBase, 'h-10 pr-8', className)} ref={ref} {...props} />
   ),
 );
 NativeSelect.displayName = 'NativeSelect';

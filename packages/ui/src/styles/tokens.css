@@ -1,0 +1,58 @@
+/*
+ * "Calm & focused" (UI revamp, 2026-10-16): warm paper, deep ink, one electric-blue accent.
+ * Hex in comments is the sRGB reference; docs/architecture/design-tokens.md lists the contrast.
+ */
+:root {
+  --background: oklch(0.983 0.004 75); /* #faf8f5 paper */
+  --foreground: oklch(0.205 0.01 265); /* #16181d ink */
+  --card: oklch(1 0 0); /* #ffffff sheets lift off the paper */
+  --card-foreground: oklch(0.205 0.01 265);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.205 0.01 265);
+  --primary: oklch(0.55 0.24 266); /* #2f5bff electric blue */
+  --primary-foreground: oklch(0.99 0.003 75);
+  --secondary: oklch(0.946 0.006 80); /* #efede8 */
+  --secondary-foreground: oklch(0.205 0.01 265);
+  --muted: oklch(0.946 0.006 80);
+  --muted-foreground: oklch(0.47 0.012 265); /* #5f626b */
+  --accent: oklch(0.955 0.025 270); /* #edf1ff blue wash for hover and selection */
+  --accent-foreground: oklch(0.32 0.14 266);
+  --destructive: oklch(0.52 0.2 27);
+  --destructive-foreground: oklch(0.99 0.003 75);
+  --success: oklch(0.52 0.13 155); /* #1f8a5b confirmed */
+  --success-foreground: oklch(0.99 0.003 75);
+  --border: oklch(0.905 0.007 80); /* #e3e0da */
+  --input: oklch(0.65 0.01 265); /* #8e9098: 3:1 on paper for field outlines */
+  --ring: oklch(0.55 0.24 266);
+  --shadow-color: 230 20% 20%;
+  --radius: 0.75rem;
+  --radius-sm: calc(var(--radius) - 6px);
+  --radius-md: calc(var(--radius) - 3px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 6px);
+}
+
+.dark {
+  --background: oklch(0.18 0.01 265); /* #121418 */
+  --foreground: oklch(0.95 0.004 75); /* #f2f1ee */
+  --card: oklch(0.225 0.012 265); /* #1a1d23 */
+  --card-foreground: oklch(0.95 0.004 75);
+  --popover: oklch(0.225 0.012 265);
+  --popover-foreground: oklch(0.95 0.004 75);
+  --primary: oklch(0.66 0.19 268); /* #6385ff */
+  --primary-foreground: oklch(0.16 0.01 265);
+  --secondary: oklch(0.27 0.012 265); /* #252830 */
+  --secondary-foreground: oklch(0.95 0.004 75);
+  --muted: oklch(0.27 0.012 265);
+  --muted-foreground: oklch(0.72 0.01 265); /* #a3a6ae */
+  --accent: oklch(0.3 0.06 268);
+  --accent-foreground: oklch(0.95 0.004 75);
+  --destructive: oklch(0.7 0.17 25);
+  --destructive-foreground: oklch(0.16 0.01 265);
+  --success: oklch(0.72 0.14 155);
+  --success-foreground: oklch(0.16 0.01 265);
+  --border: oklch(0.3 0.012 265);
+  --input: oklch(0.52 0.012 265);
+  --ring: oklch(0.66 0.19 268);
+  --shadow-color: 230 30% 2%;
+}
