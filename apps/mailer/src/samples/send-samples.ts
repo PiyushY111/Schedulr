@@ -61,7 +61,7 @@ export function sampleIcs(input: SampleIcsInput): string {
   return [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Scheduler//Deliverability samples//EN',
+    'PRODID:-//Schedulr//Deliverability samples//EN',
     'CALSCALE:GREGORIAN',
     `METHOD:${input.method}`,
     'BEGIN:VEVENT',
@@ -71,7 +71,7 @@ export function sampleIcs(input: SampleIcsInput): string {
     `DTSTART:${icsTime(input.startMs)}`,
     `DTEND:${icsTime(input.endMs)}`,
     `SUMMARY:${input.summary}`,
-    `ORGANIZER;CN=Scheduler:mailto:${input.organizer}`,
+    `ORGANIZER;CN=Schedulr:mailto:${input.organizer}`,
     `ATTENDEE;CN=Tester;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:${input.attendee}`,
     `STATUS:${input.method === 'CANCEL' ? 'CANCELLED' : 'CONFIRMED'}`,
     'END:VEVENT',

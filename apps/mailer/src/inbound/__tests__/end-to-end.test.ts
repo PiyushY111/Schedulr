@@ -83,7 +83,10 @@ async function startInboundPipeline() {
 async function bounceBack(port: number, rcpt: string, messageIdHdr: string, messageId: string) {
   const pool = createSmtpPool({ maxPerHost: 1 });
   const dsn = readFileSync(
-    new URL('../../../../email-engine/src/bounce/__fixtures__/postfix-dsn.eml', import.meta.url),
+    new URL(
+      '../../../../../packages/email-engine/src/bounce/__fixtures__/postfix-dsn.eml',
+      import.meta.url,
+    ),
     'latin1',
   )
     .replaceAll('{VERP}', rcpt)

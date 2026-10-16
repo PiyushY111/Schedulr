@@ -7,7 +7,10 @@ import { classifyRecipient } from '../addresses';
 import { createDmarcIngest } from '../dmarc';
 
 const XML = readFileSync(
-  new URL('../../../../email-engine/src/dmarc/__tests__/fixtures/google.xml', import.meta.url),
+  new URL(
+    '../../../../../packages/email-engine/src/dmarc/__tests__/fixtures/google.xml',
+    import.meta.url,
+  ),
   'utf8',
 );
 

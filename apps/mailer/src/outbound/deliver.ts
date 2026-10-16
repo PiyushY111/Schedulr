@@ -17,6 +17,7 @@ import {
 import type {
   Clock,
   DeliverableMessage,
+  MimeContext,
   EmailStatus,
   EmailStore,
   EventDetail,
@@ -38,7 +39,8 @@ import type { SendLock } from './send-lock';
 import type { DeliveryResult, Transport } from './transport';
 
 export interface DeliverConfig {
-  mode: 'direct' | 'relay';
+  /** Warm-up caps apply to `direct` only: a relay or an API provider manages its own reputation. */
+  mode: 'direct' | 'relay' | 'brevo';
   /** EMAIL_DEFAULT_DOMAIN: used when the From domain has no EmailDomain row (dev). */
   defaultDomain: string;
   defaultFromName: string;
@@ -182,15 +184,20 @@ export function createDeliver(deps: DeliverDeps) {
     return wait > 0 ? postpone(message, now + clampThrottle(wait), 'throttle') : null;
   }
 
-  async function signedMessage(message: DeliverableMessage, fromDomain: string): Promise<Buffer> {
-    const now = clock.now();
-    const raw = await buildMime(message, {
-      date: now,
-      defaultFromName: config.defaultFromName,
-      apiUrl: config.apiUrl,
-    });
+  const mimeContext = (): MimeContext => ({
+    date: clock.now(),
+    defaultFromName: config.defaultFromName,
+    apiUrl: config.apiUrl,
+  });
+
+  async function signedMessage(
+    message: DeliverableMessage,
+    fromDomain: string,
+    context: MimeContext,
+  ): Promise<Buffer> {
+    const raw = await buildMime(message, context);
     // eslint-disable-next-line no-restricted-syntax -- DKIM t= tag needs a Date
-    return signMessage(raw, await deps.keys.keysFor(fromDomain), new Date(now));
+    return signMessage(raw, await deps.keys.keysFor(fromDomain), new Date(context.date));
   }
 
   /** Phase 10 M6: the message log shows the headers as sent; a failure here never stops delivery. */
@@ -305,8 +312,9 @@ export function createDeliver(deps: DeliverDeps) {
       if (!sending) return { status: 'skipped', reason: 'lost-race' };
 
       let raw: Buffer;
+      const context = mimeContext();
       try {
-        raw = await signedMessage(message, fromDomain);
+        raw = await signedMessage(message, fromDomain, context);
       } catch (error) {
         if (!(error instanceof MimeBuildError) && !(error instanceof DkimSignError)) throw error;
         logger.error({ err: error, messageId: message.id }, 'Message could not be built or signed');
@@ -323,6 +331,7 @@ export function createDeliver(deps: DeliverDeps) {
         envelopeFrom: encodeVerp(message.id, returnPath, config.verpSecret),
         recipient: message.toEmail,
         raw,
+        message: { source: message, context },
       });
       return await settle(message, attempts, firstAttemptAt, result);
     } finally {

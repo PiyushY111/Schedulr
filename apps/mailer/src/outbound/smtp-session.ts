@@ -20,6 +20,13 @@ export interface SessionTarget {
   starttls: 'opportunistic' | 'none';
   heloName: string;
   localAddress?: string | undefined;
+  /**
+   * Relay login (your own mailbox, e.g. Gmail). With it, TLS is required (STARTTLS, or `secure`)
+   * and the certificate is verified: the password is never sent in the clear.
+   */
+  auth?: { user: string; pass: string } | undefined;
+  /** Verify the relay's certificate when logging in. Only tests turn this off. */
+  verifyTls?: boolean | undefined;
 }
 
 /** RFC 5321 §4.5.3.2 minimums, lowered sensibly. */
@@ -50,6 +57,9 @@ interface NodemailerError extends Error {
 /** A nodemailer error as an attempt result: an SMTP reply when there was one. */
 export function toAttempt(error: unknown): AttemptResult {
   const err = error as NodemailerError;
+  // Before the reply check: a relay that can't do the TLS a login requires answers e.g. 502 to
+  // STARTTLS, and that is a TLS problem to retry, not a verdict on the recipient.
+  if (err.code === 'ETLS') return { type: 'tls', response: err.message };
   const rejected = err.rejectedErrors?.[0];
   const source = rejected ?? err;
   if (typeof source.responseCode === 'number') {
@@ -61,7 +71,6 @@ export function toAttempt(error: unknown): AttemptResult {
   }
   if (err.code !== undefined && TIMEOUT_CODES.has(err.code))
     return { type: 'timeout', response: err.message };
-  if (err.code === 'ETLS') return { type: 'tls', response: err.message };
   return { type: 'connection', response: err.message };
 }
 
@@ -83,16 +92,23 @@ export class SmtpSession {
   }
 
   static open(target: SessionTarget): Promise<SmtpSession> {
+    const { auth } = target;
     const connection = new SMTPConnection({
       host: target.host,
       port: target.port,
       secure: target.secure,
-      ignoreTLS: target.starttls === 'none',
+      // A login always needs TLS; otherwise the target decides.
+      ignoreTLS: auth === undefined && target.starttls === 'none',
+      requireTLS: auth !== undefined,
       name: target.heloName,
       ...(target.localAddress === undefined ? {} : { localAddress: target.localAddress }),
       ...SMTP_TIMEOUTS,
-      // Opportunistic: a self-signed or mismatched certificate still beats plaintext.
-      tls: { rejectUnauthorized: false, minVersion: 'TLSv1.2' },
+      // Opportunistic: a self-signed or mismatched certificate still beats plaintext. A login
+      // verifies the certificate, so the password only goes to the real server.
+      tls: {
+        rejectUnauthorized: auth !== undefined && target.verifyTls !== false,
+        minVersion: 'TLSv1.2',
+      },
       logger: false,
     });
     return new Promise((resolve, reject) => {
@@ -103,12 +119,26 @@ export class SmtpSession {
         connection.close();
         reject(new SessionError(toAttempt(error) as Exclude<AttemptResult, { type: 'reply' }>));
       };
-      connection.once('error', fail);
-      connection.connect(() => {
+      const ready = () => {
         if (settled) return;
         settled = true;
         connection.removeListener('error', fail);
         resolve(new SmtpSession(target, connection));
+      };
+      connection.once('error', fail);
+      connection.connect(() => {
+        if (auth === undefined) {
+          ready();
+          return;
+        }
+        connection.login(auth, (error) => {
+          if (error === null) {
+            ready();
+            return;
+          }
+          // A 535 is our configuration, not the recipient: defer and retry once it's fixed.
+          fail(Object.assign(new Error(`SMTP login failed: ${error.message}`), { code: 'EAUTH' }));
+        });
       });
     });
   }

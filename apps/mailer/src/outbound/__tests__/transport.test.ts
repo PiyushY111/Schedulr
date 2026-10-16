@@ -218,4 +218,56 @@ describe('relay transport', () => {
 
     expect(await relay.deliver(request)).toMatchObject({ result: { type: 'connection' } });
   });
+
+  describe('with a login (your own mailbox, e.g. Gmail on 587)', () => {
+    const auth = { user: 'me@example.com', pass: 'app-password' };
+    const login = (port: number, pass = auth.pass) => {
+      const pool = createSmtpPool({ maxPerHost: 1 });
+      const relay = createRelayTransport({
+        pool,
+        host: '127.0.0.1',
+        port,
+        secure: false,
+        heloName: 'localhost',
+        auth: { user: auth.user, pass },
+        // The fake server's certificate is self-signed; real relays are always verified.
+        verifyTls: false,
+      });
+      return { pool, relay };
+    };
+
+    it('upgrades with STARTTLS, logs in, then sends', async () => {
+      const server = await fake({ tls: true, auth });
+      const { pool, relay } = login(server.port);
+
+      const result = await relay.deliver(request);
+      pool.close();
+
+      expect(result).toMatchObject({ result: { type: 'reply', code: 250 } });
+      expect(server.received[0]?.secure).toBe(true);
+    });
+
+    it('never sends the password over a relay without TLS', async () => {
+      const server = await fake({ tls: false });
+      const { pool, relay } = login(server.port);
+
+      const result = await relay.deliver(request);
+      pool.close();
+
+      expect(result).toMatchObject({ result: { type: 'tls' } });
+      expect(server.received).toEqual([]);
+    });
+
+    it('treats a rejected login as temporary, so mail waits for the fix instead of bouncing', async () => {
+      const server = await fake({ tls: true, auth });
+      const { pool, relay } = login(server.port, 'wrong');
+
+      const result = await relay.deliver(request);
+      pool.close();
+
+      expect(result).toMatchObject({ result: { type: 'connection' } });
+      expect(result.kind === 'attempt' && result.result.response).toMatch(/login failed/i);
+      expect(server.received).toEqual([]);
+    });
+  });
 });

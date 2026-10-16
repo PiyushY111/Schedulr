@@ -79,7 +79,7 @@ describe('DKIM signing across a rotation', () => {
     const send = async (n: number) => {
       const raw = await buildMime(source(n), {
         date: NOW,
-        defaultFromName: 'Scheduler',
+        defaultFromName: 'Schedulr',
         apiUrl: 'https://api.example.com',
       });
       return signMessage(raw, await cache.keysFor(DOMAIN), at);

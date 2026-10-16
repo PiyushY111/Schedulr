@@ -82,14 +82,16 @@ describe('deliver: 250', () => {
 
   it('stores the signed headers for the message log, never the body (Phase 10 M6)', async () => {
     await h.startSmtp();
-    const message = await queue();
+    // A body that cannot also appear in a header (the default text repeats the subject).
+    const body = 'Body text only: see you on Tuesday';
+    const message = await queue({ textBody: body, htmlBody: `<p>${body}</p>` });
 
     await h.deliver()(message.id);
 
     const row = await reload(message.id);
     expect(row.rawHeaders).toContain(`Message-ID: ${message.messageIdHdr}`);
     expect(row.rawHeaders).toContain('DKIM-Signature:');
-    expect(row.rawHeaders).not.toContain(row.textBody ?? 'unreachable');
+    expect(row.rawHeaders).not.toContain(body);
   });
 
   it('uses STARTTLS when offered and records it', async () => {
@@ -212,7 +214,7 @@ describe('deliver: bounces', () => {
       renderer: templateRenderer,
       clock: { now: () => h.now },
       logger: pino({ level: 'silent' }),
-      sender: { fromEmail: `notifications@${DOMAIN}`, fromName: 'Scheduler', domain: DOMAIN },
+      sender: { fromEmail: `notifications@${DOMAIN}`, fromName: 'Schedulr', domain: DOMAIN },
     });
 
     const second = await sendEmail({
@@ -350,8 +352,9 @@ describe('deliver: throttle and warm-up', () => {
       until: Date.UTC(2026, 9, 5, 0, 5),
     });
     expect(await deliver(account.id)).toEqual({ status: 'SENT' });
-    // The deferred one gave its slot back; the account mail took one.
-    expect(await h.redis.get('warmup:example.com:other:2026-10-04')).toBe('50');
+    // The deferred one gave its slot back; the account mail is never held back but still counts
+    // toward the day's volume (providers judge reputation on everything sent): 50 → 51.
+    expect(await h.redis.get('warmup:example.com:other:2026-10-04')).toBe('51');
   });
 
   it('warm-up reserve: a digest waits at 80 % of the cap while a confirmation still goes', async () => {

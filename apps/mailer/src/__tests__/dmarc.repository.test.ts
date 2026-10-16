@@ -13,7 +13,10 @@ import { createMailerRepository } from '../repository';
 let prisma: PrismaClient;
 const report = parseDmarcReport(
   readFileSync(
-    new URL('../../../email-engine/src/dmarc/__tests__/fixtures/google.xml', import.meta.url),
+    new URL(
+      '../../../../packages/email-engine/src/dmarc/__tests__/fixtures/google.xml',
+      import.meta.url,
+    ),
     'utf8',
   ),
 );

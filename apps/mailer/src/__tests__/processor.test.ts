@@ -80,6 +80,9 @@ describe('mailer worker', () => {
   });
 
   it('a deferred message keeps its job, moved to the delayed set until the retry time', async () => {
+    // BullMQ delays against the real clock: a retry time computed from the fixed harness date
+    // would already be past, and the job would run again at once instead of waiting.
+    h.now = Date.now();
     await h.startSmtp({ script: () => ({ code: 451, message: '4.7.1 Greylisted' }) });
     const message = await queued();
     const q = start(h.deliver());

@@ -34,6 +34,7 @@ import { createDatabase } from './lib/db';
 import type { Database } from './lib/db';
 import { createLogger } from './logger';
 import type { Logger } from './logger';
+import { createBrevoTransport } from './outbound/brevo-transport';
 import { createDeliver } from './outbound/deliver';
 import type { Deliver } from './outbound/deliver';
 import { createMxResolver, createRedisMxCache } from './outbound/mx-resolver';
@@ -106,16 +107,26 @@ export function buildMailerDeps(env: MailerEnv): MailerDeps {
   });
   const pool = createSmtpPool({ maxPerHost: env.MAILER_MAX_CONN_PER_HOST });
   const dns = new Resolver({ timeout: 5_000, tries: 2 });
-  const transport =
-    env.MAIL_DELIVERY_MODE === 'relay'
-      ? createRelayTransport({
+  const transportFor = (mode: MailerEnv['MAIL_DELIVERY_MODE']): Transport => {
+    switch (mode) {
+      case 'relay':
+        return createRelayTransport({
           pool,
           host: env.SMTP_RELAY_HOST,
           port: env.SMTP_RELAY_PORT,
           secure: env.SMTP_RELAY_SECURE,
           heloName: env.MAILER_HELO_HOSTNAME,
-        })
-      : createDirectTransport({
+          // The env schema requires both or neither.
+          auth:
+            env.SMTP_RELAY_USER === undefined || env.SMTP_RELAY_PASS === undefined
+              ? undefined
+              : { user: env.SMTP_RELAY_USER, pass: env.SMTP_RELAY_PASS },
+        });
+      case 'brevo':
+        // The env schema requires the key in this mode.
+        return createBrevoTransport({ apiKey: env.BREVO_API_KEY ?? '' });
+      case 'direct':
+        return createDirectTransport({
           resolveMx: createMxResolver({
             dns: { resolveMx: (domain) => dns.resolveMx(domain) },
             cache: createRedisMxCache(redisProducer),
@@ -124,6 +135,9 @@ export function buildMailerDeps(env: MailerEnv): MailerDeps {
           heloName: env.MAILER_HELO_HOSTNAME,
           localAddress: env.MAILER_BIND_ADDRESS,
         });
+    }
+  };
+  const transport = transportFor(env.MAIL_DELIVERY_MODE);
   const deliver = createDeliver({
     store,
     clock,

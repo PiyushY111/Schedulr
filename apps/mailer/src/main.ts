@@ -23,10 +23,13 @@ async function main(): Promise<void> {
   await deps.connect(STARTUP_TIMEOUT_MS);
   deps.startWorker();
   await deps.startDomainJobs();
-  const inboundPort = await deps.startListener();
+  // Hosts that cannot receive SMTP (Render) turn the bounce listener off.
+  const inboundPort = env.MAILER_INBOUND_ENABLED ? await deps.startListener() : null;
   logger.info(
     { mode: env.MAIL_DELIVERY_MODE, concurrency: env.MAILER_CONCURRENCY, inboundPort },
-    'Mailer started: delivering email and listening for bounces',
+    inboundPort === null
+      ? 'Mailer started: delivering email (bounce listener off)'
+      : 'Mailer started: delivering email and listening for bounces',
   );
 
   let shuttingDown: Promise<void> | undefined;

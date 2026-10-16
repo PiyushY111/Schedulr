@@ -29,7 +29,7 @@ import { createWarmupCounter } from '../throttle/warmup-counter';
 export const DOMAIN = 'example.com';
 export const SELECTOR = 's2026a';
 export const VERP_SECRET = 'v'.repeat(32);
-/** Dev keyring (shared/shared crypto): fine for tests. */
+/** Dev keyring (packages/shared crypto): fine for tests. */
 const DEV_KEYS = '1:ZGV2LW9ubHktdG9rZW4ta2V5LW5ldmVyLWluLXByb2Q=';
 
 export interface MailerHarness {
@@ -129,7 +129,7 @@ export function useMailerHarness(): MailerHarness {
       config: {
         mode: 'direct',
         defaultDomain: DOMAIN,
-        defaultFromName: 'Scheduler',
+        defaultFromName: 'Schedulr',
         apiUrl: 'https://api.example.com',
         verpSecret: VERP_SECRET,
         warmupEnabled: false,

@@ -1,3 +1,5 @@
+import type { MimeContext, MimeSource } from '@scheduler/email-engine';
+
 import { systemClock } from '../lib/clock';
 
 import type { AttemptResult } from './classify';
@@ -12,6 +14,8 @@ export interface DeliveryRequest {
   recipient: string;
   /** The signed message: never modified from here on. */
   raw: Buffer;
+  /** The stored fields `raw` was built from: HTTP APIs that take fields, not MIME, send these. */
+  message?: { source: MimeSource; context: MimeContext };
 }
 
 export type DeliveryResult =
@@ -114,13 +118,18 @@ export function createRelayTransport(deps: {
   port: number;
   secure: boolean;
   heloName: string;
+  /** SMTP_RELAY_USER / SMTP_RELAY_PASS: log in to your own mailbox (TLS required). */
+  auth?: { user: string; pass: string } | undefined;
+  verifyTls?: boolean;
 }): Transport {
   const target: SessionTarget = {
     host: deps.host,
     port: deps.port,
     secure: deps.secure,
-    starttls: deps.secure ? 'opportunistic' : 'none',
+    starttls: deps.secure || deps.auth !== undefined ? 'opportunistic' : 'none',
     heloName: deps.heloName,
+    auth: deps.auth,
+    verifyTls: deps.verifyTls,
   };
   return {
     async deliver(request) {

@@ -46,7 +46,7 @@ const source: MimeSource = {
   toEmail: 'sam@example.org',
   toName: 'Sam Lee',
   fromEmail: `notifications@${DOMAIN}`,
-  fromName: 'Asha Rao via Scheduler',
+  fromName: 'Asha Rao via Schedulr',
   replyTo: null,
   subject: 'Reminder: Intro in 1 hour',
   category: 'REMINDER',
@@ -61,7 +61,7 @@ const source: MimeSource = {
 const unsigned = () =>
   buildMime(source, {
     date: SIGN_TIME.getTime(),
-    defaultFromName: 'Scheduler',
+    defaultFromName: 'Schedulr',
     apiUrl: 'https://api.example.com',
   });
 const verify = async (raw: Buffer) =>
@@ -115,7 +115,7 @@ describe('signMessage', () => {
       { ...source, htmlBody: html },
       {
         date: SIGN_TIME.getTime(),
-        defaultFromName: 'Scheduler',
+        defaultFromName: 'Schedulr',
         apiUrl: 'https://api.example.com',
       },
     );
@@ -178,7 +178,7 @@ describe('signMessage', () => {
       },
       {
         date: SIGN_TIME.getTime(),
-        defaultFromName: 'Scheduler',
+        defaultFromName: 'Schedulr',
         apiUrl: 'https://api.example.com',
       },
     );

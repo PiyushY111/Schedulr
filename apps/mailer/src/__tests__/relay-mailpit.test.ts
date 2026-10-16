@@ -34,7 +34,7 @@ describe('relay mode', () => {
       heloName: 'localhost',
     });
     const raw = Buffer.from(
-      'From: Scheduler <notifications@example.com>\r\nTo: sam@example.org\r\nSubject: Relay check\r\nMessage-ID: <relay-1@example.com>\r\n\r\nHello from the mailer\r\n',
+      'From: Schedulr <notifications@example.com>\r\nTo: sam@example.org\r\nSubject: Relay check\r\nMessage-ID: <relay-1@example.com>\r\n\r\nHello from the mailer\r\n',
     );
 
     const result = await relay.deliver({
