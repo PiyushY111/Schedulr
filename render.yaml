@@ -1,0 +1,175 @@
+# Render Blueprint (go-live plan, 2026-10-16): the whole app on Render's free plan.
+#
+#   scheduler-web    static site at https://schedulr.piyushydv.com; proxies /api/* to the API,
+#                    so the browser sees one origin (session cookies, CORS, CSP 'self').
+#   scheduler-api    one free web service running the API, worker and mailer
+#                    (infra/render/start.mjs; free plans have no background workers).
+#   scheduler-redis  free Key Value (BullMQ queues, rate limits, caches). It does not persist:
+#                    reminders are rebuilt from Postgres on every worker boot.
+#
+# Postgres is Neon's free plan, not Render's (Render's free Postgres is deleted after 30 days):
+# paste its URLs into DATABASE_URL (pooled) and MIGRATE_DATABASE_URL (direct) when prompted.
+# Values marked `sync: false` are asked for once, when the Blueprint is created.
+# Guide: docs/deployment/production.md
+
+services:
+  - type: web
+    name: scheduler-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./infra/docker/render.Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    # .github/workflows/deploy.yml deploys once CI is green.
+    autoDeploy: false
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: info
+      # --- URLs: everything public goes through the web origin (the static site's /api proxy).
+      - key: WEB_PUBLIC_URL
+        value: https://schedulr.piyushydv.com
+      - key: API_PUBLIC_URL
+        value: https://schedulr.piyushydv.com
+      - key: CORS_ORIGINS
+        value: https://schedulr.piyushydv.com
+      # Render's proxy, plus the static site's rewrite in front of it.
+      - key: TRUST_PROXY
+        value: '2'
+      - key: SESSION_COOKIE_NAME
+        value: __Host-scheduler.sid
+      # --- accounts (multi-user): anyone can sign up; the operator's address is the admin.
+      - key: SIGNUP_MODE
+        value: open
+      - key: ADMIN_EMAILS
+        sync: false
+      # --- data
+      - key: DATABASE_URL
+        sync: false
+      - key: MIGRATE_DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: scheduler-redis
+          property: connectionString
+      # --- secrets Render generates (256-bit random values)
+      - key: CSRF_SECRET
+        generateValue: true
+      - key: SIGNING_SECRET
+        generateValue: true
+      - key: SNIPPET_SIGNING_SECRET
+        generateValue: true
+      - key: EMAIL_UNSUBSCRIBE_SECRET
+        generateValue: true
+      - key: EMAIL_VERP_SECRET
+        generateValue: true
+      # `1:<base64 of 32 random bytes>` (openssl rand -base64 32); see docs/runbooks/key-rotation.md
+      - key: TOKEN_ENCRYPTION_KEYS
+        sync: false
+      # --- email: Gmail SMTP, same as local. Outbound port 587 needs a paid plan (free blocks it).
+      - key: MAIL_DELIVERY_MODE
+        value: relay
+      - key: SMTP_RELAY_HOST
+        value: smtp.gmail.com
+      - key: SMTP_RELAY_PORT
+        value: '587'
+      - key: SMTP_RELAY_SECURE
+        value: 'false'
+      - key: SMTP_RELAY_USER
+        value: piyushydv.dev@gmail.com
+      # The Gmail App password: asked once by the Blueprint, never stored in the repo.
+      - key: SMTP_RELAY_PASS
+        sync: false
+      - key: MAILER_INBOUND_ENABLED
+        value: 'false'
+      # Mail comes From "Schedulr <schedulr@piyushydv.com>" (a Gmail "Send mail as" address).
+      - key: EMAIL_DEFAULT_DOMAIN
+        value: piyushydv.com
+      - key: EMAIL_FROM_LOCAL_PART
+        value: schedulr
+      - key: EMAIL_FROM_NAME
+        value: Schedulr
+      # --- Google sign-in, Calendar and Meet (OAuth client "In production")
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      # Register both callbacks on the OAuth client: sign-in, then calendar connection.
+      - key: GOOGLE_REDIRECT_URI
+        value: https://schedulr.piyushydv.com/api/v1/auth/google/callback
+      - key: GOOGLE_OAUTH_REDIRECT_URI
+        value: https://schedulr.piyushydv.com/api/v1/integrations/google/callback
+      # --- bot protection (Cloudflare Turnstile, free)
+      - key: TURNSTILE_SITE_KEY
+        sync: false
+      - key: TURNSTILE_SECRET_KEY
+        sync: false
+      # --- avatars (Cloudinary, free)
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+
+  - type: web
+    name: scheduler-web
+    runtime: static
+    buildCommand: >-
+      corepack enable &&
+      pnpm install --frozen-lockfile --filter "@scheduler/web..." &&
+      pnpm --filter @scheduler/web build
+    staticPublishPath: ./apps/web/dist
+    autoDeploy: false
+    domains:
+      - schedulr.piyushydv.com
+    envVars:
+      - key: VITE_API_URL
+        value: /api/v1
+      - key: VITE_OPERATOR_NAME
+        sync: false
+      - key: VITE_CONTACT_EMAIL
+        sync: false
+    routes:
+      # The API on the same origin. Render static rewrites need the service's public URL.
+      - type: rewrite
+        source: /api/*
+        destination: https://scheduler-api.onrender.com/api/*
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      # buildStaticWebCsp() in packages/shared/src/security/csp.ts; render-yaml.test.ts keeps them equal.
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data: blob: https://res.cloudinary.com; font-src 'self'; connect-src 'self' https://api.cloudinary.com; frame-src https://challenges.cloudflare.com; worker-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; object-src 'none'; upgrade-insecure-requests; report-uri /api/v1/csp-reports"
+      - path: /*
+        name: Strict-Transport-Security
+        value: max-age=31536000; includeSubDomains
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /*
+        name: Permissions-Policy
+        value: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      - path: /push-sw.js
+        name: Cache-Control
+        value: no-cache
+
+  - type: keyvalue
+    name: scheduler-redis
+    plan: free
+    # BullMQ must never lose queued jobs to eviction.
+    maxmemoryPolicy: noeviction
+    ipAllowList: []

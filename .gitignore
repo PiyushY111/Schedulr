@@ -36,4 +36,4 @@ pnpm-debug.log*
 !.vscode/extensions.json
 
 # generated Prisma client
-server/db/src/generated/
+packages/db/src/generated/

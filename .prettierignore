@@ -5,4 +5,3 @@ coverage/
 .turbo/
 pnpm-lock.yaml
 **/src/generated/
-docs/BUILD_PLAN.md
