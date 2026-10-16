@@ -1,0 +1,649 @@
+import { z } from 'zod';
+
+import type { BookingEventType as HistoryType, BookingTokenPurpose, Prisma } from '@scheduler/db';
+import type { BookingEventPayload, BookingEventType } from '@scheduler/jobs';
+import { fromDbInstant, toDbInstant } from '@scheduler/scheduling';
+import type { EpochMs } from '@scheduler/scheduling';
+import { eventLocationsSchema, locationSchema } from '@scheduler/shared';
+import type { Location } from '@scheduler/shared';
+
+import { lockHost } from '../../lib/db';
+import type { Database } from '../../lib/db';
+import type { Logger } from '../../lib/logger';
+import { createSlotsRepository } from '../availability/repository';
+import type { SlotsRepository } from '../availability/repository';
+import { createDurableHoldStore } from '../holds/durable.repository';
+import type { DurableHoldStore } from '../holds/durable.repository';
+
+import { translateBookingWriteError } from './booking-db-errors';
+
+/** What the booking page books: display fields the slot engine doesn't need. */
+export interface BookableEvent {
+  id: string;
+  ownerId: string;
+  title: string;
+  locations: Location[];
+  redirectUrl: string | null;
+  hostName: string;
+}
+
+/** Stored on the booking: the chosen location plus what resolving it needs later. */
+export interface LocationSnapshot {
+  location: Location | null;
+  inviteePhone: string | null;
+}
+
+export const locationSnapshotSchema = z.object({
+  location: locationSchema.nullable(),
+  inviteePhone: z.string().nullable(),
+});
+
+export interface StoredConfirmation {
+  id: string;
+  uid: string;
+  requestHash: string | null;
+  start: EpochMs;
+  end: EpochMs;
+  inviteeTimeZone: string;
+  title: string;
+  location: LocationSnapshot;
+  redirectUrl: string | null;
+  hostName: string;
+}
+
+export interface NewBooking {
+  uid: string;
+  eventTypeId: string;
+  hostId: string;
+  start: EpochMs;
+  end: EpochMs;
+  durationMin: number;
+  inviteeTimeZone: string;
+  title: string;
+  location: LocationSnapshot;
+  idempotencyKey: string;
+  requestHash: string;
+  invitee: { name: string; email: string; timeZone: string };
+  guests: string[];
+  answers: { questionId: string; value: Prisma.InputJsonValue; labelSnapshot: string }[];
+  tokens: { purpose: 'MANAGE' | 'ICS'; tokenHash: string; expiresAt: EpochMs }[];
+  /** Phase 10 M3 (D2): booked through the owner's "please pick a new time" link. */
+  rescheduleRequestedFromId?: string | null;
+  /** Phase 11 M2: booked through this single-use link (history; the link points back). */
+  singleUseLinkId?: string | null;
+  /** Phase 11 M5: a finalized poll's booking (history; the poll points back). */
+  pollId?: string | null;
+  /** Phase 11 M6: booked through a shared-availability snippet link (the snippet points back). */
+  shareSnippetId?: string | null;
+  /** Phase 11 M5: guests' names by email (poll voters); default: the email's local part. */
+  guestNames?: Readonly<Record<string, string>>;
+  /** Who made it, for the history (default: the invitee). */
+  actor?: 'owner' | 'invitee';
+  /** Set for a reschedule: the new row continues the old one's chain (same UID and event). */
+  chain?: {
+    rescheduledFromId: string;
+    icsUid: string;
+    icsSequence: number;
+    version: number;
+    rescheduleCount: number;
+    externalEventId: string | null;
+    meetingUrl: string | null;
+  };
+}
+
+export interface BookingTx {
+  /** Slot inputs read on this transaction's connection (the recheck never touches the pool). */
+  slots: SlotsRepository;
+  /** Phase 11 M1: durable holds, read and consumed under the same lock. */
+  holds: Pick<DurableHoldStore, 'findActive' | 'release' | 'releaseBySource'>;
+  /** Phase 11 M5: locks a poll's row until commit (`FOR UPDATE`); null when unknown. */
+  lockPoll(
+    pollId: string,
+  ): Promise<{ status: 'OPEN' | 'CLOSED' | 'FINALIZED' | 'CANCELLED' } | null>;
+  /** Phase 11 M5: the poll is FINALIZED with this option and booking. */
+  finalizePoll(
+    pollId: string,
+    change: { optionId: string; bookingId: string; now: EpochMs },
+  ): Promise<void>;
+  /** Inserts the booking with everything it owns; overlaps surface as `SlotTakenError`. */
+  insert(booking: NewBooking): Promise<{ id: string }>;
+  /** Locks the row until commit (`FOR UPDATE`): concurrent changes of one booking serialise. */
+  lockBooking(bookingId: string): Promise<BookingRecord | null>;
+  /** The old row of a reschedule: it stops blocking time inside this transaction. */
+  supersede(bookingId: string): Promise<void>;
+  revokeTokens(
+    bookingId: string,
+    purposes: readonly ('MANAGE' | 'ICS')[],
+    now: EpochMs,
+  ): Promise<void>;
+  cancel(
+    bookingId: string,
+    change: { reason: string | null; by: 'owner' | 'invitee'; now: EpochMs },
+  ): Promise<void>;
+  outbox<T extends BookingEventType>(type: T, payload: BookingEventPayload<T>): Promise<void>;
+  /** Phase 10 M3: a link token for this booking (only the hash is stored). */
+  addToken(
+    bookingId: string,
+    token: { purpose: BookingTokenPurpose; tokenHash: string; expiresAt: EpochMs },
+  ): Promise<void>;
+  /** Phase 10 M3: one entry in the booking's history. */
+  addHistory(
+    bookingId: string,
+    type: HistoryType,
+    actor: 'owner' | 'invitee' | 'system',
+    detail?: Prisma.InputJsonValue,
+  ): Promise<void>;
+  /** Phase 10 M3: a new place, same time; bumps SEQUENCE and version (calendar update). */
+  changeLocation(
+    bookingId: string,
+    location: LocationSnapshot,
+    meetingUrl: string | null,
+  ): Promise<void>;
+  /** Phase 10 M3: false when the attendee is not one of this booking's. */
+  setNoShow(bookingId: string, attendeeId: string, noShow: boolean): Promise<boolean>;
+  /**
+   * Phase 10 M3 (D2): uses up a live RESCHEDULE_REQUEST token for this event type and returns the
+   * cancelled booking it came from; null for an unknown, used, expired or other event's token.
+   */
+  consumeRescheduleRequest(
+    tokenHash: string,
+    eventTypeId: string,
+    now: EpochMs,
+  ): Promise<string | null>;
+  /**
+   * Phase 11 M2: marks the link used by `bookingId` if it is still usable (unused, unrevoked,
+   * unexpired at `now`): the one atomic step that makes a link book once. False when it was not.
+   */
+  consumeLink(linkId: string, bookingId: string, now: EpochMs): Promise<boolean>;
+  /** Phase 11 M2: the link's timestamps, read after a failed consume to name the 410. */
+  linkTimestamps(linkId: string): Promise<{
+    usedAt: EpochMs | null;
+    revokedAt: EpochMs | null;
+    expiresAt: EpochMs | null;
+  } | null>;
+  /**
+   * Phase 11 M6: records `bookingId` on the snippet if it can still book (unbooked, unrevoked,
+   * unexpired at `now`): the one atomic step that makes a snippet book once (D9).
+   */
+  consumeSnippet(snippetId: string, bookingId: string, now: EpochMs): Promise<boolean>;
+  /** Phase 11 M6: the snippet's state fields, read after a failed consume to name the 410. */
+  snippetTimestamps(snippetId: string): Promise<{
+    bookingId: string | null;
+    revokedAt: EpochMs | null;
+    expiresAt: EpochMs;
+  } | null>;
+  /** Phase 10 M3: how many history entries of `type` (with `detail.audience`) exist. */
+  countHistory(bookingId: string, type: HistoryType, audience?: string): Promise<number>;
+}
+
+const confirmationSelect = {
+  id: true,
+  uid: true,
+  requestHash: true,
+  startUtc: true,
+  endUtc: true,
+  inviteeTimeZone: true,
+  title: true,
+  location: true,
+  host: { select: { name: true } },
+  eventType: { select: { settings: { select: { redirectUrl: true } } } },
+} as const;
+
+type ConfirmationRow = Prisma.BookingGetPayload<{ select: typeof confirmationSelect }>;
+
+export const snapshotOf = (json: unknown): LocationSnapshot => {
+  const parsed = locationSnapshotSchema.safeParse(json);
+  return parsed.success ? parsed.data : { location: null, inviteePhone: null };
+};
+
+const toConfirmation = (row: ConfirmationRow): StoredConfirmation => ({
+  id: row.id,
+  uid: row.uid,
+  requestHash: row.requestHash,
+  start: fromDbInstant(row.startUtc),
+  end: fromDbInstant(row.endUtc),
+  inviteeTimeZone: row.inviteeTimeZone,
+  title: row.title,
+  location: snapshotOf(row.location),
+  redirectUrl: row.eventType.settings?.redirectUrl ?? null,
+  hostName: row.host.name,
+});
+
+/** A booking with what the invitee pages, .ics files and emails need. */
+export interface BookingRecord {
+  id: string;
+  uid: string;
+  icsUid: string;
+  icsSequence: number;
+  version: number;
+  status: 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'RESCHEDULED';
+  start: EpochMs;
+  end: EpochMs;
+  durationMin: number;
+  title: string;
+  eventTypeId: string;
+  hostId: string;
+  hostName: string;
+  /** For the invitee's reschedule page (slots of the same event). */
+  username: string;
+  eventSlug: string;
+  inviteeTimeZone: string;
+  location: LocationSnapshot;
+  meetingUrl: string | null;
+  externalEventId: string | null;
+  rescheduleCount: number;
+  rescheduledFromId: string | null;
+  /** Phase 11 M2: the single-use link it was booked through (its dates still apply on reschedule). */
+  singleUseLinkId: string | null;
+  cancelReason: string | null;
+  cancelledBy: string | null;
+  cancelledAt: EpochMs | null;
+  attendees: {
+    id: string;
+    name: string;
+    email: string;
+    isGuest: boolean;
+    timeZone: string | null;
+    noShow: boolean;
+  }[];
+  answers: { questionId: string; value: Prisma.JsonValue; labelSnapshot: string }[];
+}
+
+export const recordSelect = {
+  id: true,
+  uid: true,
+  icsUid: true,
+  icsSequence: true,
+  version: true,
+  status: true,
+  startUtc: true,
+  endUtc: true,
+  durationMin: true,
+  title: true,
+  eventTypeId: true,
+  hostId: true,
+  inviteeTimeZone: true,
+  location: true,
+  meetingUrl: true,
+  externalEventId: true,
+  rescheduleCount: true,
+  rescheduledFromId: true,
+  singleUseLinkId: true,
+  cancelReason: true,
+  cancelledBy: true,
+  cancelledAt: true,
+  host: { select: { name: true, username: true } },
+  eventType: { select: { slug: true } },
+  attendees: {
+    select: { id: true, name: true, email: true, isGuest: true, timeZone: true, noShow: true },
+    orderBy: { isGuest: 'asc' },
+  },
+  answers: { select: { questionId: true, value: true, labelSnapshot: true } },
+} as const satisfies Prisma.BookingSelect;
+
+export type RecordRow = Prisma.BookingGetPayload<{ select: typeof recordSelect }>;
+
+export const toRecord = (row: RecordRow): BookingRecord => ({
+  id: row.id,
+  uid: row.uid,
+  icsUid: row.icsUid,
+  icsSequence: row.icsSequence,
+  version: row.version,
+  status: row.status,
+  start: fromDbInstant(row.startUtc),
+  end: fromDbInstant(row.endUtc),
+  durationMin: row.durationMin,
+  title: row.title,
+  eventTypeId: row.eventTypeId,
+  hostId: row.hostId,
+  hostName: row.host.name,
+  username: row.host.username,
+  eventSlug: row.eventType.slug,
+  inviteeTimeZone: row.inviteeTimeZone,
+  location: snapshotOf(row.location),
+  meetingUrl: row.meetingUrl,
+  externalEventId: row.externalEventId,
+  rescheduleCount: row.rescheduleCount,
+  rescheduledFromId: row.rescheduledFromId,
+  singleUseLinkId: row.singleUseLinkId,
+  cancelReason: row.cancelReason,
+  cancelledBy: row.cancelledBy,
+  cancelledAt: row.cancelledAt === null ? null : fromDbInstant(row.cancelledAt),
+  attendees: row.attendees,
+  answers: row.answers,
+});
+
+/** The only Prisma caller for bookings. */
+export function createBookingRepository(prisma: Database, logger?: Logger) {
+  return {
+    async findBookableEvent(ownerId: string, eventTypeId: string): Promise<BookableEvent | null> {
+      const row = await prisma.eventType.findFirst({
+        where: { id: eventTypeId, ownerId, deletedAt: null },
+        select: {
+          id: true,
+          ownerId: true,
+          title: true,
+          locations: true,
+          owner: { select: { name: true } },
+          settings: { select: { redirectUrl: true } },
+        },
+      });
+      if (row === null) return null;
+      return {
+        id: row.id,
+        ownerId: row.ownerId,
+        title: row.title,
+        locations: eventLocationsSchema.safeParse(row.locations).data ?? [],
+        redirectUrl: row.settings?.redirectUrl ?? null,
+        hostName: row.owner.name,
+      };
+    },
+
+    async findById(bookingId: string): Promise<BookingRecord | null> {
+      const row = await prisma.booking.findUnique({
+        where: { id: bookingId },
+        select: recordSelect,
+      });
+      return row === null ? null : toRecord(row);
+    },
+
+    /** The booking a live (not revoked, not expired) token of `purpose` belongs to. */
+    async findByToken(
+      tokenHash: string,
+      purpose: 'MANAGE' | 'ICS',
+      now: EpochMs,
+    ): Promise<BookingRecord | null> {
+      const token = await prisma.bookingToken.findUnique({
+        where: { tokenHash },
+        select: {
+          purpose: true,
+          revokedAt: true,
+          expiresAt: true,
+          booking: { select: recordSelect },
+        },
+      });
+      if (token?.purpose !== purpose || token.revokedAt !== null) return null;
+      if (fromDbInstant(token.expiresAt) <= now) return null;
+      return toRecord(token.booking);
+    },
+
+    async findByIdempotencyKey(key: string): Promise<StoredConfirmation | null> {
+      const row = await prisma.booking.findUnique({
+        where: { idempotencyKey: key },
+        select: confirmationSelect,
+      });
+      return row === null ? null : toConfirmation(row);
+    },
+
+    /**
+     * Runs `work` in one transaction holding the host's advisory lock
+     * (`pg_advisory_xact_lock(hashtext('booking:' || hostId))`), the single serialisation point
+     * for bookings, reschedules and (Phase 11) durable holds. Released at commit or rollback.
+     * Phase 9: the owner-wide count rules (max per day/week, hours per day) are re-checked under
+     * this same per-owner lock, so no separate `owner-rules` lock is needed.
+     */
+    async withHostLock<T>(hostId: string, work: (tx: BookingTx) => Promise<T>): Promise<T> {
+      try {
+        return await prisma.$transaction(
+          async (tx) => {
+            await lockHost(tx, hostId);
+            return work(bookingTx(tx));
+          },
+          { timeout: TX_TIMEOUT_MS },
+        );
+      } catch (error) {
+        throw translateBookingWriteError(error, logger);
+      }
+    },
+  };
+}
+
+const TX_TIMEOUT_MS = 10_000;
+
+function bookingTx(tx: Prisma.TransactionClient): BookingTx {
+  return {
+    slots: createSlotsRepository(tx),
+    holds: createDurableHoldStore(tx),
+    async insert(booking) {
+      const created = await tx.booking.create({
+        data: {
+          uid: booking.uid,
+          eventTypeId: booking.eventTypeId,
+          hostId: booking.hostId,
+          startUtc: toDbInstant(booking.start),
+          endUtc: toDbInstant(booking.end),
+          durationMin: booking.durationMin,
+          inviteeTimeZone: booking.inviteeTimeZone,
+          title: booking.title,
+          location: booking.location as unknown as Prisma.InputJsonValue,
+          icsUid: booking.chain?.icsUid ?? booking.uid,
+          icsSequence: booking.chain?.icsSequence ?? 0,
+          version: booking.chain?.version ?? 1,
+          rescheduleCount: booking.chain?.rescheduleCount ?? 0,
+          rescheduledFromId: booking.chain?.rescheduledFromId ?? null,
+          externalEventId: booking.chain?.externalEventId ?? null,
+          meetingUrl: booking.chain?.meetingUrl ?? null,
+          rescheduleRequestedFromId: booking.rescheduleRequestedFromId ?? null,
+          singleUseLinkId: booking.singleUseLinkId ?? null,
+          pollId: booking.pollId ?? null,
+          shareSnippetId: booking.shareSnippetId ?? null,
+          idempotencyKey: booking.idempotencyKey,
+          requestHash: booking.requestHash,
+          attendees: {
+            create: [
+              {
+                name: booking.invitee.name,
+                email: booking.invitee.email,
+                timeZone: booking.invitee.timeZone,
+              },
+              ...booking.guests.map((email) => ({
+                name: booking.guestNames?.[email] ?? email.split('@')[0] ?? email,
+                email,
+                isGuest: true,
+              })),
+            ],
+          },
+          answers: { create: booking.answers },
+          tokens: {
+            create: booking.tokens.map((token) => ({
+              ...token,
+              expiresAt: toDbInstant(token.expiresAt),
+            })),
+          },
+          events: {
+            create:
+              booking.chain === undefined
+                ? { type: 'CREATED', actor: booking.actor ?? 'invitee' }
+                : {
+                    type: 'RESCHEDULED',
+                    actor: 'invitee',
+                    detail: { from: booking.chain.rescheduledFromId },
+                  },
+          },
+        },
+        select: { id: true },
+      });
+      return created;
+    },
+
+    async lockBooking(bookingId) {
+      await tx.$queryRaw`SELECT id FROM bookings WHERE id = ${bookingId}::uuid FOR UPDATE`;
+      const row = await tx.booking.findUnique({ where: { id: bookingId }, select: recordSelect });
+      return row === null ? null : toRecord(row);
+    },
+
+    async supersede(bookingId) {
+      await tx.booking.update({
+        where: { id: bookingId },
+        data: {
+          status: 'RESCHEDULED',
+          events: { create: { type: 'RESCHEDULED', actor: 'invitee' } },
+        },
+      });
+    },
+
+    async revokeTokens(bookingId, purposes, now) {
+      await tx.bookingToken.updateMany({
+        where: { bookingId, purpose: { in: [...purposes] }, revokedAt: null },
+        data: { revokedAt: toDbInstant(now) },
+      });
+    },
+
+    async cancel(bookingId, { reason, by, now }) {
+      await tx.booking.update({
+        where: { id: bookingId },
+        data: {
+          status: 'CANCELLED',
+          cancelReason: reason,
+          cancelledBy: by,
+          cancelledAt: toDbInstant(now),
+          icsSequence: { increment: 1 },
+          version: { increment: 1 },
+          events: {
+            create: {
+              type: 'CANCELLED',
+              actor: by,
+              ...(reason === null ? {} : { detail: { reason } }),
+            },
+          },
+        },
+      });
+    },
+
+    async outbox(type, payload) {
+      await tx.domainEvent.create({
+        data: { type, aggregateId: payload.bookingId, payload: payload },
+      });
+    },
+
+    async addToken(bookingId, { purpose, tokenHash, expiresAt }) {
+      await tx.bookingToken.create({
+        data: { bookingId, purpose, tokenHash, expiresAt: toDbInstant(expiresAt) },
+      });
+    },
+
+    async addHistory(bookingId, type, actor, detail) {
+      await tx.bookingEvent.create({
+        data: { bookingId, type, actor, ...(detail === undefined ? {} : { detail }) },
+      });
+    },
+
+    async changeLocation(bookingId, location, meetingUrl) {
+      await tx.booking.update({
+        where: { id: bookingId },
+        data: {
+          location: location as unknown as Prisma.InputJsonValue,
+          meetingUrl,
+          icsSequence: { increment: 1 },
+          version: { increment: 1 },
+        },
+      });
+    },
+
+    async consumeRescheduleRequest(tokenHash, eventTypeId, now) {
+      const { count } = await tx.bookingToken.updateMany({
+        where: {
+          tokenHash,
+          purpose: 'RESCHEDULE_REQUEST',
+          revokedAt: null,
+          expiresAt: { gt: toDbInstant(now) },
+          booking: { eventTypeId },
+        },
+        data: { revokedAt: toDbInstant(now) },
+      });
+      if (count === 0) return null;
+      const token = await tx.bookingToken.findUnique({
+        where: { tokenHash },
+        select: { bookingId: true },
+      });
+      return token?.bookingId ?? null;
+    },
+
+    async lockPoll(pollId) {
+      await tx.$queryRaw`SELECT id FROM polls WHERE id = ${pollId}::uuid FOR UPDATE`;
+      return tx.poll.findUnique({ where: { id: pollId }, select: { status: true } });
+    },
+
+    async finalizePoll(pollId, { optionId, bookingId, now }) {
+      // A poll that closed at its deadline keeps that time; an open one closes now.
+      await tx.$executeRaw`
+        UPDATE polls
+        SET status = 'FINALIZED', finalized_option_id = ${optionId}::uuid,
+            booking_id = ${bookingId}::uuid, closed_at = COALESCE(closed_at, ${toDbInstant(now)})
+        WHERE id = ${pollId}::uuid`;
+    },
+
+    async consumeLink(linkId, bookingId, now) {
+      const at = toDbInstant(now);
+      const { count } = await tx.singleUseLink.updateMany({
+        where: {
+          id: linkId,
+          usedAt: null,
+          revokedAt: null,
+          OR: [{ expiresAt: null }, { expiresAt: { gt: at } }],
+        },
+        data: { usedAt: at, bookingId },
+      });
+      return count === 1;
+    },
+
+    async linkTimestamps(linkId) {
+      const row = await tx.singleUseLink.findUnique({
+        where: { id: linkId },
+        select: { usedAt: true, revokedAt: true, expiresAt: true },
+      });
+      if (row === null) return null;
+      const instant = (value: Date | null) => (value === null ? null : fromDbInstant(value));
+      return {
+        usedAt: instant(row.usedAt),
+        revokedAt: instant(row.revokedAt),
+        expiresAt: instant(row.expiresAt),
+      };
+    },
+
+    async consumeSnippet(snippetId, bookingId, now) {
+      const { count } = await tx.shareSnippet.updateMany({
+        where: {
+          id: snippetId,
+          bookingId: null,
+          revokedAt: null,
+          expiresAt: { gt: toDbInstant(now) },
+        },
+        data: { bookingId },
+      });
+      return count === 1;
+    },
+
+    async snippetTimestamps(snippetId) {
+      const row = await tx.shareSnippet.findUnique({
+        where: { id: snippetId },
+        select: { bookingId: true, revokedAt: true, expiresAt: true },
+      });
+      if (row === null) return null;
+      return {
+        bookingId: row.bookingId,
+        revokedAt: row.revokedAt === null ? null : fromDbInstant(row.revokedAt),
+        expiresAt: fromDbInstant(row.expiresAt),
+      };
+    },
+
+    async setNoShow(bookingId, attendeeId, noShow) {
+      const { count } = await tx.attendee.updateMany({
+        where: { id: attendeeId, bookingId },
+        data: { noShow },
+      });
+      return count > 0;
+    },
+
+    countHistory: (bookingId, type, audience) =>
+      tx.bookingEvent.count({
+        where: {
+          bookingId,
+          type,
+          ...(audience === undefined ? {} : { detail: { path: ['audience'], equals: audience } }),
+        },
+      }),
+  };
+}
+
+export type BookingRepository = ReturnType<typeof createBookingRepository>;
