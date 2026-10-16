@@ -199,7 +199,7 @@ export function QuickShareDialog({ open, onOpenChange, eventTypeId }: QuickShare
                 <Label htmlFor="snippet-event">Event type</Label>
                 <select
                   id="snippet-event"
-                  className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm"
+                  className="native-select flex h-10 w-full rounded-lg border border-input bg-card pl-3 pr-10 text-sm"
                   value={event?.id ?? ''}
                   onChange={(change) => {
                     changeEvent(change.target.value);
@@ -217,7 +217,7 @@ export function QuickShareDialog({ open, onOpenChange, eventTypeId }: QuickShare
                   <Label htmlFor="snippet-duration">Length</Label>
                   <select
                     id="snippet-duration"
-                    className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm"
+                    className="native-select flex h-10 w-full rounded-lg border border-input bg-card pl-3 pr-10 text-sm"
                     value={durationMin}
                     onChange={(change) => {
                       setDuration(Number(change.target.value));

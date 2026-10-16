@@ -1,5 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowRight } from 'lucide-react';
 import * as React from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router-dom';
@@ -15,12 +16,12 @@ import {
   signupChallengeQueryOptions,
   useSignup,
 } from '../../features/auth/api.ts';
-import { AuthCard } from '../../features/auth/components/auth-card.tsx';
-import { GoogleButton } from '../../features/auth/components/google-button.tsx';
+import { AuthCard, AuthGoogleOption } from '../../features/auth/components/auth-card.tsx';
 import { HoneypotField } from '../../features/booking/components/honeypot-field.tsx';
 import { TurnstileWidget } from '../../features/booking/components/turnstile-widget.tsx';
 import { ApiError } from '../../lib/api-client.ts';
 import { formErrorMessage, serverFieldErrors, shownOnFields } from '../../lib/form-errors.ts';
+import { useDocumentTitle } from '../../lib/use-document-title.ts';
 
 /** The time zone is taken from the browser; everything else is typed. */
 const signupFormSchema = signupSchema.omit({ timeZone: true });
@@ -31,6 +32,7 @@ const FIELDS: readonly SignupFields[] = ['name', 'email', 'username', 'password'
 const browserTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
 export function Signup() {
+  useDocumentTitle('Create your account');
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { data: status } = useQuery(setupStatusQueryOptions);
@@ -109,7 +111,7 @@ export function Signup() {
   return (
     <AuthCard
       title="Create your account"
-      description="Get your own booking page. We'll email you a link to confirm your address."
+      description="Make room for your next good conversation. We’ll email you a link to confirm your address."
       footer={
         <span>
           Already have an account?{' '}
@@ -125,6 +127,9 @@ export function Signup() {
       <FormAlert
         message={signup.isError && !fieldErrorsOnly ? formErrorMessage(signup.error) : undefined}
       />
+      {status?.googleEnabled && (
+        <AuthGoogleOption intent="signup" next="/app" label="Sign up with Google" />
+      )}
       <form
         noValidate
         onSubmit={(event) => {
@@ -137,6 +142,7 @@ export function Signup() {
           id="name"
           label="Name"
           autoComplete="name"
+          placeholder="Your full name"
           error={errors.name?.message}
           {...register('name')}
         />
@@ -145,6 +151,7 @@ export function Signup() {
           label="Email"
           type="email"
           autoComplete="email"
+          placeholder="you@example.com"
           error={errors.email?.message}
           {...register('email')}
         />
@@ -152,6 +159,7 @@ export function Signup() {
           id="username"
           label="Username"
           autoComplete="username"
+          placeholder="yourname"
           hint="Your public page will be /username"
           error={errors.username?.message}
           {...register('username')}
@@ -160,6 +168,7 @@ export function Signup() {
           id="password"
           label="Password"
           autoComplete="new-password"
+          placeholder="Make it a good one"
           hint="At least 12 characters"
           error={errors.password?.message}
           {...register('password')}
@@ -175,15 +184,17 @@ export function Signup() {
         )}
         <Button
           type="submit"
-          className="w-full"
+          className="auth-submit"
           disabled={signup.isPending || (turnstileSiteKey !== null && turnstileToken === null)}
         >
           {signup.isPending ? 'Creating account…' : 'Create account'}
+          <ArrowRight aria-hidden="true" />
         </Button>
       </form>
-      {status?.googleEnabled && (
-        <GoogleButton intent="signup" next="/app" label="Sign up with Google" />
-      )}
+      <p className="auth-legal-note">
+        By creating an account, you agree to our <Link to="/terms">Terms of use</Link> and
+        acknowledge our <Link to="/privacy">Privacy policy</Link>.
+      </p>
     </AuthCard>
   );
 }

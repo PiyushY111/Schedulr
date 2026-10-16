@@ -98,7 +98,7 @@ function Details({
       {booking.cancelReason && (
         <p className="whitespace-pre-line text-sm">Cancellation reason: {booking.cancelReason}</p>
       )}
-      <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
+      <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 gap-y-2.5 rounded-lg border bg-background p-4 text-sm">
         <dt className="text-muted-foreground">Email</dt>
         <dd className="break-all">{booking.invitee.email}</dd>
         <dt className="text-muted-foreground">Their zone</dt>
@@ -144,7 +144,7 @@ function Details({
       </dl>
       {booking.chain.length > 1 && (
         <section aria-labelledby="booking-chain" className="space-y-2">
-          <h3 id="booking-chain" className="text-sm font-semibold">
+          <h3 id="booking-chain" className="text-base font-bold tracking-tight">
             Reschedules
           </h3>
           <ol className="space-y-1 text-sm">
@@ -212,7 +212,7 @@ export function BookingDrawer({ uid, zone, hour12, locale, onClose, onClosed }: 
       }}
     >
       <SheetContent
-        className="w-full overflow-y-auto sm:max-w-md"
+        className="w-full overflow-y-auto sm:max-w-lg"
         onCloseAutoFocus={(event) => {
           if (!onClosed) return;
           event.preventDefault();
@@ -222,7 +222,7 @@ export function BookingDrawer({ uid, zone, hour12, locale, onClose, onClosed }: 
         {detail.isPending && (
           <>
             <SheetTitle className="sr-only">Loading booking</SheetTitle>
-            <Skeleton className="h-64 w-full" />
+            <Skeleton className="h-64 w-full rounded-xl" />
           </>
         )}
         {detail.isError && (

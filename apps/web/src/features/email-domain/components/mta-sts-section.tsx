@@ -77,7 +77,7 @@ export function MtaStsSection({
           </label>
           <select
             id="mta-sts-mode"
-            className="block h-9 w-full rounded-md border bg-background px-2 text-sm"
+            className="native-select block h-10 w-full rounded-lg border border-input bg-card pl-3 pr-10 text-sm"
             value={mode}
             onChange={(event) => {
               setMode(event.target.value as MtaStsModeValue);

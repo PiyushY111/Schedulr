@@ -53,7 +53,7 @@ export function SlotList({
   return (
     <section aria-labelledby={headingId} className="space-y-3">
       <div>
-        <h2 id={headingId} className="text-base font-semibold">
+        <h2 id={headingId} className="text-base font-bold">
           {heading}
         </h2>
         <p className="mt-0.5 text-xs text-muted-foreground">Times in {zoneLabel}</p>
@@ -74,7 +74,7 @@ export function SlotList({
                 aria-pressed={isSelected}
                 onKeyDown={onKeyDown}
                 className={cn(
-                  'h-11 min-w-0 flex-1 whitespace-nowrap rounded-xl border px-2 text-sm font-semibold tabular-nums transition-[background-color,border-color,color,box-shadow] duration-150',
+                  'h-11 min-w-0 flex-1 whitespace-nowrap rounded-lg border px-2 text-sm font-semibold tabular-nums transition-[background-color,border-color,color,box-shadow] duration-150',
                   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card',
                   isSelected
                     ? 'border-primary bg-accent text-accent-foreground ring-4 ring-primary/15'

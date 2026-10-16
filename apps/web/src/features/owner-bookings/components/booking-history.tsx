@@ -16,7 +16,7 @@ export function BookingHistory({ history, zone, hour12, locale }: BookingHistory
   if (history.length === 0) return null;
   return (
     <section aria-labelledby="booking-history" className="space-y-2">
-      <h3 id="booking-history" className="text-sm font-semibold">
+      <h3 id="booking-history" className="text-base font-bold tracking-tight">
         History
       </h3>
       <ol className="space-y-2 border-l pl-4 text-sm">

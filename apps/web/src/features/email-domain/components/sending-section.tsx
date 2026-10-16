@@ -55,10 +55,10 @@ export function SendingSection({ checks }: { checks: DomainChecksView | undefine
             No blocklist results yet: they run daily once MAILER_PUBLIC_IP is set on the mailer.
           </p>
         ) : (
-          <div className="overflow-x-auto rounded-lg border">
+          <div className="overflow-x-auto rounded-xl border bg-card">
             <table className="w-full text-sm">
               <caption className="sr-only">Blocklist results</caption>
-              <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
+              <thead className="bg-muted/50 text-left text-xs font-semibold text-muted-foreground">
                 <tr>
                   <th scope="col" className="px-3 py-2 font-medium">
                     List

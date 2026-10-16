@@ -10,7 +10,7 @@ import type { BookingsParamKey } from '../use-bookings-params.ts';
 const SEARCH_DEBOUNCE_MS = 300;
 
 const selectClass =
-  'flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  'native-select flex h-10 w-full rounded-lg border border-input bg-card pl-3 pr-10 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 interface BookingsFiltersProps {
   values: { q: string; eventTypeId: string; from: string; to: string };

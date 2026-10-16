@@ -15,9 +15,9 @@ interface MessageTableProps {
 /** The message log: newest first, one row per email. */
 export function MessageTable({ messages, display }: MessageTableProps) {
   return (
-    <div className="overflow-x-auto rounded-lg border">
+    <div className="overflow-x-auto rounded-xl border bg-card">
       <table aria-label="Emails" className="w-full text-sm">
-        <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
+        <thead className="bg-muted/50 text-left text-xs font-semibold text-muted-foreground">
           <tr>
             <th scope="col" className="px-4 py-2 font-medium">
               To

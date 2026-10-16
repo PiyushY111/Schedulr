@@ -16,9 +16,9 @@ export function AlertsList({
 }) {
   return (
     <section aria-labelledby="email-alerts" className="space-y-3">
-      <h3 id="email-alerts" className="text-lg font-semibold tracking-tight">
+      <h2 id="email-alerts" className="text-xl font-bold tracking-tight">
         Alerts
-      </h3>
+      </h2>
       {alerts.length === 0 ? (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
           <CheckCircle2 aria-hidden className="size-4" /> No delivery problems right now.
@@ -26,7 +26,7 @@ export function AlertsList({
       ) : (
         <ul className="space-y-2">
           {alerts.map((alert) => (
-            <li key={alert.id} className="rounded-lg border p-3">
+            <li key={alert.id} className="rounded-xl border bg-card p-4">
               <p className="flex flex-wrap items-center gap-2 font-medium">
                 <AlertTriangle aria-hidden className="size-4" />
                 {alert.title}

@@ -97,7 +97,7 @@ export function ConfirmedRoute() {
           <p className="text-center text-muted-foreground">
             A calendar invitation is on its way to your email.
           </p>
-          <dl className="space-y-3 rounded-xl border bg-secondary/40 p-4 text-sm">
+          <dl className="app-sage-panel space-y-3 rounded-xl p-5 text-sm">
             <div>
               <dt className="sr-only">What</dt>
               <dd className="text-base font-semibold">{confirmation.title}</dd>

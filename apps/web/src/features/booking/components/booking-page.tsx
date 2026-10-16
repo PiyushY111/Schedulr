@@ -87,9 +87,9 @@ export function BookingPage({ page, link }: BookingPageProps) {
   return (
     <div className="space-y-6">
       <BookingSteps stage="time" />
-      <Card className="overflow-hidden shadow-md">
+      <Card className="overflow-hidden shadow-sm">
         <CardContent className="grid p-0 lg:grid-cols-[minmax(0,16rem)_minmax(0,1fr)_minmax(0,17rem)]">
-          <div className="space-y-6 border-b bg-secondary/40 p-5 sm:p-6 lg:border-r lg:border-b-0">
+          <div className="space-y-6 app-sage-panel border-b p-5 sm:p-6 lg:border-r lg:border-b-0">
             {link !== undefined && (
               <p className="rounded-lg border border-primary/30 bg-accent px-3 py-2 text-sm font-medium text-accent-foreground">
                 {link.label === null ? 'Private link' : `Private link for ${link.label}`}

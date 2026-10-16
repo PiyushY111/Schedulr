@@ -78,9 +78,9 @@ export function DailyChart({ rows }: { rows: readonly EmailStatsRow[] }) {
         </Button>
       </div>
       {asTable ? (
-        <div className="overflow-x-auto rounded-lg border">
+        <div className="overflow-x-auto rounded-xl border bg-card">
           <table aria-label="Emails per day" className="w-full text-sm tabular-nums">
-            <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
+            <thead className="bg-muted/50 text-left text-xs font-semibold text-muted-foreground">
               <tr>
                 {['Day (UTC)', 'Sent', 'Delivered', 'Retried', 'Bounced', 'Spam complaints'].map(
                   (h) => (

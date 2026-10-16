@@ -32,10 +32,10 @@ export interface NativeSelectProps extends React.SelectHTMLAttributes<HTMLSelect
   className?: string | undefined;
 }
 
-/** A styled native `<select>`: keyboard and screen-reader behaviour for free. */
+/** A styled native `<select>`: keyboard and screen-reader behaviour for free; chevron in CSS. */
 export const NativeSelect = React.forwardRef<HTMLSelectElement, NativeSelectProps>(
   ({ className, ...props }, ref) => (
-    <select className={cn(fieldBase, 'h-10 pr-8', className)} ref={ref} {...props} />
+    <select className={cn(fieldBase, 'native-select h-10 pr-10', className)} ref={ref} {...props} />
   ),
 );
 NativeSelect.displayName = 'NativeSelect';

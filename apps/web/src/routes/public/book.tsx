@@ -22,6 +22,12 @@ export function BookRoute() {
       />
     );
   }
-  if (isPending) return <Skeleton className="h-[32rem] w-full" />;
+  if (isPending)
+    return (
+      <div aria-busy="true">
+        <span className="sr-only">Loading…</span>
+        <Skeleton className="h-[32rem] w-full rounded-xl" />
+      </div>
+    );
   return <BookStep page={data} basePath={`/${data.host.username}/${data.event.slug}`} />;
 }

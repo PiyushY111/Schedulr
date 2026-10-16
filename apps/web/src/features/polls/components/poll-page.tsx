@@ -139,7 +139,13 @@ export function PollPage({ token, poll, editToken }: PollPageProps) {
     );
   };
 
-  if (editing && own.isPending) return <Skeleton className="h-96 w-full" />;
+  if (editing && own.isPending)
+    return (
+      <div aria-busy="true">
+        <span className="sr-only">Loading…</span>
+        <Skeleton className="h-96 w-full rounded-xl" />
+      </div>
+    );
   if (editing && own.isError)
     return <Alert variant="destructive">This edit link does not work any more.</Alert>;
 

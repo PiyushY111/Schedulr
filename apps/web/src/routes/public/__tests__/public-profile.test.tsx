@@ -86,7 +86,7 @@ describe('public profile /:username', () => {
   it.each(['/nobody', '/admin'])('shows a 404 for %s', async (path) => {
     renderRoute(path);
 
-    expect(await screen.findByText('404 - Page Not Found')).toBeInTheDocument();
+    expect(await screen.findByText('We can’t find that page')).toBeInTheDocument();
   });
 
   it('has no axe violations', async () => {

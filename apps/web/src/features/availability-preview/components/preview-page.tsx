@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, CalendarClock } from 'lucide-react';
 import * as React from 'react';
 import { Link } from 'react-router-dom';
 
-import { Card, CardContent, Skeleton } from '@scheduler/ui';
+import { Button, Card, CardContent, Skeleton } from '@scheduler/ui';
 
 import { FormAlert } from '../../../components/form-field.tsx';
+import { EmptyState, PageHeader } from '../../../components/page-header.tsx';
 import { usePreferredZone } from '../../../components/time-zone-picker/index.ts';
 import { ApiError } from '../../../lib/api-client.ts';
 import { now } from '../../../lib/clock.ts';
@@ -34,15 +35,21 @@ function errorText(error: unknown): string {
     : message;
 }
 
-const heading = <h1 className="text-3xl font-bold tracking-tight">Preview slots</h1>;
 const back = (
   <Link
     to="/app/availability"
-    className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+    className="inline-flex items-center gap-1 rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
   >
     <ArrowLeft className="h-4 w-4" aria-hidden="true" />
     Availability
   </Link>
+);
+const heading = (
+  <PageHeader
+    kicker={back}
+    title="Preview slots"
+    description="Exactly the times invitees see, for any event type and time zone."
+  />
 );
 
 /** `/app/availability/preview`: exactly the slots invitees get, in any zone, week by week. */
@@ -76,8 +83,7 @@ export function AvailabilityPreviewPage() {
 
   if (eventTypes.isError) {
     return (
-      <div className="space-y-4">
-        {back}
+      <div>
         {heading}
         <FormAlert message={errorText(eventTypes.error)} />
       </div>
@@ -85,61 +91,70 @@ export function AvailabilityPreviewPage() {
   }
   if (eventTypes.data === undefined || !me) {
     return (
-      <div className="space-y-4" aria-busy="true" aria-label="Loading preview">
-        {back}
+      <div aria-busy="true">
         {heading}
-        <Skeleton className="h-96 w-full" />
+        <div role="status" aria-label="Loading preview">
+          <Skeleton className="h-96 w-full rounded-xl" />
+        </div>
       </div>
     );
   }
   if (!eventType || duration === undefined) {
     return (
-      <div className="space-y-4">
-        {back}
+      <div>
         {heading}
-        <p className="text-muted-foreground">
-          <Link to="/app/event-types" className="underline">
-            Create an event type
-          </Link>{' '}
-          to preview its slots.
-        </p>
+        <EmptyState
+          icon={<CalendarClock />}
+          title="No event types yet"
+          action={
+            <Button asChild>
+              <Link to="/app/event-types">Create an event type</Link>
+            </Button>
+          }
+        >
+          Previews show the times people can book for one of your event types.
+        </EmptyState>
       </div>
     );
   }
 
   const empty = preview.data?.days.length === 0;
   return (
-    <div className="space-y-6">
-      {back}
+    <div>
       {heading}
-      <p className="text-muted-foreground">The slots invitees see, in the zone you pick.</p>
-      <PreviewControls
-        eventTypes={eventTypes.data}
-        eventType={eventType}
-        duration={duration}
-        zone={zone}
-        weekLabel={`${formatDayHeading(from, locale)} – ${formatDayHeading(to, locale)}`}
-        onEventType={setChosenEvent}
-        onDuration={setChosenDuration}
-        onZone={setZone}
-        onWeek={(step) => {
-          setWeekOffset((current) => (step === 0 ? 0 : current + step));
-        }}
-      />
-      <FormAlert message={preview.isError ? errorText(preview.error) : undefined} />
-      {empty && <p className="text-sm text-muted-foreground">No availability this week</p>}
-      <Card>
-        <CardContent className="pt-6">
-          <SlotsWeekGrid
-            dates={dates}
-            days={preview.data?.days}
-            zone={zone}
-            hour12={me.timeFormat === 'H12'}
-            locale={locale}
-            loading={preview.isPending && !preview.isError}
-          />
-        </CardContent>
-      </Card>
+      <div className="space-y-6">
+        <PreviewControls
+          eventTypes={eventTypes.data}
+          eventType={eventType}
+          duration={duration}
+          zone={zone}
+          weekLabel={`${formatDayHeading(from, locale)} – ${formatDayHeading(to, locale)}`}
+          onEventType={setChosenEvent}
+          onDuration={setChosenDuration}
+          onZone={setZone}
+          onWeek={(step) => {
+            setWeekOffset((current) => (step === 0 ? 0 : current + step));
+          }}
+        />
+        <FormAlert message={preview.isError ? errorText(preview.error) : undefined} />
+        {empty && (
+          <p className="rounded-lg bg-muted px-4 py-3 text-sm font-medium">
+            No availability this week. Try the next week, or check your hours.
+          </p>
+        )}
+        <Card>
+          <CardContent className="pt-6">
+            <SlotsWeekGrid
+              dates={dates}
+              days={preview.data?.days}
+              zone={zone}
+              hour12={me.timeFormat === 'H12'}
+              locale={locale}
+              loading={preview.isPending && !preview.isError}
+            />
+          </CardContent>
+        </Card>
+      </div>
     </div>
   );
 }

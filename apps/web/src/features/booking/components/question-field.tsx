@@ -11,7 +11,7 @@ import type { AnswerValue, BookingFormControl } from '../lib/form-model.ts';
 const MAX_RADIO_OPTIONS = 5;
 
 const selectClass =
-  'flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive';
+  'native-select flex h-10 w-full rounded-lg border border-input bg-card pl-3 pr-10 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive';
 
 interface QuestionFieldProps {
   question: PublicQuestion;

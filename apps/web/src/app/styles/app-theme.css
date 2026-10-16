@@ -1,0 +1,143 @@
+/*
+ * The product theme (DESIGN.md): the public site's warm paper, deep ink, action blue and sage,
+ * mapped onto the shared component tokens. Set on the root while the owner shell or the guest shell
+ * is mounted, so dialogs, sheets and menus rendered in portals get it too. The finished public
+ * pages keep their own `.public-site` scope; error, success and destructive colours stay shared.
+ */
+:root:has(.app-shell, .guest-shell) {
+  --app-paper: #faf9f6;
+  --app-surface: #ffffff;
+  --app-ink: #20251f;
+  --app-muted: #676b65;
+  --app-line: #e3e5dd;
+  --app-blue: #3454d6;
+  --app-blue-wash: #eaf0ff;
+  --app-sage: #eaf0df;
+  --app-on-blue: #ffffff;
+  --app-field: #959a91;
+  --app-quiet: #f2f2ec;
+
+  --background: var(--app-paper);
+  --foreground: var(--app-ink);
+  --card: var(--app-surface);
+  --card-foreground: var(--app-ink);
+  --popover: var(--app-surface);
+  --popover-foreground: var(--app-ink);
+  --primary: var(--app-blue);
+  --primary-foreground: var(--app-on-blue);
+  --secondary: var(--app-quiet);
+  --secondary-foreground: var(--app-ink);
+  --muted: var(--app-quiet);
+  --muted-foreground: var(--app-muted);
+  --accent: var(--app-blue-wash);
+  --accent-foreground: var(--app-ink);
+  --border: var(--app-line);
+  --input: var(--app-field);
+  --ring: var(--app-blue);
+  /* Controls 6-10 px, cards and sheets 14 px. */
+  --radius: 0.625rem;
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.875rem;
+}
+
+:root.dark:has(.app-shell, .guest-shell) {
+  --app-paper: #171b19;
+  --app-surface: #202622;
+  --app-ink: #f2f3ea;
+  --app-muted: #b1b8ad;
+  --app-line: #394138;
+  --app-blue: #9bacff;
+  --app-blue-wash: #252f4c;
+  --app-sage: #293326;
+  --app-on-blue: #161d33;
+  --app-field: #7a8576;
+  --app-quiet: #262c27;
+}
+
+:is(.app-shell, .guest-shell) ::selection {
+  background: var(--app-blue-wash);
+  color: var(--app-ink);
+}
+
+/* Brand: the same rotated calendar mark and wordmark as the public header, sized for the app. */
+.app-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  border-radius: 0.5rem;
+  color: var(--app-ink);
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  text-decoration: none;
+}
+.app-brand-mark {
+  display: grid;
+  width: 1.75rem;
+  height: 1.9rem;
+  place-items: center;
+  border-radius: 0.5rem;
+  background: var(--app-blue);
+  color: var(--app-on-blue);
+  transform: rotate(-6deg);
+}
+.app-brand-mark svg {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+.app-brand-dot {
+  color: var(--app-blue);
+}
+
+/* Sidebar navigation: a quiet list; the current section sits on the blue wash. */
+.app-nav-link {
+  display: flex;
+  min-height: 2.5rem;
+  align-items: center;
+  gap: 0.75rem;
+  border-radius: 0.5rem;
+  padding: 0 0.75rem;
+  color: var(--app-muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+.app-nav-link svg {
+  width: 1.05rem;
+  height: 1.05rem;
+  flex-shrink: 0;
+}
+.app-nav-link:hover {
+  background: var(--app-quiet);
+  color: var(--app-ink);
+}
+.app-nav-link[aria-current='page'] {
+  background: var(--app-blue-wash);
+  color: var(--app-ink);
+}
+.app-nav-link[aria-current='page'] svg {
+  color: var(--app-blue);
+}
+.app-nav-link:focus-visible {
+  outline: 2px solid var(--app-blue);
+  outline-offset: 2px;
+}
+
+/* Soft colour fields for context panels (booking link, next meeting). */
+.app-sage-panel {
+  background: var(--app-sage);
+}
+.app-blue-panel {
+  background: var(--app-blue-wash);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-nav-link {
+    transition: none;
+  }
+}

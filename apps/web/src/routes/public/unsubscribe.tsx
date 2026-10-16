@@ -71,7 +71,13 @@ export function UnsubscribeRoute() {
       </>
     );
   }
-  if (view.isPending) return <Skeleton className="mx-auto h-56 w-full max-w-xl" />;
+  if (view.isPending)
+    return (
+      <div aria-busy="true">
+        <span className="sr-only">Loading…</span>
+        <Skeleton className="mx-auto h-56 w-full max-w-xl rounded-xl" />
+      </div>
+    );
 
   if (unsubscribe.isSuccess) {
     return (

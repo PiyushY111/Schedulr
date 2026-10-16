@@ -55,7 +55,7 @@ export function DomainPage({ display }: { display: Display }) {
           <label className="flex items-center gap-2 text-sm font-medium">
             Domain
             <select
-              className="h-9 rounded-md border bg-background px-2 text-sm"
+              className="native-select h-10 rounded-lg border border-input bg-card pl-3 pr-10 text-sm"
               value={domain.id}
               onChange={(event) => {
                 setSelectedId(event.target.value);

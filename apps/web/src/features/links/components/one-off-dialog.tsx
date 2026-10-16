@@ -238,7 +238,7 @@ export function OneOffDialog({ open, onOpenChange }: OneOffDialogProps) {
               <Label htmlFor="one-off-where">Where</Label>
               <select
                 id="one-off-where"
-                className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm"
+                className="native-select flex h-10 w-full rounded-lg border border-input bg-card pl-3 pr-10 text-sm"
                 value={location?.kind ?? ''}
                 onChange={(event) => {
                   const kind = event.target.value;
@@ -343,7 +343,7 @@ export function OneOffDialog({ open, onOpenChange }: OneOffDialogProps) {
               <Label htmlFor="one-off-base">Settings from (optional)</Label>
               <select
                 id="one-off-base"
-                className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm"
+                className="native-select flex h-10 w-full rounded-lg border border-input bg-card pl-3 pr-10 text-sm"
                 value={baseId}
                 onChange={(event) => {
                   setBaseId(event.target.value);

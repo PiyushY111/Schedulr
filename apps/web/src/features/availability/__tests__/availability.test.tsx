@@ -156,6 +156,31 @@ describe('weekly hours', () => {
     expect(screen.getByRole('button', { name: /Delete/ })).toBeDisabled();
   });
 
+  it('lists the schedules as tabs with the open one marked', async () => {
+    await open();
+
+    const tabs = screen.getByRole('navigation', { name: 'Schedules' });
+    expect(within(tabs).getByRole('link', { name: 'Working hours (default)' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
+
+  it('totals the week live while hours are edited', async () => {
+    const { user } = await open();
+    const summary = screen.getByRole('region', { name: 'Your week' });
+
+    // Monday–Friday, 09:00–17:00.
+    expect(summary).toHaveTextContent('Bookable time40 h');
+    expect(summary).toHaveTextContent('Days open5 of 7');
+
+    await user.click(screen.getByRole('checkbox', { name: 'Friday' }));
+
+    expect(summary).toHaveTextContent('Bookable time32 h');
+    expect(summary).toHaveTextContent('Days open4 of 7');
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+  });
+
   it('summarises the week for screen readers', async () => {
     await open({ rules: [rule(1, 540, 720), rule(1, 780, 1020), rule(3, 600, 660)] });
 

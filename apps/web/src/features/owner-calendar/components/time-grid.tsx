@@ -128,7 +128,7 @@ const TimeRowCells = React.memo(function TimeRowCells({
       <div
         role="rowheader"
         className={cn(
-          'sticky left-0 z-10 bg-background pr-2 text-right text-[11px] leading-none text-muted-foreground',
+          'sticky left-0 z-10 bg-card pr-2 text-right text-xs leading-none text-muted-foreground tabular-nums',
           hourStart ? '-translate-y-1.5' : 'sr-only',
         )}
         style={{ gridColumn: 1, gridRow }}
@@ -153,7 +153,7 @@ const TimeRowCells = React.memo(function TimeRowCells({
               hourStart ? 'border-t border-t-border' : 'border-t border-t-border/30',
               gap
                 ? 'cursor-not-allowed bg-[repeating-linear-gradient(45deg,transparent_0_4px,var(--color-muted)_4px_8px)]'
-                : 'cursor-pointer hover:bg-primary/5',
+                : 'cursor-pointer hover:bg-accent/60',
             )}
             style={{ gridColumn: columnIndex + 2, gridRow }}
           />
@@ -249,7 +249,7 @@ export function TimeGrid({ dates, items, format, now, onEmptyCell, onOpenItem }:
   const template = `4.5rem repeat(${String(columns.length)}, minmax(6.5rem, 1fr))`;
 
   return (
-    <div ref={scroller} className="max-h-[70vh] overflow-auto rounded-md border">
+    <div ref={scroller} className="max-h-[70vh] overflow-auto rounded-xl border bg-card">
       <div
         className="relative grid"
         style={{
@@ -277,7 +277,7 @@ export function TimeGrid({ dates, items, format, now, onEmptyCell, onOpenItem }:
           <div role="row" aria-rowindex={1} className="contents">
             <div
               role="columnheader"
-              className="sticky top-0 z-20 border-b bg-background"
+              className="sticky top-0 z-20 border-b bg-card"
               style={{ gridColumn: 1, gridRow: 1 }}
             >
               <span className="sr-only">Time</span>
@@ -286,7 +286,7 @@ export function TimeGrid({ dates, items, format, now, onEmptyCell, onOpenItem }:
               <div
                 key={name}
                 role="columnheader"
-                className="sticky top-0 z-20 border-b border-l bg-background px-2 py-2 text-center text-sm font-medium"
+                className="sticky top-0 z-20 border-b border-l bg-card px-2 py-2.5 text-center text-sm font-semibold"
                 style={{ gridColumn: index + 2, gridRow: 1 }}
               >
                 {name}
@@ -296,7 +296,7 @@ export function TimeGrid({ dates, items, format, now, onEmptyCell, onOpenItem }:
           <div role="row" aria-rowindex={2} className="contents">
             <div
               role="rowheader"
-              className="border-b pr-2 pt-1 text-right text-[11px] text-muted-foreground"
+              className="border-b pr-2 pt-1 text-right text-xs text-muted-foreground"
               style={{ gridColumn: 1, gridRow: 2 }}
             >
               All day
@@ -364,7 +364,7 @@ export function TimeGrid({ dates, items, format, now, onEmptyCell, onOpenItem }:
           {nowCell !== null && (
             <div
               aria-hidden="true"
-              className="pointer-events-none relative z-[3] h-0.5 self-start bg-red-500"
+              className="pointer-events-none relative z-[3] h-0.5 self-start bg-primary before:absolute before:-left-1 before:-top-[3px] before:h-2 before:w-2 before:rounded-full before:bg-primary"
               style={{
                 gridColumn: nowColumn + 2,
                 gridRow: FIRST_TIME_ROW + nowRow,

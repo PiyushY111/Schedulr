@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { Vote } from 'lucide-react';
 import * as React from 'react';
 import { Link } from 'react-router-dom';
 
@@ -24,6 +25,7 @@ import {
   toast,
 } from '@scheduler/ui';
 
+import { EmptyState } from '../../../components/page-header.tsx';
 import { now } from '../../../lib/clock.ts';
 import { formErrorMessage } from '../../../lib/form-errors.ts';
 import { detectBrowserZone, fromIsoUtc, localDateOf, parseZone } from '../../../lib/time.ts';
@@ -61,11 +63,11 @@ function PollRow({ poll }: { poll: PollSummary }) {
   };
 
   return (
-    <li className="flex flex-col gap-3 rounded-lg border bg-card p-4 shadow-xs sm:flex-row sm:items-center">
+    <li className="flex flex-col gap-3 rounded-xl border bg-card p-4 sm:flex-row sm:items-center sm:p-5">
       <div className="min-w-0 flex-1 space-y-1">
         <Link
           to={`/app/polls/${encodeURIComponent(poll.id)}`}
-          className="block truncate font-medium hover:underline focus-visible:underline"
+          className="block truncate font-bold hover:underline focus-visible:underline"
         >
           {poll.title}
         </Link>
@@ -136,10 +138,15 @@ const EMPTY: Record<PollStatus, string> = {
 
 function PollsOfStatus({ status }: { status: PollStatus }) {
   const list = useQuery(pollsQuery(status));
-  if (list.isPending) return <Skeleton className="h-24 w-full" />;
+  if (list.isPending) {
+    return (
+      <div role="status" aria-label="Loading polls">
+        <Skeleton className="h-24 w-full rounded-xl" />
+      </div>
+    );
+  }
   if (list.isError) return <Alert variant="destructive">{formErrorMessage(list.error)}</Alert>;
-  if (list.data.length === 0)
-    return <p className="py-6 text-center text-muted-foreground">{EMPTY[status]}</p>;
+  if (list.data.length === 0) return <EmptyState icon={<Vote />} title={EMPTY[status]} />;
   return (
     <ul aria-label="Polls" className="space-y-3">
       {list.data.map((poll) => (
@@ -167,7 +174,7 @@ export function PollsList() {
         ))}
       </TabsList>
       {POLL_STATUSES.map((value) => (
-        <TabsContent key={value} value={value} className="pt-4">
+        <TabsContent key={value} value={value} className="mt-5">
           {value === status && <PollsOfStatus status={value} />}
         </TabsContent>
       ))}

@@ -245,6 +245,7 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
             {
               // Multi-user: the landing page; a signed-in owner goes straight to the app.
               index: true,
+              handle: { wide: true },
               loader: landingLoader(queryClient),
               lazy: async () => ({
                 Component: (await import('../routes/public/landing.tsx')).LandingRoute,

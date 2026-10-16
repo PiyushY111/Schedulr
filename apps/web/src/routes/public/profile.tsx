@@ -6,6 +6,7 @@ import { usernameIssue } from '@scheduler/shared';
 import type { PublicEventSummary } from '@scheduler/shared';
 import { Avatar, Card, Skeleton } from '@scheduler/ui';
 
+import { EmptyState } from '../../components/page-header.tsx';
 import { publicProfileQuery } from '../../features/booking/api/queries.ts';
 import { VacationBanner } from '../../features/booking/components/vacation-banner.tsx';
 import { durationsLabel, locationLabels } from '../../features/booking/lib/format.ts';
@@ -28,7 +29,9 @@ function EventCard({ username, event }: { username: string; event: PublicEventSu
           aria-hidden="true"
         />
         <div className="min-w-0 flex-1 space-y-1">
-          <p className="font-semibold group-hover:text-primary">{event.title}</p>
+          <p className="text-base font-bold tracking-tight group-hover:text-primary">
+            {event.title}
+          </p>
           <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
             <span className="inline-flex items-center gap-1.5">
               <Clock className="h-3.5 w-3.5" aria-hidden="true" />
@@ -81,34 +84,45 @@ export function Profile() {
       />
     );
   }
-  if (isPending) return <Skeleton className="h-64 w-full" />;
+  if (isPending) {
+    return (
+      <div aria-busy="true" className="mx-auto w-full max-w-2xl space-y-6">
+        <span className="sr-only">Loading…</span>
+        <Skeleton className="h-40 w-full rounded-xl" />
+        <Skeleton className="h-48 w-full rounded-xl" />
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto w-full max-w-2xl space-y-8">
-      <header className="flex items-center gap-5">
-        <Avatar
-          src={profile.avatarUrl}
-          name={profile.name}
-          decorative
-          className="h-20 w-20 text-2xl shadow-sm ring-4 ring-card"
-        />
-        <div className="min-w-0">
-          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{profile.name}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">@{profile.username}</p>
+      <header className="app-sage-panel space-y-4 rounded-xl p-6 sm:p-8">
+        <div className="flex items-center gap-5">
+          <Avatar
+            src={profile.avatarUrl}
+            name={profile.name}
+            decorative
+            className="h-20 w-20 text-2xl ring-4 ring-card"
+          />
+          <div className="min-w-0">
+            <h1 className="text-[1.75rem] font-bold leading-tight tracking-tight sm:text-4xl">
+              {profile.name}
+            </h1>
+            <p className="mt-1 text-sm font-semibold text-muted-foreground">@{profile.username}</p>
+          </div>
         </div>
+        {/* Plain text only: React escapes it, and newlines are kept by CSS. */}
+        {profile.bio && (
+          <p className="max-w-prose whitespace-pre-line text-base leading-relaxed">{profile.bio}</p>
+        )}
       </header>
-      {/* Plain text only: React escapes it, and newlines are kept by CSS. */}
-      {profile.bio && (
-        <p className="max-w-prose whitespace-pre-line text-base leading-relaxed">{profile.bio}</p>
-      )}
       {profile.vacation && <VacationBanner name={profile.name} vacation={profile.vacation} />}
       <section className="space-y-3">
-        <h2 className="text-sm font-semibold text-muted-foreground">Book a time</h2>
+        <h2 className="text-xl font-bold tracking-tight">Book a time</h2>
         {profile.events.length === 0 ? (
-          <div className="flex items-center justify-center gap-2 rounded-2xl border border-dashed p-8 text-sm text-muted-foreground">
-            <CalendarDays className="h-4 w-4" aria-hidden="true" />
-            No events are open for booking right now.
-          </div>
+          <EmptyState icon={<CalendarDays />} title="No events are open for booking right now.">
+            Check back later, or contact {profile.name} directly.
+          </EmptyState>
         ) : (
           <Card className="overflow-hidden">
             <ul aria-label="Event types" className="divide-y">

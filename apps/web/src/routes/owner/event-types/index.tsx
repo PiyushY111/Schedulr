@@ -6,6 +6,7 @@ import type { EventTypeView } from '@scheduler/shared';
 import { Button, Skeleton, toast } from '@scheduler/ui';
 
 import { FormAlert } from '../../../components/form-field.tsx';
+import { EmptyState, PageHeader } from '../../../components/page-header.tsx';
 import {
   eventTypesQueryOptions,
   useDeleteEventType,
@@ -20,19 +21,20 @@ import { CreateLinkDialog } from '../../../features/links/components/create-link
 import { QuickShareDialog } from '../../../features/share-snippets/components/quick-share-dialog.tsx';
 import { formErrorMessage } from '../../../lib/form-errors.ts';
 
-function EmptyState({ onCreate }: { onCreate: () => void }) {
+function NoEventTypes({ onCreate }: { onCreate: () => void }) {
   return (
-    <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed p-10 text-center">
-      <CalendarPlus className="h-8 w-8 text-muted-foreground" aria-hidden="true" />
-      <p className="font-medium">Create your first event type</p>
-      <p className="text-sm text-muted-foreground">
-        An event type is a bookable link, like a 30-minute call.
-      </p>
-      <Button onClick={onCreate}>
-        <Plus className="h-4 w-4" aria-hidden="true" />
-        New event type
-      </Button>
-    </div>
+    <EmptyState
+      icon={<CalendarPlus />}
+      title="Create your first event type"
+      action={
+        <Button onClick={onCreate}>
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          New event type
+        </Button>
+      }
+    >
+      An event type is a kind of meeting people can book, like a 30-minute intro call.
+    </EmptyState>
   );
 }
 
@@ -73,32 +75,32 @@ export function EventTypesPage() {
 
   const items = list.data ?? [];
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Event types</h1>
-          <p className="text-muted-foreground">The links people use to book time with you.</p>
-        </div>
-        {items.length > 0 && (
-          <Button
-            onClick={() => {
-              setCreating(true);
-            }}
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            New event type
-          </Button>
-        )}
-      </div>
+    <div>
+      <PageHeader
+        title="Event types"
+        description="The kinds of meetings people can book with you. Drag to change their order on your page."
+        actions={
+          items.length > 0 ? (
+            <Button
+              onClick={() => {
+                setCreating(true);
+              }}
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              New event type
+            </Button>
+          ) : undefined
+        }
+      />
       {list.isPending ? (
-        <div className="space-y-3" aria-busy="true" aria-label="Loading event types">
-          <Skeleton className="h-20 w-full" />
-          <Skeleton className="h-20 w-full" />
+        <div className="space-y-3" aria-busy="true" role="status" aria-label="Loading event types">
+          <Skeleton className="h-24 w-full rounded-xl" />
+          <Skeleton className="h-24 w-full rounded-xl" />
         </div>
       ) : list.isError ? (
         <FormAlert message={formErrorMessage(list.error)} />
       ) : items.length === 0 ? (
-        <EmptyState
+        <NoEventTypes
           onCreate={() => {
             setCreating(true);
           }}

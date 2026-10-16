@@ -24,7 +24,7 @@ export function EmailTracking({ preferences }: { preferences: NotificationPrefer
   return (
     <section aria-labelledby="email-tracking" className="space-y-3">
       <div>
-        <h2 id="email-tracking" className="text-xl font-semibold tracking-tight">
+        <h2 id="email-tracking" className="text-xl font-bold tracking-tight">
           Open and click tracking
         </h2>
         <p className="text-sm text-muted-foreground">

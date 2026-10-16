@@ -14,7 +14,17 @@ describe('legal pages', () => {
     // Required for Google OAuth verification (Google API Services User Data Policy).
     expect(screen.getByText(/Limited Use requirements/)).toBeVisible();
     // Multi-user: account holders are covered as well as invitees.
-    expect(screen.getByText(/When you create an account:/)).toBeVisible();
+    expect(screen.getByText('Your account:')).toBeVisible();
+    for (const heading of ['Cookies and local storage', 'Who we share it with', 'Your rights'])
+      expect(screen.getByRole('heading', { name: heading })).toBeVisible();
+  });
+
+  it('links each section from the table of contents', async () => {
+    renderRoute('/privacy');
+
+    const contents = within(await screen.findByRole('navigation', { name: 'On this page' }));
+    expect(contents.getByRole('link', { name: 'Your rights' })).toHaveAttribute('href', '#rights');
+    expect(document.getElementById('rights')).not.toBeNull();
   });
 
   it('renders the terms at /terms', async () => {
@@ -22,6 +32,15 @@ describe('legal pages', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Terms of use' })).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Your account' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Acceptable use' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Limitation of liability' })).toBeVisible();
+  });
+
+  it('has no axe violations on the terms', async () => {
+    const { container } = renderRoute('/terms');
+    await screen.findByRole('heading', { level: 1, name: 'Terms of use' });
+
+    expect((await axe(container)).violations).toEqual([]);
   });
 
   it('links both pages from the public footer', async () => {

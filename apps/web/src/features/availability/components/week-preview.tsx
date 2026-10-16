@@ -37,14 +37,14 @@ export function WeekPreview({ form, weekdays, format, locale }: WeekPreviewProps
     };
   });
   return (
-    <div className="overflow-x-auto">
+    <div>
       <div
         role="img"
         aria-label={`Week preview: ${lines.map((line) => line.summary).join('; ')}`}
-        className="flex min-w-[420px] gap-2"
+        className="flex gap-1.5"
       >
         <div
-          className="relative h-48 w-8 shrink-0 text-[10px] text-muted-foreground"
+          className="relative h-40 w-6 shrink-0 text-xs tabular-nums text-muted-foreground"
           aria-hidden="true"
         >
           {HOUR_MARKS.map((hour) => (
@@ -60,14 +60,14 @@ export function WeekPreview({ form, weekdays, format, locale }: WeekPreviewProps
         {lines.map((line) => (
           <div
             key={line.weekday}
-            className="flex flex-1 flex-col items-center gap-1"
+            className="flex min-w-0 flex-1 flex-col items-center gap-1.5"
             aria-hidden="true"
           >
-            <div className="relative h-48 w-full rounded-md bg-muted">
+            <div className="relative h-40 w-full overflow-hidden rounded-md bg-muted">
               {line.ranges.map((range) => (
                 <div
                   key={`${String(range.startMinute)}-${String(range.endMinute)}`}
-                  className="absolute inset-x-0.5 rounded-sm bg-primary/70"
+                  className="absolute inset-x-0.5 rounded-sm bg-primary"
                   style={{
                     top: `${String((range.startMinute / MINUTES_PER_DAY) * 100)}%`,
                     height: `${String(((range.endMinute - range.startMinute) / MINUTES_PER_DAY) * 100)}%`,
@@ -75,7 +75,7 @@ export function WeekPreview({ form, weekdays, format, locale }: WeekPreviewProps
                 />
               ))}
             </div>
-            <span className="text-xs text-muted-foreground">
+            <span className="text-xs font-semibold text-muted-foreground">
               {weekdayName(line.weekday, locale, 'short')}
             </span>
           </div>

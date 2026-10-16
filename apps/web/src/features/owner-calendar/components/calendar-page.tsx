@@ -7,6 +7,7 @@ import type { CalendarItem, CalendarMeta, Me } from '@scheduler/shared';
 import { Alert, Button, cn, NativeSelect, Skeleton, toast } from '@scheduler/ui';
 
 import { FormAlert } from '../../../components/form-field.tsx';
+import { PageHeader } from '../../../components/page-header.tsx';
 import { ApiError } from '../../../lib/api-client.ts';
 import { formErrorMessage } from '../../../lib/form-errors.ts';
 import {
@@ -178,188 +179,196 @@ function CalendarBody({ me }: { me: Me }) {
     emptyCell === null ? '' : longDate(localDateOf(emptyCell.start, zone), format.locale);
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="mr-auto text-3xl font-bold tracking-tight">Calendar</h1>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            setOneOffOpen(true);
-          }}
-        >
-          One-off meeting
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            setShareOpen(true);
-          }}
-        >
-          Share times
-        </Button>
-        {calendar.data && <SyncStatus meta={calendar.data.meta} />}
-        <span
-          className="text-muted-foreground"
-          title="The calendar shows what blocks your booking page: free, declined or ignored Google events are left out."
-        >
-          <Info className="h-4 w-4" aria-hidden="true" />
-          <span className="sr-only">
-            The calendar shows what blocks your booking page: free, declined or ignored Google
-            events are left out.
-          </span>
-        </span>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            params.set({ date: today });
-          }}
-        >
-          Today
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={`Previous ${stepName}`}
-          onClick={() => {
-            params.set({ date: shiftDate(view, date, -1) });
-          }}
-        >
-          <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={`Next ${stepName}`}
-          onClick={() => {
-            params.set({ date: shiftDate(view, date, 1) });
-          }}
-        >
-          <ChevronRight className="h-4 w-4" aria-hidden="true" />
-        </Button>
-        <h2 className="text-lg font-semibold" aria-live="polite">
-          {rangeTitle(view, dates, date, format.locale)}
-        </h2>
-        <div role="group" aria-label="View" className="ml-auto flex rounded-md border p-0.5">
-          {(Object.keys(VIEW_LABELS) as CalendarView[]).map((option) => (
+    <div>
+      <PageHeader
+        title="Calendar"
+        description="Everything that blocks your booking page: meetings, busy time from your calendars, and blocks you add."
+        actions={
+          <>
             <Button
-              key={option}
-              size="sm"
-              variant={option === view ? 'secondary' : 'ghost'}
-              aria-pressed={option === view}
+              variant="outline"
               onClick={() => {
-                params.set({ view: option });
+                setShareOpen(true);
               }}
             >
-              {VIEW_LABELS[option]}
+              Share times
             </Button>
-          ))}
-        </div>
-        {browserZone !== me.timeZone && (
-          <NativeSelect
-            aria-label="Time zone"
-            className="w-auto"
-            value={params.zoneMode}
-            onChange={(event) => {
-              params.set({ zoneMode: event.target.value === 'browser' ? 'browser' : 'owner' });
+            <Button
+              onClick={() => {
+                setOneOffOpen(true);
+              }}
+            >
+              One-off meeting
+            </Button>
+          </>
+        }
+      />
+
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-card p-2 sm:p-3">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              params.set({ date: today });
             }}
           >
-            <option value="owner">{me.timeZone} (yours)</option>
-            <option value="browser">{browserZone} (this device)</option>
-          </NativeSelect>
+            Today
+          </Button>
+          <div className="flex items-center">
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={`Previous ${stepName}`}
+              onClick={() => {
+                params.set({ date: shiftDate(view, date, -1) });
+              }}
+            >
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={`Next ${stepName}`}
+              onClick={() => {
+                params.set({ date: shiftDate(view, date, 1) });
+              }}
+            >
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            </Button>
+          </div>
+          <h2 className="mr-auto px-1 text-lg font-bold tracking-tight" aria-live="polite">
+            {rangeTitle(view, dates, date, format.locale)}
+          </h2>
+          {calendar.data && <SyncStatus meta={calendar.data.meta} />}
+          <span
+            className="text-muted-foreground"
+            title="The calendar shows what blocks your booking page: free, declined or ignored Google events are left out."
+          >
+            <Info className="h-4 w-4" aria-hidden="true" />
+            <span className="sr-only">
+              The calendar shows what blocks your booking page: free, declined or ignored Google
+              events are left out.
+            </span>
+          </span>
+          {browserZone !== me.timeZone && (
+            <NativeSelect
+              aria-label="Time zone"
+              className="h-9 w-auto"
+              value={params.zoneMode}
+              onChange={(event) => {
+                params.set({ zoneMode: event.target.value === 'browser' ? 'browser' : 'owner' });
+              }}
+            >
+              <option value="owner">{me.timeZone} (yours)</option>
+              <option value="browser">{browserZone} (this device)</option>
+            </NativeSelect>
+          )}
+          <div role="group" aria-label="View" className="flex rounded-lg bg-muted p-1">
+            {(Object.keys(VIEW_LABELS) as CalendarView[]).map((option) => (
+              <button
+                key={option}
+                type="button"
+                aria-pressed={option === view}
+                className="h-7 rounded-md px-3 text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs motion-reduce:transition-none"
+                onClick={() => {
+                  params.set({ view: option });
+                }}
+              >
+                {VIEW_LABELS[option]}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {calendar.data?.meta.pausedAt && (
+          <Alert variant="warning">Bookings are paused: nobody can book you right now.</Alert>
         )}
-      </div>
 
-      {calendar.data?.meta.pausedAt && (
-        <Alert variant="warning">Bookings are paused: nobody can book you right now.</Alert>
-      )}
+        {calendar.isError ? (
+          <FormAlert message={formErrorMessage(calendar.error)} />
+        ) : calendar.isPending ? (
+          <div role="status" aria-label="Loading the calendar">
+            <Skeleton className="h-[60vh] w-full rounded-xl" />
+          </div>
+        ) : view === 'month' ? (
+          <MonthGrid
+            dates={dates}
+            month={monthOf(date)}
+            today={today}
+            items={items}
+            format={format}
+            onOpenItem={onOpenItem}
+            onOpenDay={(day) => {
+              params.set({ view: 'day', date: day });
+            }}
+          />
+        ) : view === 'agenda' ? (
+          <AgendaList dates={dates} items={items} format={format} onOpenItem={onOpenItem} />
+        ) : (
+          <TimeGrid
+            dates={dates}
+            items={items}
+            format={format}
+            now={now}
+            onEmptyCell={onEmptyCell}
+            onOpenItem={onOpenItem}
+          />
+        )}
 
-      {calendar.isError ? (
-        <FormAlert message={formErrorMessage(calendar.error)} />
-      ) : calendar.isPending ? (
-        <Skeleton className="h-[60vh] w-full" aria-label="Loading the calendar" />
-      ) : view === 'month' ? (
-        <MonthGrid
-          dates={dates}
-          month={monthOf(date)}
-          today={today}
-          items={items}
+        <EmptySlotPopover
+          cell={emptyCell}
           format={format}
-          onOpenItem={onOpenItem}
-          onOpenDay={(day) => {
-            params.set({ view: 'day', date: day });
+          dayLabel={cellDay}
+          blocking={createBlock.isPending}
+          onClose={() => {
+            setEmptyCell(null);
+          }}
+          onBlock={block}
+          onBook={(start, minutes) => {
+            setEmptyCell(null);
+            setDraft({ start, minutes });
           }}
         />
-      ) : view === 'agenda' ? (
-        <AgendaList dates={dates} items={items} format={format} onOpenItem={onOpenItem} />
-      ) : (
-        <TimeGrid
-          dates={dates}
-          items={items}
+        <ItemPopover
+          open={openItem}
           format={format}
-          now={now}
-          onEmptyCell={onEmptyCell}
-          onOpenItem={onOpenItem}
+          deleting={deleteBlock.isPending}
+          onClose={() => {
+            setOpenItem(null);
+          }}
+          onDeleteBlock={(externalEventId) => {
+            deleteBlock.mutate(externalEventId, {
+              onSuccess: () => {
+                setOpenItem(null);
+                toast.success('Block deleted');
+              },
+              onError: (error) => {
+                toast.error(formErrorMessage(error));
+              },
+            });
+          }}
         />
-      )}
-
-      <EmptySlotPopover
-        cell={emptyCell}
-        format={format}
-        dayLabel={cellDay}
-        blocking={createBlock.isPending}
-        onClose={() => {
-          setEmptyCell(null);
-        }}
-        onBlock={block}
-        onBook={(start, minutes) => {
-          setEmptyCell(null);
-          setDraft({ start, minutes });
-        }}
-      />
-      <ItemPopover
-        open={openItem}
-        format={format}
-        deleting={deleteBlock.isPending}
-        onClose={() => {
-          setOpenItem(null);
-        }}
-        onDeleteBlock={(externalEventId) => {
-          deleteBlock.mutate(externalEventId, {
-            onSuccess: () => {
-              setOpenItem(null);
-              toast.success('Block deleted');
-            },
-            onError: (error) => {
-              toast.error(formErrorMessage(error));
-            },
-          });
-        }}
-      />
-      <OneOffDialog open={oneOffOpen} onOpenChange={setOneOffOpen} />
-      <QuickShareDialog open={shareOpen} onOpenChange={setShareOpen} />
-      <OwnerBookingDialog
-        draft={draft}
-        me={me}
-        format={format}
-        onClose={() => {
-          setDraft(null);
-        }}
-      />
-      <BookingDrawer
-        uid={drawerUid}
-        zone={zone}
-        hour12={format.hour12}
-        locale={format.locale}
-        onClose={() => {
-          setDrawerUid(undefined);
-        }}
-      />
+        <OneOffDialog open={oneOffOpen} onOpenChange={setOneOffOpen} />
+        <QuickShareDialog open={shareOpen} onOpenChange={setShareOpen} />
+        <OwnerBookingDialog
+          draft={draft}
+          me={me}
+          format={format}
+          onClose={() => {
+            setDraft(null);
+          }}
+        />
+        <BookingDrawer
+          uid={drawerUid}
+          zone={zone}
+          hour12={format.hour12}
+          locale={format.locale}
+          onClose={() => {
+            setDrawerUid(undefined);
+          }}
+        />
+      </div>
     </div>
   );
 }
@@ -368,6 +377,12 @@ function CalendarBody({ me }: { me: Me }) {
 export function CalendarPage() {
   useDocumentTitle('Calendar');
   const { data: me } = useQuery(meQueryOptions);
-  if (!me) return <Skeleton className="h-[60vh] w-full" aria-label="Loading the calendar" />;
+  if (!me) {
+    return (
+      <div role="status" aria-label="Loading the calendar">
+        <Skeleton className="h-[60vh] w-full rounded-xl" />
+      </div>
+    );
+  }
   return <CalendarBody me={me} />;
 }

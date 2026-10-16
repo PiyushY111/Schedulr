@@ -24,7 +24,7 @@ export function BookingAlerts({ preferences }: { preferences: NotificationPrefer
   return (
     <section aria-labelledby="booking-alerts" className="space-y-3">
       <div>
-        <h2 id="booking-alerts" className="text-xl font-semibold tracking-tight">
+        <h2 id="booking-alerts" className="text-xl font-bold tracking-tight">
           Booking alerts
         </h2>
         <p className="text-sm text-muted-foreground">

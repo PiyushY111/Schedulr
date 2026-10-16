@@ -1,7 +1,9 @@
 import { Suspense } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 
-import { cn, Skeleton } from '@scheduler/ui';
+import { Skeleton } from '@scheduler/ui';
+
+import { PageHeader } from '../../../components/page-header.tsx';
 
 const SECTIONS = [
   { to: 'profile', label: 'Profile' },
@@ -13,42 +15,37 @@ const SECTIONS = [
 
 export function SettingsLayout() {
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold tracking-tight">Settings</h1>
-        <p className="text-muted-foreground">
-          Your public profile, preferences, scheduling rules, notifications and account security.
-        </p>
-      </div>
-      <div className="flex flex-col gap-6 md:flex-row">
+    <div>
+      <PageHeader
+        title="Settings"
+        description="Your public profile, preferences, scheduling rules, notifications and account security."
+      />
+      <div className="flex flex-col gap-6 md:flex-row md:gap-10">
         {/* A horizontal, scrollable tab row on small screens; a side list from 768 px. */}
         <nav
           aria-label="Settings sections"
-          className="-mx-4 overflow-x-auto px-4 md:mx-0 md:w-48 md:shrink-0 md:px-0"
+          className="-mx-4 overflow-x-auto border-b px-4 pb-3 md:sticky md:top-24 md:mx-0 md:w-52 md:shrink-0 md:self-start md:border-b-0 md:px-0 md:pb-0"
         >
           <ul className="flex gap-1 md:flex-col">
             {SECTIONS.map((section) => (
               <li key={section.to}>
-                <NavLink
-                  to={section.to}
-                  className={({ isActive }) =>
-                    cn(
-                      'block whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                      isActive
-                        ? 'bg-secondary text-secondary-foreground'
-                        : 'text-muted-foreground hover:bg-secondary/50 hover:text-foreground',
-                    )
-                  }
-                >
+                {/* NavLink sets aria-current="page", which the shared nav style keys on. */}
+                <NavLink to={section.to} className="app-nav-link whitespace-nowrap">
                   {section.label}
                 </NavLink>
               </li>
             ))}
           </ul>
         </nav>
-        <div className="min-w-0 flex-1 space-y-6">
+        <div className="min-w-0 max-w-3xl flex-1 space-y-6">
           {/* Panes read `me` with useSuspenseQuery; a refetch suspends only this area. */}
-          <Suspense fallback={<Skeleton className="h-64 w-full" />}>
+          <Suspense
+            fallback={
+              <div role="status" aria-label="Loading settings">
+                <Skeleton className="h-64 w-full rounded-xl" />
+              </div>
+            }
+          >
             <Outlet />
           </Suspense>
         </div>

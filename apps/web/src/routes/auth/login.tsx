@@ -1,5 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery } from '@tanstack/react-query';
+import { ArrowRight } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import type { z } from 'zod';
@@ -9,10 +10,10 @@ import { Alert, Button } from '@scheduler/ui';
 
 import { FormAlert, PasswordField, TextField } from '../../components/form-field.tsx';
 import { setupStatusQueryOptions, useLogin } from '../../features/auth/api.ts';
-import { AuthCard } from '../../features/auth/components/auth-card.tsx';
-import { GoogleButton } from '../../features/auth/components/google-button.tsx';
+import { AuthCard, AuthGoogleOption } from '../../features/auth/components/auth-card.tsx';
 import { formErrorMessage } from '../../lib/form-errors.ts';
 import { safeNext } from '../../lib/safe-next.ts';
+import { useDocumentTitle } from '../../lib/use-document-title.ts';
 
 /** `?error=` from the Google callback and `?notice=` from redirects. */
 const NOTICES: Readonly<Record<string, string>> = {
@@ -30,6 +31,7 @@ const NOTICES: Readonly<Record<string, string>> = {
 type LoginForm = z.input<typeof loginSchema>;
 
 export function Login() {
+  useDocumentTitle('Sign in');
   const [search] = useSearchParams();
   const navigate = useNavigate();
   const next = safeNext(search.get('next'));
@@ -56,18 +58,12 @@ export function Login() {
   return (
     <AuthCard
       title="Welcome back"
-      description="Sign in to manage your scheduling page"
+      description="A little less planning starts here. Sign in to your account."
       footer={
         <>
-          <Link
-            to="/auth/forgot"
-            className="font-medium text-primary underline-offset-4 hover:underline"
-          >
-            Forgot your password?
-          </Link>
           {status?.signupOpen && (
             <span>
-              New here?{' '}
+              New to Schedulr?{' '}
               <Link
                 to="/auth/signup"
                 className="font-medium text-primary underline-offset-4 hover:underline"
@@ -81,12 +77,14 @@ export function Login() {
     >
       {notice && <Alert variant="warning">{notice}</Alert>}
       <FormAlert message={login.isError ? formErrorMessage(login.error) : undefined} />
+      {status?.googleEnabled && <AuthGoogleOption intent="login" next={next} />}
       <form noValidate onSubmit={(event) => void onSubmit(event)} className="space-y-4">
         <TextField
           id="email"
           label="Email"
           type="email"
           autoComplete="email"
+          placeholder="you@example.com"
           error={errors.email?.message}
           {...register('email')}
         />
@@ -94,14 +92,18 @@ export function Login() {
           id="password"
           label="Password"
           autoComplete="current-password"
+          placeholder="Enter your password"
           error={errors.password?.message}
           {...register('password')}
         />
-        <Button type="submit" className="w-full" disabled={login.isPending}>
+        <Link to="/auth/forgot" className="auth-forgot">
+          Forgot your password?
+        </Link>
+        <Button type="submit" className="auth-submit" disabled={login.isPending}>
           {login.isPending ? 'Signing in…' : 'Sign in'}
+          <ArrowRight aria-hidden="true" />
         </Button>
       </form>
-      {status?.googleEnabled && <GoogleButton intent="login" next={next} />}
     </AuthCard>
   );
 }

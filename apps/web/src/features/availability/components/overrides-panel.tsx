@@ -128,7 +128,7 @@ export function OverridesPanel({
         </div>
       </div>
       <div className="space-y-2">
-        <h3 className="text-sm font-semibold">Upcoming</h3>
+        <h4 className="text-sm font-bold">Upcoming</h4>
         <OverrideList
           overrides={upcoming}
           format={format}

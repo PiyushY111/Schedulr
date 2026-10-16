@@ -14,6 +14,8 @@ import {
 import { authClient } from '../../../__tests__/auth-client';
 import type { AuthClient } from '../../../__tests__/auth-client';
 import { appWith, testEnv } from '../../../__tests__/helpers';
+import { createFakeMedia } from '../../../lib/media/fake-media';
+import type { FakeMedia } from '../../../lib/media/fake-media';
 
 /** Multi-user (2026-10-16): an account holder can delete their account and all its data. */
 const EMAIL = 'leaving@example.com';
@@ -23,7 +25,8 @@ const DELETE = '/api/v1/me/delete-account';
 let prisma: PrismaClient;
 let redis: Redis;
 let userId: string;
-const app = () => appWith({ env: testEnv(), prisma, redis });
+let media: FakeMedia;
+const app = () => appWith({ env: testEnv(), prisma, redis, media });
 
 beforeAll(() => {
   prisma = createPrismaClient({ url: inject('databaseUrl') });
@@ -38,6 +41,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await truncateAll(prisma);
   await flushTestRedis(redis);
+  media = createFakeMedia();
   ({
     user: { id: userId },
   } = await createOwner(prisma, { email: EMAIL, password: PASSWORD, username: 'leaving' }));
@@ -98,5 +102,22 @@ describe('POST /me/delete-account', () => {
     expect((await here.get('/api/v1/auth/me')).status).toBe(401);
     expect((await elsewhere.get('/api/v1/auth/me')).status).toBe(401);
     expect((await elsewhere.get('/api/v1/public/leaving')).status).toBe(404);
+  });
+
+  it('deletes the profile photo from storage too', async () => {
+    const avatarId = `${userId}/7f7c2c1e-9a55-4d8e-9c0f-3a1b2c3d4e5f.webp`;
+    await media.put(`avatars/${avatarId}`, {
+      body: new Uint8Array([1]),
+      contentType: 'image/webp',
+    });
+    await prisma.user.update({
+      where: { id: userId },
+      data: { avatarPublicId: avatarId, avatarVersion: 1 },
+    });
+    const client = await browser('198.51.100.5');
+
+    expect((await client.post(DELETE, { username: 'leaving' })).status).toBe(204);
+
+    expect(media.destroyed).toEqual([`avatars/${avatarId}`]);
   });
 });

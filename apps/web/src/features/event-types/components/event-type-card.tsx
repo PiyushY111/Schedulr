@@ -1,4 +1,4 @@
-import { GripVertical, MoreHorizontal } from 'lucide-react';
+import { Clock, GripVertical, MoreHorizontal } from 'lucide-react';
 import type * as React from 'react';
 import { Link } from 'react-router-dom';
 
@@ -46,8 +46,8 @@ export function EventTypeCard({
   return (
     <div
       className={cn(
-        'flex flex-col gap-3 rounded-lg border bg-card p-4 shadow-xs sm:flex-row sm:items-center',
-        !active && 'opacity-60',
+        'flex flex-col gap-3 rounded-xl border bg-card p-4 transition-colors sm:flex-row sm:items-center sm:p-5',
+        !active && 'bg-muted/40',
       )}
     >
       <div className="flex min-w-0 flex-1 items-start gap-3">
@@ -60,19 +60,32 @@ export function EventTypeCard({
           <GripVertical className="h-4 w-4" aria-hidden="true" />
         </button>
         <span
-          className="mt-1 h-10 w-1.5 shrink-0 rounded-full"
+          className={cn('mt-1 h-11 w-1.5 shrink-0 rounded-full', !active && 'opacity-40')}
           style={{ backgroundColor: color }}
           aria-hidden="true"
         />
-        <div className="min-w-0 space-y-1">
-          <h2 className="truncate font-semibold">
-            <Link to={`/app/event-types/${id}`} className="hover:underline focus-visible:underline">
+        <div className="min-w-0 space-y-1.5">
+          <h2 className="truncate text-base font-bold tracking-tight">
+            <Link
+              to={`/app/event-types/${id}`}
+              className={cn(
+                'rounded-sm hover:underline focus-visible:underline focus-visible:outline-none',
+                !active && 'text-muted-foreground',
+              )}
+            >
               {title}
             </Link>
           </h2>
-          <p className="text-sm text-muted-foreground">{formatDurations(durations)}</p>
-          <div className="flex flex-wrap gap-1.5">
-            {!active && <Badge variant="secondary">Off</Badge>}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-muted-foreground">
+            <span className="inline-flex items-center gap-1.5">
+              <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+              {formatDurations(durations)}
+            </span>
+            {active ? (
+              <Badge variant="success">On your page</Badge>
+            ) : (
+              <Badge variant="secondary">Off</Badge>
+            )}
             {visibility === 'SECRET' && <Badge variant="outline">Secret</Badge>}
           </div>
         </div>

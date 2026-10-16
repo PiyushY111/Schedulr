@@ -90,6 +90,12 @@ export function createAvatarService({
       return file === null ? null : { body: file.body, contentType: AVATAR_CONTENT_TYPE };
     },
 
+    /** Account deletion: the stored photo goes too (best effort; the account goes either way). */
+    async discard(userId: string): Promise<void> {
+      const avatarId = (await users.findById(userId))?.avatarPublicId ?? null;
+      if (isStored(avatarId)) await destroyQuietly(avatarId, userId);
+    },
+
     /**
      * Deletes from storage first: if that fails the reference is kept (503, retry), instead of
      * leaving a stored image that nothing points to any more.

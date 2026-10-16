@@ -1,17 +1,20 @@
 import { useQuery } from '@tanstack/react-query';
+import { Eye } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 
 import { todayIn } from '@scheduler/shared';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, Skeleton } from '@scheduler/ui';
+import { Button, Skeleton } from '@scheduler/ui';
 
 import { FormAlert } from '../../../components/form-field.tsx';
+import { PageHeader, SectionHeader } from '../../../components/page-header.tsx';
 import { meQueryOptions } from '../../../features/auth/api.ts';
 import {
   scheduleQueryOptions,
   schedulesQueryOptions,
 } from '../../../features/availability/api/schedules.ts';
 import { OverridesPanel } from '../../../features/availability/components/overrides-panel.tsx';
-import { ScheduleHeader } from '../../../features/availability/components/schedule-header.tsx';
+import { ScheduleSettings } from '../../../features/availability/components/schedule-settings.tsx';
+import { ScheduleSwitcher } from '../../../features/availability/components/schedule-switcher.tsx';
 import { WeeklyEditor } from '../../../features/availability/components/weekly-editor.tsx';
 import { orderedWeekdays } from '../../../features/availability/lib/rules-form.ts';
 import { HolidayImportDialog } from '../../../features/holidays/components/holiday-import-dialog.tsx';
@@ -19,17 +22,51 @@ import { VacationCard } from '../../../features/vacations/components/vacation-ca
 import { ApiError } from '../../../lib/api-client.ts';
 import { formErrorMessage } from '../../../lib/form-errors.ts';
 
+const heading = (
+  <PageHeader
+    title="Availability"
+    description="When people can book you: your weekly hours, the days that are different, and time off."
+    actions={
+      <Button asChild variant="outline">
+        <Link to="/app/availability/preview">
+          <Eye aria-hidden="true" />
+          Preview slots
+        </Link>
+      </Button>
+    }
+  />
+);
+
+/** Mirrors the loaded layout: tabs, the hours with their side column, then the exceptions. */
+function ScheduleSkeleton() {
+  return (
+    <div role="status" aria-label="Loading schedule" className="space-y-6">
+      <div className="flex gap-2">
+        <Skeleton className="h-10 w-40 rounded-lg" />
+        <Skeleton className="h-10 w-32 rounded-lg" />
+      </div>
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <Skeleton className="h-[34rem] w-full rounded-xl" />
+        <div className="space-y-6">
+          <Skeleton className="h-72 w-full rounded-xl" />
+          <Skeleton className="h-64 w-full rounded-xl" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** `/app/availability/:scheduleId`: one schedule's weekly hours, settings and exceptions. */
 export function SchedulePage() {
   const { scheduleId = '' } = useParams();
   const schedule = useQuery(scheduleQueryOptions(scheduleId));
   const schedules = useQuery(schedulesQueryOptions);
   const { data: me } = useQuery(meQueryOptions);
 
-  const heading = <h1 className="text-3xl font-bold tracking-tight">Availability</h1>;
   if (schedule.isError || schedules.isError) {
     const error = schedule.error ?? schedules.error;
     return (
-      <div className="space-y-4">
+      <div>
         {heading}
         <FormAlert
           message={
@@ -43,9 +80,9 @@ export function SchedulePage() {
   }
   if (schedule.data === undefined || schedules.data === undefined || !me) {
     return (
-      <div className="space-y-4" aria-busy="true" aria-label="Loading schedule">
+      <div aria-busy="true">
         {heading}
-        <Skeleton className="h-96 w-full" />
+        <ScheduleSkeleton />
       </div>
     );
   }
@@ -54,60 +91,63 @@ export function SchedulePage() {
   const locale = me.locale;
   const format = me.timeFormat;
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {heading}
-        <Link
-          to="/app/availability/preview"
-          className="text-sm font-medium text-primary underline-offset-4 hover:underline"
-        >
-          Preview slots
-        </Link>
+    <div>
+      {heading}
+      <div className="space-y-6">
+        <ScheduleSwitcher schedules={schedules.data} current={data} />
+
+        <WeeklyEditor
+          key={data.id}
+          scheduleId={data.id}
+          rules={data.rules}
+          weekdays={orderedWeekdays(me.weekStart)}
+          format={format}
+          locale={locale}
+          timeZone={data.timeZone}
+          aside={
+            <ScheduleSettings
+              key={`${data.id}-${data.updatedAt}`}
+              schedule={data}
+              schedules={schedules.data}
+            />
+          }
+        />
       </div>
-      <ScheduleHeader
-        key={`${data.id}-${data.updatedAt}`}
-        schedule={data}
-        schedules={schedules.data}
-      />
-      <Card>
-        <CardHeader>
-          <CardTitle>Weekly hours</CardTitle>
-          <CardDescription>Times are in {data.timeZone}.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <WeeklyEditor
-            key={data.id}
-            scheduleId={data.id}
-            rules={data.rules}
-            weekdays={orderedWeekdays(me.weekStart)}
-            format={format}
-            locale={locale}
-          />
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 space-y-0">
-          <div className="space-y-1.5">
-            <CardTitle>Date overrides</CardTitle>
-            <CardDescription>
-              Pick dates to make them unavailable or give them other hours.
-            </CardDescription>
-          </div>
-          {/* Holidays are imported onto the default schedule (Phase 9 M6). */}
-          {data.isDefault && <HolidayImportDialog timeZone={me.timeZone} locale={locale} />}
-        </CardHeader>
-        <CardContent>
-          <OverridesPanel
-            key={data.id}
-            scheduleId={data.id}
-            today={todayIn(data.timeZone)}
-            weekStart={me.weekStart}
-            format={format}
-            locale={locale}
-          />
-        </CardContent>
-      </Card>
-      <VacationCard me={me} />
+
+      <section aria-labelledby="exceptions-title" className="mt-12 border-t pt-10">
+        <SectionHeader
+          id="exceptions-title"
+          title="Days that are different"
+          description="Give single dates other hours, close them, or take time off. These win over your weekly hours."
+        />
+        <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+          <section aria-labelledby="overrides-title" className="rounded-xl border bg-card">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b p-5 sm:px-6">
+              <div className="space-y-1">
+                <h3 id="overrides-title" className="text-base font-bold tracking-tight">
+                  Date overrides
+                </h3>
+                <p className="text-sm text-muted-foreground">
+                  Pick dates on the calendar, then set their hours or mark them unavailable.
+                </p>
+              </div>
+              {/* Holidays are imported onto the default schedule (Phase 9 M6). */}
+              {data.isDefault && <HolidayImportDialog timeZone={me.timeZone} locale={locale} />}
+            </div>
+            <div className="p-5 sm:p-6">
+              <OverridesPanel
+                key={data.id}
+                scheduleId={data.id}
+                today={todayIn(data.timeZone)}
+                weekStart={me.weekStart}
+                format={format}
+                locale={locale}
+              />
+            </div>
+          </section>
+          <VacationCard me={me} />
+        </div>
+      </section>
     </div>
   );
 }

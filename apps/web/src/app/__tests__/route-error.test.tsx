@@ -40,7 +40,7 @@ describe('RouteError boundary component', () => {
 
   it('renders generic Error message', () => {
     renderErrorRoute(new Error('Critical runtime fault'));
-    expect(screen.getByText('Unexpected Error')).toBeInTheDocument();
+    expect(screen.getByText('Something went wrong')).toBeInTheDocument();
     expect(screen.getByText('Critical runtime fault')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Back to Dashboard/i })).toBeInTheDocument();
   });

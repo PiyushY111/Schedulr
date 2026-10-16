@@ -34,6 +34,9 @@ import { LimitsTab } from './tabs/limits-tab.tsx';
 import { NotificationsTab } from './tabs/notifications-tab.tsx';
 import { SchedulingTab } from './tabs/scheduling-tab.tsx';
 
+/** Each tab's settings sit on one raised panel. */
+const PANEL = 'mt-5 rounded-xl border bg-card p-5 sm:p-6';
+
 interface EventEditorProps {
   eventType: EventTypeView;
   settings: EventSettings;
@@ -227,28 +230,46 @@ export function EventEditor({
           })}
           <TabsTrigger value={QUESTIONS_TAB}>Questions</TabsTrigger>
         </TabsList>
-        <TabsContent value="details" forceMount hidden={tab !== 'details'}>
+        <TabsContent value="details" forceMount hidden={tab !== 'details'} className={PANEL}>
           <DetailsTab form={details} username={username} meetReady={meetReady} />
         </TabsContent>
-        <TabsContent value="scheduling" forceMount hidden={tab !== 'scheduling'}>
+        <TabsContent value="scheduling" forceMount hidden={tab !== 'scheduling'} className={PANEL}>
           <SchedulingTab form={settingsForm} schedules={schedules} />
         </TabsContent>
-        <TabsContent value="limits" forceMount hidden={tab !== 'limits'}>
+        <TabsContent value="limits" forceMount hidden={tab !== 'limits'} className={PANEL}>
           <LimitsTab form={settingsForm} />
         </TabsContent>
-        <TabsContent value="invitee" forceMount hidden={tab !== 'invitee'}>
+        <TabsContent value="invitee" forceMount hidden={tab !== 'invitee'} className={PANEL}>
           <InviteeOptionsTab form={settingsForm} />
         </TabsContent>
-        <TabsContent value="notifications" forceMount hidden={tab !== 'notifications'}>
+        <TabsContent
+          value="notifications"
+          forceMount
+          hidden={tab !== 'notifications'}
+          className={PANEL}
+        >
           <NotificationsTab form={settingsForm} eventTypeId={eventType.id} />
         </TabsContent>
-        <TabsContent value={QUESTIONS_TAB} forceMount hidden={tab !== QUESTIONS_TAB}>
+        <TabsContent
+          value={QUESTIONS_TAB}
+          forceMount
+          hidden={tab !== QUESTIONS_TAB}
+          className={PANEL}
+        >
           {questionsOpened && <QuestionBuilder eventTypeId={eventType.id} />}
         </TabsContent>
       </Tabs>
-      <div className="sticky bottom-0 -mx-4 flex items-center justify-end gap-3 border-t bg-background/95 px-4 py-3 backdrop-blur-xs sm:-mx-6 sm:px-6">
-        <p className="text-sm text-muted-foreground" aria-live="polite">
-          {unsavedTabs.length > 0 ? `Unsaved changes: ${unsavedTabs.join(', ')}` : ''}
+      <div className="sticky bottom-0 -mx-4 flex items-center justify-end gap-3 border-t bg-background/95 px-4 py-3 backdrop-blur-xs sm:-mx-6 sm:px-6 lg:-mx-10 lg:px-10">
+        <p
+          className="flex items-center gap-1.5 text-sm font-semibold text-amber-700 dark:text-amber-300"
+          aria-live="polite"
+        >
+          {unsavedTabs.length > 0 && (
+            <>
+              <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-current" />
+              {`Unsaved changes: ${unsavedTabs.join(', ')}`}
+            </>
+          )}
         </p>
         <Button type="submit" disabled={saving}>
           Save

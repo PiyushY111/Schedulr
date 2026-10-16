@@ -16,9 +16,9 @@ export function EventSummary({ page, duration }: EventSummaryProps) {
     <div className="space-y-4">
       <div className="flex items-center gap-3">
         <Avatar src={host.avatarUrl} name={host.name} decorative className="h-10 w-10" />
-        <p className="text-sm font-medium text-muted-foreground">{host.name}</p>
+        <p className="text-sm font-semibold text-muted-foreground">{host.name}</p>
       </div>
-      <h1 className="text-2xl font-bold tracking-tight">{event.title}</h1>
+      <h1 className="text-[1.75rem] font-bold leading-tight tracking-tight">{event.title}</h1>
       <ul className="space-y-2 text-sm text-muted-foreground">
         <li className="flex items-center gap-2">
           <Clock className="h-4 w-4" aria-hidden="true" />

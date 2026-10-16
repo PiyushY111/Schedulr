@@ -6,6 +6,7 @@ import type { CalendarCallbackError } from '@scheduler/shared';
 import { Alert, Button, Card, CardContent, Skeleton, toast } from '@scheduler/ui';
 
 import { FormAlert } from '../../../components/form-field.tsx';
+import { PageHeader } from '../../../components/page-header.tsx';
 import { formErrorMessage } from '../../../lib/form-errors.ts';
 import {
   useIntegrations,
@@ -56,8 +57,10 @@ function EmptyState({ onConnect, connecting }: { onConnect: () => void; connecti
   return (
     <Card>
       <CardContent className="flex flex-col items-center gap-3 p-10 text-center">
-        <CalendarCheck className="h-8 w-8 text-muted-foreground" aria-hidden="true" />
-        <p className="font-medium">Connect your Google Calendar</p>
+        <span className="grid h-11 w-11 place-items-center rounded-full bg-accent text-primary">
+          <CalendarCheck className="h-5 w-5" aria-hidden="true" />
+        </span>
+        <p className="text-base font-semibold">Connect your Google Calendar</p>
         <p className="max-w-md text-sm text-muted-foreground">
           Busy events stop people booking over them, and new bookings are added to your calendar
           with a Google Meet link when you want one. We ask to see your calendar list and free/busy
@@ -87,97 +90,99 @@ export function IntegrationsPage() {
   const view = integrations.data;
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold tracking-tight">Integrations</h1>
-        <p className="text-muted-foreground">
-          Connect calendars so busy time is respected and bookings land in them.
-        </p>
-      </div>
-      {callbackError !== undefined && (
-        <Alert
-          variant="destructive"
-          className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
-        >
-          <p>{CALLBACK_MESSAGES[callbackError]}</p>
-          <Button type="button" size="sm" variant="outline" onClick={startConnect}>
-            Try again
-          </Button>
-        </Alert>
-      )}
-      {integrations.isPending ? (
-        <Skeleton className="h-48 w-full" aria-label="Loading integrations" />
-      ) : integrations.isError || view === undefined ? (
-        <FormAlert message={formErrorMessage(integrations.error)} />
-      ) : !view.available ? (
-        <Alert>Google Calendar is not configured on this server yet.</Alert>
-      ) : view.connections.length === 0 ? (
-        <EmptyState onConnect={startConnect} connecting={connect.isPending} />
-      ) : (
-        <>
-          <SyncStatus
-            view={view}
-            refreshing={refresh.isPending}
-            onRefresh={() => {
-              refresh.mutate(undefined, {
-                onSuccess: () => toast.success('Refresh started'),
-                onError: (error) => toast.error(formErrorMessage(error)),
-              });
-            }}
-          />
-          {view.connections.map((connection) => (
-            <GoogleAccountCard
-              key={connection.id}
-              connection={connection}
-              connecting={connect.isPending}
-              onReconnect={startConnect}
-              onDisconnect={() => {
-                disconnect.mutate(connection.id, {
-                  onSuccess: () => toast.success(`Disconnected ${connection.email}`),
+    <div>
+      <PageHeader
+        title="Integrations"
+        description="Connect calendars so busy time is respected and bookings land in them."
+      />
+      <div className="space-y-6">
+        {callbackError !== undefined && (
+          <Alert
+            variant="destructive"
+            className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <p>{CALLBACK_MESSAGES[callbackError]}</p>
+            <Button type="button" size="sm" variant="outline" onClick={startConnect}>
+              Try again
+            </Button>
+          </Alert>
+        )}
+        {integrations.isPending ? (
+          <div role="status" aria-label="Loading integrations">
+            <Skeleton className="h-48 w-full rounded-xl" />
+          </div>
+        ) : integrations.isError || view === undefined ? (
+          <FormAlert message={formErrorMessage(integrations.error)} />
+        ) : !view.available ? (
+          <Alert>Google Calendar is not configured on this server yet.</Alert>
+        ) : view.connections.length === 0 ? (
+          <EmptyState onConnect={startConnect} connecting={connect.isPending} />
+        ) : (
+          <>
+            <SyncStatus
+              view={view}
+              refreshing={refresh.isPending}
+              onRefresh={() => {
+                refresh.mutate(undefined, {
+                  onSuccess: () => toast.success('Refresh started'),
                   onError: (error) => toast.error(formErrorMessage(error)),
                 });
               }}
-              onChangeCalendar={(calendar, patch) => {
-                updateCalendar.mutate(
-                  { calendar, patch },
-                  {
-                    onError: () =>
-                      toast.error(`Could not update ${calendar.name}. Please try again.`),
-                  },
-                );
-              }}
             />
-          ))}
-          <Card>
-            <CardContent className="pt-6">
-              <DestinationPicker
-                view={view}
-                saving={setDestination.isPending}
-                onSelect={(calendarId) => {
-                  setDestination.mutate(calendarId, {
+            {view.connections.map((connection) => (
+              <GoogleAccountCard
+                key={connection.id}
+                connection={connection}
+                connecting={connect.isPending}
+                onReconnect={startConnect}
+                onDisconnect={() => {
+                  disconnect.mutate(connection.id, {
+                    onSuccess: () => toast.success(`Disconnected ${connection.email}`),
                     onError: (error) => toast.error(formErrorMessage(error)),
                   });
                 }}
-                onInvitesChange={(googleSendsInvites) => {
-                  updateSettings.mutate(googleSendsInvites, {
-                    onError: (error) => toast.error(formErrorMessage(error)),
-                  });
+                onChangeCalendar={(calendar, patch) => {
+                  updateCalendar.mutate(
+                    { calendar, patch },
+                    {
+                      onError: () =>
+                        toast.error(`Could not update ${calendar.name}. Please try again.`),
+                    },
+                  );
                 }}
               />
-            </CardContent>
-          </Card>
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={startConnect}
-              disabled={connect.isPending}
-            >
-              Connect another Google account
-            </Button>
-          </div>
-        </>
-      )}
+            ))}
+            <Card>
+              <CardContent className="pt-6">
+                <DestinationPicker
+                  view={view}
+                  saving={setDestination.isPending}
+                  onSelect={(calendarId) => {
+                    setDestination.mutate(calendarId, {
+                      onError: (error) => toast.error(formErrorMessage(error)),
+                    });
+                  }}
+                  onInvitesChange={(googleSendsInvites) => {
+                    updateSettings.mutate(googleSendsInvites, {
+                      onError: (error) => toast.error(formErrorMessage(error)),
+                    });
+                  }}
+                />
+              </CardContent>
+            </Card>
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={startConnect}
+                disabled={connect.isPending}
+              >
+                Connect another Google account
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
 }

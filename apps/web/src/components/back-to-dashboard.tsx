@@ -18,7 +18,7 @@ export function BackToDashboard({ variant = 'default' }: BackToDashboardProps) {
     <Button asChild variant={variant}>
       <Link to="/app" className="flex items-center gap-2">
         <ArrowLeft className="h-4 w-4" />
-        <span>Back to Dashboard</span>
+        <span>Back to dashboard</span>
       </Link>
     </Button>
   );

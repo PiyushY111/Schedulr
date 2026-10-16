@@ -95,9 +95,9 @@ export function LinkRow({ link }: { link: SingleUseLinkView }) {
   };
 
   return (
-    <li className="flex flex-col gap-3 rounded-xl border bg-card p-4 shadow-xs sm:flex-row sm:items-center">
+    <li className="flex flex-col gap-3 rounded-xl border bg-card p-4 sm:flex-row sm:items-center sm:p-5">
       <div className="min-w-0 flex-1 space-y-1">
-        <p className="truncate font-medium">{link.label ?? 'No label'}</p>
+        <p className="truncate font-bold">{link.label ?? 'No label'}</p>
         <p className="text-sm text-muted-foreground">{details(link)}</p>
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2">

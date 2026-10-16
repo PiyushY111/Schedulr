@@ -80,7 +80,7 @@ export function DigestSettings({ preferences }: { preferences: NotificationPrefe
     <>
       <section aria-labelledby="daily-agenda" className="space-y-3">
         <div>
-          <h2 id="daily-agenda" className="text-xl font-semibold tracking-tight">
+          <h2 id="daily-agenda" className="text-xl font-bold tracking-tight">
             Daily agenda
           </h2>
           <p className="text-sm text-muted-foreground">
@@ -119,7 +119,7 @@ export function DigestSettings({ preferences }: { preferences: NotificationPrefe
 
       <section aria-labelledby="weekly-summary" className="space-y-3">
         <div>
-          <h2 id="weekly-summary" className="text-xl font-semibold tracking-tight">
+          <h2 id="weekly-summary" className="text-xl font-bold tracking-tight">
             Weekly summary
           </h2>
           <p className="text-sm text-muted-foreground">

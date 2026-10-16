@@ -27,7 +27,7 @@ export function BookingEmails({ emails, zone, hour12, locale }: BookingEmailsPro
   const canOpenLog = me?.isAdmin === true;
   return (
     <section aria-labelledby="booking-emails" className="space-y-2">
-      <h3 id="booking-emails" className="text-sm font-semibold">
+      <h3 id="booking-emails" className="text-base font-bold tracking-tight">
         Emails
       </h3>
       <ul className="space-y-2 text-sm">
@@ -36,7 +36,7 @@ export function BookingEmails({ emails, zone, hour12, locale }: BookingEmailsPro
           const time = formatSlotTime(email.createdAt, zone, hour12, locale);
           const problem = PROBLEM_STATUSES.has(email.status);
           return (
-            <li key={email.id} className="rounded-md border p-2">
+            <li key={email.id} className="rounded-lg border bg-background p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 {canOpenLog ? (
                   <Link

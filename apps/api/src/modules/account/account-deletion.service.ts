@@ -5,6 +5,7 @@ import type { Clock } from '../../lib/clock';
 import { AppError, UnauthorizedError, ValidationError } from '../../lib/errors';
 import type { Logger } from '../../lib/logger';
 import type { UserRepository } from '../auth/user.repository';
+import type { AvatarService } from '../avatar/avatar.service';
 import type { OAuthService } from '../integrations/oauth.service';
 import type { IntegrationsRepository } from '../integrations/repository';
 import type { AuthContext } from '../sessions/auth-context';
@@ -18,6 +19,7 @@ export interface AccountDeletionDeps {
   sessions: SessionService;
   integrations: Pick<IntegrationsRepository, 'listConnections'>;
   calendarOAuth: Pick<OAuthService, 'disconnect'>;
+  avatars: Pick<AvatarService, 'discard'>;
   clock: Clock;
   logger: Logger;
 }
@@ -33,6 +35,7 @@ export function createAccountDeletionService({
   sessions,
   integrations,
   calendarOAuth,
+  avatars,
   clock,
   logger,
 }: AccountDeletionDeps) {
@@ -61,6 +64,7 @@ export function createAccountDeletionService({
       }
 
       await disconnectCalendars(user.id);
+      await avatars.discard(user.id);
       // Clears the session cache too: other browsers are signed out on their next request.
       await sessions.revokeAllForUser(user.id);
       await repository.deleteAccount(user.id);

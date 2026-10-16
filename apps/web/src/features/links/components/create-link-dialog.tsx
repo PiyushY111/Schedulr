@@ -147,7 +147,7 @@ export function CreateLinkDialog({ open, onOpenChange, eventTypeId }: CreateLink
               </label>
               <select
                 id="link-event"
-                className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm"
+                className="native-select flex h-10 w-full rounded-lg border border-input bg-card pl-3 pr-10 text-sm"
                 value={chosen}
                 onChange={set('eventTypeId')}
                 aria-invalid={errors.eventTypeId !== undefined}

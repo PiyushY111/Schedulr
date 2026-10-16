@@ -31,7 +31,7 @@ export function BookingSummaryCard({
 }: BookingSummaryCardProps) {
   const when = describeWhen(startUtc, endUtc, zone, hour12, locale);
   return (
-    <section aria-label="Your booking" className="space-y-3 rounded-lg border bg-muted/30 p-4">
+    <section aria-label="Your booking" className="app-sage-panel space-y-3 rounded-xl p-5">
       <p className="text-sm text-muted-foreground">{hostName}</p>
       <h1 className="text-xl font-bold tracking-tight">{title}</h1>
       <ul className="space-y-2 text-sm">

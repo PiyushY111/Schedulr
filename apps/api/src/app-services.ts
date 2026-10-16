@@ -490,6 +490,13 @@ export function buildServices(deps: AppDeps): AppServices {
     trackingAvailable: env.EMAIL_TRACKING_ENABLED,
   });
   const media = deps.media ?? selectMedia(env, logger);
+  const avatars = createAvatarService({
+    media,
+    users,
+    profiles,
+    prefix: env.STORAGE_AVATAR_PREFIX,
+    logger,
+  });
   const views = createUserViews(
     (avatarId) => buildAvatarUrl(env.API_PUBLIC_URL, avatarId),
     env.ADMIN_EMAILS,
@@ -826,6 +833,7 @@ export function buildServices(deps: AppDeps): AppServices {
       sessions,
       integrations,
       calendarOAuth,
+      avatars,
       clock,
       logger,
     }),
@@ -858,13 +866,7 @@ export function buildServices(deps: AppDeps): AppServices {
     },
     publicProfile: createPublicProfileService(profiles, views),
     views,
-    avatars: createAvatarService({
-      media,
-      users,
-      profiles,
-      prefix: env.STORAGE_AVATAR_PREFIX,
-      logger,
-    }),
+    avatars,
     background,
     csrf: createCsrf({ secret: resolveCsrfSecret(env), secureCookie: isSecureCookieEnv(env) }),
     auth: createAuthService({

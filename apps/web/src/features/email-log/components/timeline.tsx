@@ -44,7 +44,7 @@ export function Timeline({
               aria-hidden
               className="absolute -left-[1.85rem] top-1.5 size-2.5 rounded-full bg-primary"
             />
-            <h3 className="text-sm font-medium">{eventLabel(event.type)}</h3>
+            <h2 className="text-sm font-semibold">{eventLabel(event.type)}</h2>
             <p className="text-xs text-muted-foreground">
               <time dateTime={event.at}>{formatStamp(event.at, display)}</time> ·{' '}
               {formatRelative(event.at, display.locale)}

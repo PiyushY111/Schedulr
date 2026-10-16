@@ -105,3 +105,17 @@ export function nextRange(ranges: readonly Range[]): Range | null {
   if (startMinute + STEP > MINUTES_PER_DAY) return null;
   return { startMinute, endMinute: Math.min(startMinute + HOUR, MINUTES_PER_DAY) };
 }
+
+const MINUTES_PER_HOUR = 60;
+
+/** Minutes covered by a day's ranges. */
+export const rangeMinutes = (ranges: readonly Range[]): number =>
+  ranges.reduce((sum, range) => sum + Math.max(0, range.endMinute - range.startMinute), 0);
+
+/** "8 h", "7 h 30 min", "45 min". */
+export function durationText(minutes: number): string {
+  const hours = Math.floor(minutes / MINUTES_PER_HOUR);
+  const rest = minutes % MINUTES_PER_HOUR;
+  if (hours === 0) return `${String(rest)} min`;
+  return rest === 0 ? `${String(hours)} h` : `${String(hours)} h ${String(rest)} min`;
+}

@@ -224,7 +224,7 @@ describe('public poll page', () => {
       HttpResponse.json(failure('NOT_FOUND', 'This poll does not exist'), { status: 404 }),
     );
     renderRoute(`/p/${TOKEN}`);
-    expect(await screen.findByText('404 - Page Not Found')).toBeInTheDocument();
+    expect(await screen.findByText('We can’t find that page')).toBeInTheDocument();
   });
 
   it('asks search engines not to index it, and has no axe violations', async () => {

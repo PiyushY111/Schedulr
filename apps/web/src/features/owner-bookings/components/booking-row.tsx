@@ -24,18 +24,24 @@ export function BookingRow({ booking, zone, hour12, onOpen }: BookingRowProps) {
     <li>
       <button
         type="button"
-        className="grid w-full gap-1 rounded-md border p-3 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:grid-cols-[9rem_minmax(0,1fr)_auto] sm:items-center sm:gap-4"
+        className="grid w-full gap-1 px-4 py-3.5 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none sm:grid-cols-[9rem_minmax(0,1fr)_auto] sm:items-center sm:gap-4"
         onClick={() => {
           onOpen(booking.uid);
         }}
       >
-        <span className={cn('text-sm font-medium tabular-nums', !active && 'line-through')}>
+        <span
+          className={cn(
+            'text-sm font-semibold tabular-nums',
+            !active && 'text-muted-foreground line-through',
+          )}
+        >
           {time}
         </span>
         <span className="min-w-0">
-          <span className="block truncate font-medium">{booking.invitee.name}</span>
+          <span className="block truncate font-semibold">{booking.invitee.name}</span>
           <span className="block truncate text-sm text-muted-foreground">
-            {booking.invitee.email} · {booking.title}
+            {booking.title}
+            <span className="hidden md:inline"> · {booking.invitee.email}</span>
           </span>
         </span>
         <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">

@@ -40,7 +40,7 @@ function Section({
   return (
     <section aria-labelledby={id} className="space-y-3">
       <div>
-        <h2 id={id} className="text-xl font-semibold tracking-tight">
+        <h2 id={id} className="text-xl font-bold tracking-tight">
           {title}
         </h2>
         <p className="text-sm text-muted-foreground">{description}</p>
@@ -80,7 +80,7 @@ export function RulesPage() {
   return (
     <div className="space-y-8">
       <div>
-        <h2 className="text-2xl font-semibold tracking-tight">Scheduling rules</h2>
+        <h2 className="text-2xl font-bold tracking-tight">Scheduling rules</h2>
         <p className="text-muted-foreground">
           Rules apply to every event type. Bookings you already have are never cancelled.
         </p>

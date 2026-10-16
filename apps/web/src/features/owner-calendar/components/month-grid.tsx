@@ -66,13 +66,13 @@ function DayCell({
     <div
       role="gridcell"
       aria-label={`${dayLabel}${items.length > 0 ? `, ${String(items.length)} items` : ''}`}
-      className={cn('min-h-28 space-y-1 border-l border-t p-1', !inMonth && 'bg-muted/30')}
+      className={cn('min-h-28 space-y-1 border-l border-t p-1.5', !inMonth && 'bg-muted/50')}
     >
       <button
         type="button"
         aria-label={`Open ${dayLabel}`}
         className={cn(
-          'flex h-6 w-6 items-center justify-center rounded-full text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          'flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
           isToday ? 'bg-primary text-primary-foreground' : 'hover:bg-secondary',
           !inMonth && !isToday && 'text-muted-foreground',
         )}
@@ -142,14 +142,14 @@ export function MonthGrid({
     <div
       role="grid"
       aria-label={`Month of ${longDate(`${month}-01`, format.locale)}`}
-      className="overflow-hidden rounded-md border-b border-r"
+      className="overflow-hidden rounded-xl border-b border-r bg-card"
     >
       <div role="row" className="grid grid-cols-7">
         {firstWeek.map((date) => (
           <div
             key={date}
             role="columnheader"
-            className="border-l border-t px-2 py-1 text-center text-xs font-medium text-muted-foreground"
+            className="border-l border-t px-2 py-2 text-center text-xs font-semibold text-muted-foreground"
           >
             {weekdayName(weekdayOf(date), format.locale, 'short')}
           </div>

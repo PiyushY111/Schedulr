@@ -8,7 +8,7 @@ describe('Application routing', () => {
   it('sends the signed-in owner from / to the dashboard', async () => {
     renderRoute('/');
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Dashboard' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /, Jane$/ })).toBeInTheDocument();
   });
 
   it('renders the login page for anonymous visitors', async () => {
@@ -32,13 +32,13 @@ describe('Application routing', () => {
 
   it('renders 404 for reserved usernames and unknown deep routes', async () => {
     renderRoute('/api');
-    expect(await screen.findByText('404 - Page Not Found')).toBeInTheDocument();
+    expect(await screen.findByText('We can’t find that page')).toBeInTheDocument();
   });
 
   it('does not send invitees on a public 404 to the owner dashboard', async () => {
     renderRoute('/jane/unknown-event');
 
-    expect(await screen.findByText('404 - Page Not Found')).toBeInTheDocument();
+    expect(await screen.findByText('We can’t find that page')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Back to Dashboard/i })).not.toBeInTheDocument();
   });
 

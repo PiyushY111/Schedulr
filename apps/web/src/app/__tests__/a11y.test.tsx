@@ -47,7 +47,7 @@ describe('Accessibility audits', () => {
   });
 
   it.each([
-    ['/app', 'Dashboard'],
+    ['/app', /, Jane$/],
     ['/app/settings/profile', 'Profile'],
     ['/app/settings/preferences', 'Preferences'],
   ])('%s has no violations', async (path, heading) => {

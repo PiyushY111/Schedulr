@@ -33,7 +33,7 @@ export function TimeSelect({
       aria-label={label}
       aria-invalid={invalid ? true : undefined}
       aria-describedby={describedBy}
-      className="w-40"
+      className="w-[7.25rem] sm:w-32"
       value={String(value)}
       onChange={(event) => {
         onChange(Number(event.target.value));

@@ -17,7 +17,7 @@ export function OverrideList({ overrides, format, describe, onEdit, onRemove }: 
     return <p className="text-sm text-muted-foreground">No overrides in the next 90 days.</p>;
   }
   return (
-    <ul aria-label="Upcoming overrides" className="divide-y rounded-md border">
+    <ul aria-label="Upcoming overrides" className="divide-y rounded-lg border">
       {overrides.map((override) => {
         const label = describe(override.date);
         const hours = override.unavailable

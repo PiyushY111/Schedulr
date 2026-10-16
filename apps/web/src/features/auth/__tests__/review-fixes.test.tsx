@@ -162,6 +162,6 @@ describe('public profile errors', () => {
     renderRoute('/jane');
 
     expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
-    expect(screen.queryByText('404 - Page Not Found')).toBeNull();
+    expect(screen.queryByText('We can’t find that page')).toBeNull();
   });
 });

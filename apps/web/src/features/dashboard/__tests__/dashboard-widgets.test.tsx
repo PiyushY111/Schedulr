@@ -59,7 +59,8 @@ describe('today widget', () => {
 
     const join = await screen.findByRole('button', { name: /Join/ });
     expect(join).toBeDisabled();
-    expect(screen.getByText(/Next meeting · In 11 min/)).toBeInTheDocument();
+    expect(screen.getByText('In 11 min')).toBeInTheDocument();
+    expect(screen.getByText('Opens 10 minutes before')).toBeInTheDocument();
 
     // The countdown ticks every second: two seconds later the link opens.
     clock.at = START - 10 * 60_000;

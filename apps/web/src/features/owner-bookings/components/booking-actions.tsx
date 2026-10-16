@@ -290,7 +290,7 @@ export function Attendance({ booking }: { booking: BookingDetail }) {
   if (booking.status !== 'CONFIRMED' || fromIsoUtc(booking.startUtc) > now()) return null;
   return (
     <section aria-labelledby="attendance-heading" className="space-y-2">
-      <h3 id="attendance-heading" className="text-sm font-semibold">
+      <h3 id="attendance-heading" className="text-base font-bold tracking-tight">
         Attendance
       </h3>
       <ul className="space-y-1">

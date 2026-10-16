@@ -15,6 +15,7 @@ import {
   TabsTrigger,
 } from '@scheduler/ui';
 
+import { EmptyState, PageHeader } from '../../components/page-header.tsx';
 import { meQueryOptions } from '../../features/auth/api.ts';
 import { bookingsQuery, exportCsvUrl } from '../../features/owner-bookings/api/queries.ts';
 import { BookingDrawer } from '../../features/owner-bookings/components/booking-drawer.tsx';
@@ -56,19 +57,20 @@ export function BookingsPage() {
   const opener = React.useRef<HTMLElement | null>(null);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-3xl font-bold tracking-tight">Bookings</h1>
-        {/* A plain link: the browser streams the file (Phase 10 M3), same filters as the list. */}
-        <a
-          href={exportCsvUrl(filters)}
-          download
-          className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <Download aria-hidden className="size-4" />
-          Export CSV
-        </a>
-      </div>
+    <div>
+      <PageHeader
+        title="Bookings"
+        description="Every meeting people have booked with you. Open one to see its details, emails and history."
+        actions={
+          // A plain link: the browser streams the file (Phase 10 M3), same filters as the list.
+          <Button asChild variant="outline">
+            <a href={exportCsvUrl(filters)} download>
+              <Download aria-hidden="true" />
+              Export CSV
+            </a>
+          </Button>
+        }
+      />
       <Tabs
         value={filters.tab}
         onValueChange={(tab) => {
@@ -98,30 +100,37 @@ export function BookingsPage() {
             value={tab}
             forceMount
             hidden={tab !== filters.tab}
-            className="space-y-6"
+            className="mt-5 space-y-5"
           >
             {tab === filters.tab && (
               <>
-                {(attentionCount > 0 || attentionOnly) && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={attentionOnly ? 'default' : 'outline'}
-                    aria-pressed={attentionOnly}
-                    className="gap-2"
-                    onClick={() => {
-                      set({ attention: attentionOnly ? undefined : '1' });
-                    }}
-                  >
-                    <CalendarX2 className="h-4 w-4" aria-hidden="true" />
-                    Needs attention
-                    <Badge variant="secondary" aria-label={`${String(attentionCount)} bookings`}>
-                      {attentionCount}
-                    </Badge>
-                  </Button>
+                <div className="space-y-4 rounded-xl border bg-card p-4">
+                  {(attentionCount > 0 || attentionOnly) && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={attentionOnly ? 'default' : 'outline'}
+                      aria-pressed={attentionOnly}
+                      className="gap-2"
+                      onClick={() => {
+                        set({ attention: attentionOnly ? undefined : '1' });
+                      }}
+                    >
+                      <CalendarX2 className="h-4 w-4" aria-hidden="true" />
+                      Needs attention
+                      <Badge variant="secondary" aria-label={`${String(attentionCount)} bookings`}>
+                        {attentionCount}
+                      </Badge>
+                    </Button>
+                  )}
+                  <BookingsFilters values={raw} onChange={set} />
+                </div>
+                {list.isPending && (
+                  <div role="status" aria-label="Loading bookings" className="space-y-3">
+                    <Skeleton className="h-28 w-full rounded-xl" />
+                    <Skeleton className="h-28 w-full rounded-xl" />
+                  </div>
                 )}
-                <BookingsFilters values={raw} onChange={set} />
-                {list.isPending && <Skeleton className="h-64 w-full" />}
                 {list.isError && (
                   <Alert role="alert" className="flex items-center justify-between gap-4">
                     <span>{formErrorMessage(list.error)}</span>
@@ -137,10 +146,14 @@ export function BookingsPage() {
                   </Alert>
                 )}
                 {list.isSuccess && bookings.length === 0 && (
-                  <div className="flex items-center gap-2 rounded-lg border border-dashed p-6 text-sm text-muted-foreground">
-                    <CalendarCheck className="h-4 w-4" aria-hidden="true" />
-                    {filtered ? 'No bookings match these filters.' : EMPTY[filters.tab]}
-                  </div>
+                  <EmptyState
+                    icon={<CalendarCheck />}
+                    title={filtered ? 'No bookings match these filters.' : EMPTY[filters.tab]}
+                  >
+                    {filtered
+                      ? 'Clear a filter or search for something else.'
+                      : 'Share your booking page and new meetings will show up here.'}
+                  </EmptyState>
                 )}
                 {bookings.length > 0 && (
                   <BookingsList

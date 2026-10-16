@@ -364,7 +364,7 @@ describe('event page /:username/:eventSlug', () => {
     );
     renderRoute('/jane/nope');
 
-    expect(await screen.findByText('404 - Page Not Found')).toBeInTheDocument();
+    expect(await screen.findByText('We can’t find that page')).toBeInTheDocument();
   });
 
   it('has no axe violations', async () => {

@@ -1,10 +1,12 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
+import { Mail } from 'lucide-react';
 
 import { Button, Skeleton } from '@scheduler/ui';
 
 import { FormAlert } from '../../../components/form-field.tsx';
+import { EmptyState } from '../../../components/page-header.tsx';
 import { messagesQuery } from '../../../features/email-log/api.ts';
-import { EmailNav } from '../../../features/email-log/components/email-nav.tsx';
+import { EmailHeader } from '../../../features/email-log/components/email-nav.tsx';
 import { MessageFilters } from '../../../features/email-log/components/message-filters.tsx';
 import { MessageTable } from '../../../features/email-log/components/message-table.tsx';
 import { TestSendDialog } from '../../../features/email-log/components/test-send-dialog.tsx';
@@ -24,14 +26,10 @@ export function EmailMessagesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-2xl font-semibold tracking-tight">Email</h2>
-          <p className="text-muted-foreground">Everything sent, and what happened to it.</p>
-        </div>
-        <TestSendDialog />
-      </div>
-      <EmailNav />
+      <EmailHeader
+        description="Everything sent, and what happened to it."
+        actions={<TestSendDialog />}
+      />
       <MessageFilters raw={raw} set={set} />
       {raw.bookingId !== '' && (
         <p className="text-sm text-muted-foreground">
@@ -49,9 +47,13 @@ export function EmailMessagesPage() {
       )}
       {list.isError && <FormAlert message={formErrorMessage(list.error)} />}
       {list.data === undefined && !list.isError ? (
-        <Skeleton className="h-64 w-full" aria-label="Loading emails" />
+        <div role="status" aria-label="Loading emails">
+          <Skeleton className="h-64 w-full rounded-xl" />
+        </div>
       ) : messages.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No emails match.</p>
+        <EmptyState icon={<Mail />} title="No emails match.">
+          Clear a filter, or send a test email to check delivery.
+        </EmptyState>
       ) : (
         <MessageTable messages={messages} display={display} />
       )}

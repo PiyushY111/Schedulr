@@ -73,6 +73,31 @@
   }
 }
 
+/*
+ * NativeSelect: the browser's own arrow sits against the edge and cannot be padded, so it is
+ * replaced by a chevron 12px in from the right (muted ink; lighter in dark mode). The room for it
+ * is the component's `pr-10`: a utility, so it wins over the field's `px-3`.
+ */
+@layer components {
+  .native-select {
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23676b65' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.75rem center;
+    background-size: 1rem;
+  }
+  .dark .native-select {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b1b8ad' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  }
+  /* Windows high-contrast mode drops background images: keep the system arrow there. */
+  @media (forced-colors: active) {
+    .native-select {
+      appearance: auto;
+      background-image: none;
+    }
+  }
+}
+
 /* DevClub UI theme reveal: the new theme is clipped open from the toggle, so no cross-fade. */
 ::view-transition-old(root),
 ::view-transition-new(root) {

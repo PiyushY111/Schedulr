@@ -8,7 +8,7 @@ import { server } from '../../../test/server.ts';
 
 vi.mock('../../../lib/clock.ts', () => ({ now: () => Date.UTC(2026, 9, 14, 4, 30) }));
 
-/** UI revamp: live numbers in DevClub UI bento tiles instead of placeholders. */
+/** DESIGN.md: the day leads; live counts sit in the "At a glance" column. */
 const booking = (uid: string, needsAttention: unknown = null) => ({
   uid,
   status: 'CONFIRMED',
@@ -51,26 +51,39 @@ function serve({
   );
 }
 
-const tile = (name: string) => screen.findByRole('region', { name });
-/** The counter's screen-reader text (its digit wheels are hidden from assistive tech). */
-const spoken = (region: HTMLElement) => region.querySelector('.sr-only')?.textContent;
+/** An "At a glance" row, found by its label. */
+const row = async (name: string) => {
+  const label = await screen.findByText(name, { selector: 'p' });
+  const item = label.closest('li');
+  if (item === null) throw new Error(`no row for ${name}`);
+  return item;
+};
 
 describe('Dashboard', () => {
-  it('greets the owner and shows this week, live event types and nothing to review', async () => {
+  it('greets the owner by the time of day and shows this week, live event types and nothing to review', async () => {
     serve();
     renderRoute('/app');
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
-    expect(await screen.findByText(/Jane/)).toBeVisible();
+    // 04:30 UTC is 10:00 in Asia/Kolkata.
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Good morning, Jane' }),
+    ).toBeVisible();
     await vi.waitFor(async () => {
-      expect(spoken(await tile('Next 7 days'))).toBe('2');
+      expect(await row('Next 7 days')).toHaveTextContent(/Upcoming bookings\s*2/);
     });
-    const live = await tile('Live event types');
-    await vi.waitFor(() => {
-      expect(spoken(live)).toBe('2');
+    await vi.waitFor(async () => {
+      expect(await row('Live event types')).toHaveTextContent('of 3 on your page2');
     });
-    expect(live).toHaveTextContent('of 3');
-    expect(await tile('Needs attention')).toHaveTextContent('Nothing to review');
+    expect(await row('Needs attention')).toHaveTextContent('Nothing to review');
+  });
+
+  it('shows the public booking page address with a way to open it', async () => {
+    serve();
+    renderRoute('/app');
+
+    const panel = await screen.findByRole('region', { name: 'Your booking page' });
+    expect(panel).toHaveTextContent(`${window.location.host}/jane`);
+    expect(within(panel).getByRole('link', { name: /View page/ })).toHaveAttribute('href', '/jane');
   });
 
   it('says there are more when the week has another page of bookings', async () => {
@@ -78,7 +91,7 @@ describe('Dashboard', () => {
     renderRoute('/app');
 
     await vi.waitFor(async () => {
-      expect(await tile('Next 7 days')).toHaveTextContent('+');
+      expect(await row('Next 7 days')).toHaveTextContent('2+');
     });
   });
 
@@ -86,7 +99,7 @@ describe('Dashboard', () => {
     serve({ attention: [booking('c', { kind: 'MOVED', at: '2026-10-14T03:00:00Z' })] });
     renderRoute('/app');
 
-    const review = await within(await tile('Needs attention')).findByRole('link', {
+    const review = await within(await row('Needs attention')).findByRole('link', {
       name: 'Review',
     });
     expect(review).toHaveAttribute('href', '/app/bookings?needsAttention=true');

@@ -119,7 +119,7 @@ describe('availability preview', () => {
     serve(() => HttpResponse.json(ok({ ...WEEK, days: [] })));
     await open();
 
-    expect(await screen.findByText('No availability this week')).toBeInTheDocument();
+    expect(await screen.findByText(/^No availability this week./)).toBeInTheDocument();
   });
 
   it('shows an API error with its request id', async () => {

@@ -99,7 +99,9 @@ export function MessageView({
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
-          <h2 className="break-words text-2xl font-semibold tracking-tight">{message.subject}</h2>
+          <h1 className="break-words text-[1.75rem] font-bold leading-tight tracking-tight sm:text-[2.125rem]">
+            {message.subject}
+          </h1>
           <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <Badge variant={statusVariant(message.status)}>{STATUS_LABELS[message.status]}</Badge>
             <time dateTime={message.createdAt}>{formatStamp(message.createdAt, display)}</time>

@@ -8,19 +8,13 @@ export interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
   pulse?: boolean;
 }
 
-/**
- * Status pill with DevClub UI's GlowingBadge treatment (`@devclubnst/ui`, MIT): a soft glow ring.
- * Class strings stay literal so Tailwind's scanner finds them.
- */
+/** Status pill: a tinted fill with a hairline border. Class strings stay literal for Tailwind. */
 const variants: Record<NonNullable<BadgeProps['variant']>, string> = {
-  default:
-    'border-primary/30 bg-accent text-accent-foreground shadow-[0_0_12px_-2px_color-mix(in_oklch,var(--primary)_30%,transparent)]',
+  default: 'border-primary/25 bg-accent text-accent-foreground',
   secondary: 'border-border bg-secondary text-secondary-foreground',
   outline: 'border-border text-foreground',
-  success:
-    'border-success/30 bg-success/10 text-success shadow-[0_0_12px_-2px_color-mix(in_oklch,var(--success)_30%,transparent)]',
-  destructive:
-    'border-destructive/30 bg-destructive/10 text-destructive shadow-[0_0_12px_-2px_color-mix(in_oklch,var(--destructive)_30%,transparent)]',
+  success: 'border-success/30 bg-success/10 text-success',
+  destructive: 'border-destructive/30 bg-destructive/10 text-destructive',
 };
 
 export function Badge({
@@ -33,7 +27,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium',
+        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold',
         variants[variant],
         className,
       )}

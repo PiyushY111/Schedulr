@@ -5,6 +5,7 @@ import { Link, useParams } from 'react-router-dom';
 import { Skeleton } from '@scheduler/ui';
 
 import { FormAlert } from '../../../components/form-field.tsx';
+import { PageHeader } from '../../../components/page-header.tsx';
 import { meQueryOptions } from '../../../features/auth/api.ts';
 import { schedulesQueryOptions } from '../../../features/availability/api/schedules.ts';
 import { eventTypeQueryOptions } from '../../../features/event-types/api/event-types.ts';
@@ -25,7 +26,7 @@ export function EventTypeEditorPage() {
   const back = (
     <Link
       to="/app/event-types"
-      className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+      className="inline-flex items-center gap-1 rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <ArrowLeft className="h-4 w-4" aria-hidden="true" />
       Event types
@@ -50,20 +51,21 @@ export function EventTypeEditorPage() {
   const settings = eventType.data?.settings;
   if (eventType.data === undefined || settings === undefined || schedules.data === undefined) {
     return (
-      <div className="space-y-4" aria-busy="true" aria-label="Loading event type">
-        {back}
+      <div className="space-y-4" aria-busy="true" role="status" aria-label="Loading event type">
         <Skeleton className="h-10 w-64" />
-        <Skeleton className="h-64 w-full" />
+        <Skeleton className="h-10 w-full max-w-xl" />
+        <Skeleton className="h-80 w-full rounded-xl" />
       </div>
     );
   }
   return (
-    <div className="space-y-6">
-      {back}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-3xl font-bold tracking-tight">{eventType.data.title}</h1>
-        <CopyLinkButton url={eventType.data.bookingUrl} title={eventType.data.title} />
-      </div>
+    <div>
+      <PageHeader
+        kicker={back}
+        title={eventType.data.title}
+        description="Changes apply to new bookings once you save."
+        actions={<CopyLinkButton url={eventType.data.bookingUrl} title={eventType.data.title} />}
+      />
       <EventEditor
         key={eventType.data.id}
         eventType={eventType.data}

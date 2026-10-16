@@ -1,7 +1,9 @@
 import { AlertCircle } from 'lucide-react';
 import { isRouteErrorResponse, useRouteError } from 'react-router-dom';
 
-import { Button, Card, CardContent, CardFooter, CardHeader, CardTitle } from '@scheduler/ui';
+import { Button, Card, CardContent, CardFooter, CardHeader } from '@scheduler/ui';
+
+import './styles/app-theme.css';
 
 import { BackToDashboard } from '../components/back-to-dashboard.tsx';
 import { ApiError } from '../lib/api-client.ts';
@@ -9,7 +11,7 @@ import { ApiError } from '../lib/api-client.ts';
 export function RouteError() {
   const error = useRouteError();
 
-  let title = 'Unexpected Error';
+  let title = 'Something went wrong';
   let message = 'Something went wrong while rendering this page.';
   let requestId: string | undefined;
   let code: string | undefined;
@@ -34,18 +36,18 @@ export function RouteError() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center p-4 bg-background text-foreground">
-      <Card className="w-full max-w-md shadow-lg border-destructive/20">
+    <div className="guest-shell flex min-h-screen items-center justify-center bg-background p-4 text-foreground">
+      <Card className="w-full max-w-md">
         <CardHeader className="text-center">
           <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10 text-destructive">
             <AlertCircle className="h-6 w-6" />
           </div>
-          <CardTitle className="text-xl">{title}</CardTitle>
+          <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
         </CardHeader>
         <CardContent className="space-y-3 text-center">
           <p className="text-sm text-muted-foreground">{message}</p>
           {Boolean(requestId ?? code) && (
-            <div className="rounded-md bg-muted p-2 text-xs font-mono text-left space-y-1">
+            <div className="space-y-1 rounded-lg bg-muted p-3 text-left font-mono text-xs">
               {code && <div>Error Code: {code}</div>}
               {requestId && <div>Request ID: {requestId}</div>}
             </div>

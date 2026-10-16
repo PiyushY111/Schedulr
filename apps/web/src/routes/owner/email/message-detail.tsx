@@ -23,13 +23,15 @@ export function EmailMessageDetailPage() {
     <div className="space-y-4">
       <Link
         to="/app/email/messages"
-        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+        className="inline-flex items-center gap-1 rounded-sm text-sm font-semibold text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <ArrowLeft aria-hidden className="size-4" /> All emails
       </Link>
       {message.isError && <FormAlert message={formErrorMessage(message.error)} />}
       {message.data === undefined && !message.isError && (
-        <Skeleton className="h-96 w-full" aria-label="Loading email" />
+        <div role="status" aria-label="Loading email">
+          <Skeleton className="h-96 w-full rounded-xl" />
+        </div>
       )}
       {message.data !== undefined && <MessageView message={message.data} display={display} />}
     </div>

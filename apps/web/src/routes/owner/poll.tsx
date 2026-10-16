@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router-dom';
 
 import { Alert, Badge, Skeleton } from '@scheduler/ui';
 
+import { PageHeader } from '../../components/page-header.tsx';
 import { meQueryOptions } from '../../features/auth/api.ts';
 import { browserLocale } from '../../features/booking/lib/format.ts';
 import { pollQuery } from '../../features/polls/api/polls.ts';
@@ -30,7 +31,13 @@ export function PollPage() {
   const zone = parseZone(me?.timeZone ?? detectBrowserZone());
   const hour12 = me?.timeFormat === 'H12';
 
-  if (poll.isPending) return <Skeleton className="h-96 w-full" />;
+  if (poll.isPending) {
+    return (
+      <div role="status" aria-label="Loading poll">
+        <Skeleton className="h-96 w-full rounded-xl" />
+      </div>
+    );
+  }
   if (poll.isError) return <Alert variant="destructive">{formErrorMessage(poll.error)}</Alert>;
   const data = poll.data;
   // Closed, and every time on offer has passed: nothing left to choose.
@@ -38,25 +45,27 @@ export function PollPage() {
     data.status === 'CLOSED' && data.options.every((option) => fromIsoUtc(option.startUtc) < now());
 
   return (
-    <div className="space-y-6">
-      <Link
-        to="/app/links"
-        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"
-      >
-        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-        Links and polls
-      </Link>
-      <header className="space-y-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight">{data.title}</h1>
-          <Badge variant={data.status === 'OPEN' ? 'default' : 'secondary'}>
-            {expired ? 'Expired' : (STATUS[data.status] ?? data.status)}
-          </Badge>
-        </div>
-        <p className="text-sm text-muted-foreground">
-          {`${String(data.votedCount)} of ${String(data.voterCount)} voted · ${String(data.durationMin)} min · ${data.status === 'OPEN' ? closesIn(data.deadline, now()) : 'voting closed'}`}
-        </p>
-      </header>
+    <div>
+      <PageHeader
+        kicker={
+          <Link
+            to="/app/links"
+            className="inline-flex items-center gap-1 rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            Links and polls
+          </Link>
+        }
+        title={data.title}
+        description={
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <Badge variant={data.status === 'OPEN' ? 'default' : 'secondary'}>
+              {expired ? 'Expired' : (STATUS[data.status] ?? data.status)}
+            </Badge>
+            {`${String(data.votedCount)} of ${String(data.voterCount)} voted · ${String(data.durationMin)} min · ${data.status === 'OPEN' ? closesIn(data.deadline, now()) : 'voting closed'}`}
+          </span>
+        }
+      />
       <PollResults poll={data} zone={zone} hour12={hour12} locale={browserLocale()} />
     </div>
   );

@@ -48,9 +48,9 @@ export function BookStep({ page, basePath, linkToken }: BookStepProps) {
   return (
     <div className="space-y-6">
       <BookingSteps stage="details" />
-      <Card className="overflow-hidden shadow-md">
+      <Card className="overflow-hidden shadow-sm">
         <CardContent className="grid p-0 md:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
-          <div className="space-y-3 border-b bg-secondary/40 p-5 sm:p-6 md:border-r md:border-b-0">
+          <div className="space-y-3 app-sage-panel border-b p-5 sm:p-6 md:border-r md:border-b-0">
             <BookingSummaryCard
               title={event.title}
               hostName={host.name}
@@ -65,7 +65,7 @@ export function BookStep({ page, basePath, linkToken }: BookStepProps) {
             {hold && <HoldCountdown expiresAt={hold.expiresAt} />}
           </div>
           <div className="space-y-4 p-5 sm:p-6">
-            <h2 className="text-lg font-semibold">Enter details</h2>
+            <h2 className="text-xl font-bold tracking-tight">Enter details</h2>
             <BookingForm
               page={page}
               startUtc={search.slot}

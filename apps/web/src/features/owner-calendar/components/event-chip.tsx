@@ -65,7 +65,7 @@ export const EventChip = React.memo(function EventChip({
       ? timeRange(item.startUtc, item.endUtc, format)
       : null;
   const base =
-    'flex min-h-0 w-full flex-col overflow-hidden rounded-md border px-1.5 py-0.5 text-left text-xs leading-tight';
+    'flex min-h-0 w-full flex-col overflow-hidden rounded-md border px-1.5 py-1 text-left text-xs leading-tight';
 
   if (item.kind === 'focus') {
     return (
@@ -107,14 +107,17 @@ export const EventChip = React.memo(function EventChip({
   const look: { className: string; style: React.CSSProperties } =
     item.kind === 'booking'
       ? {
-          className: cn('border-transparent shadow-xs', item.status === 'PENDING' && 'opacity-80'),
+          // Pending reads as a dashed outline as well as a lighter fill, never colour alone.
+          className: cn(
+            'border-transparent',
+            item.status === 'PENDING' && 'border-dashed border-current opacity-80',
+          ),
           style: { backgroundColor: item.eventTypeColor, color: textOn(item.eventTypeColor) },
         }
       : item.kind === 'busy'
         ? { className: 'bg-muted/60 text-foreground', style: hatched(item.calendarColor) }
         : {
-            className:
-              'border-slate-400 bg-slate-200 text-slate-900 dark:bg-slate-700 dark:text-slate-50',
+            className: 'border-foreground/25 bg-muted text-foreground',
             style: {},
           };
   const pending = item.kind === 'block' && item.externalEventId === '';
