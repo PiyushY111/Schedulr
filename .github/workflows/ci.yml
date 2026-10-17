@@ -88,9 +88,14 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Run test suites with coverage
+        # Two packages at a time (the script's --concurrency): each Vitest run already uses every
+        # core, and with turbo's default of 10 the 4-vCPU runner ran timing-sensitive tests 20-40x
+        # slower than locally, so they timed out.
         run: pnpm test:coverage
         env:
           CI: true
+          # Read by packages/scheduling's bench test; coverage instrumentation adds overhead.
+          BENCH_BUDGET_MS: 100
 
       - name: Upload coverage artifacts
         uses: actions/upload-artifact@v4
