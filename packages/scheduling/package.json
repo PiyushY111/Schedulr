@@ -12,7 +12,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests",
-    "test:coverage": "vitest run --coverage --passWithNoTests",
+    "test:coverage": "vitest run --coverage --passWithNoTests --exclude '**/bench.test.ts'",
+    "test:bench": "vitest run src/engine/__tests__/bench.test.ts",
     "bench": "vitest bench --run"
   },
   "devDependencies": {

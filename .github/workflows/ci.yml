@@ -94,7 +94,13 @@ jobs:
         run: pnpm test:coverage
         env:
           CI: true
-          # Read by packages/scheduling's bench test; coverage instrumentation adds overhead.
+
+      # Timed without coverage instrumentation (test:coverage leaves it out), so the budget
+      # measures the slot engine rather than v8's counters.
+      - name: Check slot engine performance
+        run: pnpm --filter @scheduler/scheduling test:bench
+        env:
+          CI: true
           BENCH_BUDGET_MS: 100
 
       - name: Upload coverage artifacts
