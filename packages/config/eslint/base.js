@@ -125,7 +125,12 @@ export function base(tsconfigRootDir) {
         'import-x/no-unresolved': 'off',
         'import-x/no-named-as-default': 'off',
         'import-x/no-named-as-default-member': 'off',
-        'import-x/no-cycle': 'warn',
+        // Cycles are enforced by dependency-cruiser's no-circular rule (pnpm depcruise, in CI);
+        // this rule walked the whole import graph per file and was a tenth of lint time.
+        'import-x/no-cycle': 'off',
+        // The code has no TypeScript enums (it uses `as const` objects), and on the API this rule
+        // alone was 60% of lint time and pushed ESLint past CI's 2 GB heap.
+        '@typescript-eslint/no-unsafe-enum-assignment': 'off',
         'import-x/no-duplicates': 'error',
         'import-x/order': [
           'error',
