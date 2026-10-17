@@ -8,8 +8,9 @@ import type { PrismaClient } from '@scheduler/db';
 import { startPostgres } from '../containers';
 import { truncateAll } from '../db';
 
-// Tests that shell out to the Prisma CLI (~2 s each, slower under parallel load).
-const PRISMA_CLI_TIMEOUT_MS = 30_000;
+// Tests that shell out to the Prisma CLI: ~2 s each locally, but 20-30 s on a CI runner that is
+// running every package's suite with coverage at once.
+const PRISMA_CLI_TIMEOUT_MS = 120_000;
 
 let prisma: PrismaClient;
 
