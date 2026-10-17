@@ -33,6 +33,8 @@ export const APP_ENV: Record<string, string> = {
   DATABASE_URL: E2E.databaseUrl,
   REDIS_URL: E2E.redisUrl,
   CALENDAR_PROVIDER: 'fake',
+  // .env points this at the dev API (:3100); "Connect" must come back to this stack's API.
+  GOOGLE_OAUTH_REDIRECT_URI: `${API_URL}/api/v1/integrations/google/callback`,
   LOG_LEVEL: 'info',
 };
 
