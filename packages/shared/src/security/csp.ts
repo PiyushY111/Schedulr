@@ -66,12 +66,14 @@ export function buildWebCsp({ nonce, apiOrigin, allowFraming = false }: WebCspOp
  * The web app's policy where the host serves fixed headers (Render static site), so no per-request
  * nonce: scripts from this origin only (the build has no inline script; `theme-init.js` is a file)
  * and Turnstile. `/api` is proxied on the same origin, so `'self'` covers fetches and reports.
+ * Inline styles are allowed (never inline scripts): toasts (sonner) and the dialog scroll lock
+ * (react-remove-scroll) insert `<style>` tags at runtime, and without a nonce nothing else lets them.
  */
 export function buildStaticWebCsp(): string {
   return serialize([
     ['default-src', "'self'"],
     ['script-src', "'self'", TURNSTILE_ORIGIN],
-    ['style-src', "'self'"],
+    ['style-src', "'self'", "'unsafe-inline'"],
     ['img-src', "'self'", 'data:', 'blob:'],
     ['font-src', "'self'"],
     ['connect-src', "'self'"],

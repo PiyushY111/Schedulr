@@ -20,6 +20,7 @@ import { Dashboard } from '../routes/owner/dashboard.tsx';
 import { EventRoute } from '../routes/public/event.tsx';
 import { Profile } from '../routes/public/profile.tsx';
 
+import { AppLoading } from './app-loading.tsx';
 import { AuthLayout } from './layouts/auth-layout.tsx';
 import { OwnerLayout } from './layouts/owner-layout.tsx';
 import { PublicLayout } from './layouts/public-layout.tsx';
@@ -135,6 +136,8 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
       path: '/',
       element: <RootLayout />,
       errorElement: <RouteError />,
+      // Shown while the first route's data loads; quiet, so a fast load does not flash.
+      hydrateFallbackElement: <AppLoading />,
       children: [
         {
           path: 'auth',

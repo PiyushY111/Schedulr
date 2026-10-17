@@ -95,7 +95,12 @@ describe('buildStaticWebCsp (static hosting, API proxied on the same origin)', (
     const scriptSrc = directives.get('script-src') ?? [];
 
     expect(scriptSrc).toEqual(["'self'", 'https://challenges.cloudflare.com']);
-    expect(csp).not.toMatch(/unsafe-inline|unsafe-eval|nonce-|strict-dynamic/);
+    expect(csp).not.toMatch(/unsafe-eval|nonce-|strict-dynamic/);
+  });
+
+  it('allows inline styles only, for libraries that insert <style> tags; fonts stay same-origin', () => {
+    expect(directives.get('style-src')).toEqual(["'self'", "'unsafe-inline'"]);
+    expect(directives.get('font-src')).toEqual(["'self'"]);
   });
 
   it('talks to the API on its own origin and reports there', () => {

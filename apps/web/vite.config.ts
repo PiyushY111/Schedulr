@@ -8,7 +8,12 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   // Phase 8 M0: no inline script may be emitted (the CSP has no 'unsafe-inline'); modern
   // browsers all support <link rel="modulepreload">, so the polyfill is not needed.
-  build: { modulePreload: { polyfill: false } },
+  build: {
+    modulePreload: { polyfill: false },
+    // Fonts always ship as files: the CSP's font-src is 'self' only, so a small font subset
+    // inlined as a data: URL would be blocked.
+    assetsInlineLimit: (file) => (/\.(woff2?|ttf|otf)$/.test(file) ? false : undefined),
+  },
   server: {
     port: 5173,
     proxy: {

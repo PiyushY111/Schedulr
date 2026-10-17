@@ -80,7 +80,7 @@ Also add the repository variable `PG_MAJOR` = Neon's Postgres major version.
 
 Free web services sleep after 15 idle minutes, and reminders don't fire while asleep. Add a free
 [UptimeRobot](https://uptimerobot.com) HTTP monitor on
-`https://scheduler-api.onrender.com/ready` every 5 minutes, with alerts to your email. One
+`https://scheduler-api-3a1p.onrender.com/ready` every 5 minutes, with alerts to your email. One
 always-on service uses about 744 of the 750 free instance hours a month.
 
 ## Deploying
