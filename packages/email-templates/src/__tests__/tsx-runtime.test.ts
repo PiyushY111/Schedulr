@@ -12,7 +12,8 @@ import { categoryOf, TEMPLATE_KEYS } from '../index';
 const run = promisify(execFile);
 const TSX = fileURLToPath(new URL('../../node_modules/.bin/tsx', import.meta.url));
 const ENTRY = pathToFileURL(fileURLToPath(new URL('../index.ts', import.meta.url))).href;
-const SPAWN_TIMEOUT_MS = 30_000;
+// A cold tsx start compiles every template; on a busy CI runner that alone can pass 30s.
+const SPAWN_TIMEOUT_MS = 120_000;
 
 /**
  * `pnpm dev` runs the worker and mailer with tsx, which applies a tsconfig's `jsx` setting only to

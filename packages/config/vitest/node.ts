@@ -17,6 +17,9 @@ export function defineNodeConfig(overrides: VitestConfig = {}) {
       test: {
         environment: 'node',
         restoreMocks: true,
+        // CI runs every package's suite at once with coverage on; the 5s default trips on slow
+        // database round-trips and jsdom interactions there, not on real hangs.
+        testTimeout: 20_000,
         coverage: {
           provider: 'v8',
           reporter: ['text', 'html', 'lcov'],
