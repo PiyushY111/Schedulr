@@ -5,7 +5,8 @@ import { createApp } from './app';
 import { buildDeps } from './deps';
 import { createLifecycle, gracefulShutdown } from './lib/shutdown';
 
-const STARTUP_TIMEOUT_MS = 5000;
+/** Redis and Postgres must answer within this. Generous: a cold start on a small instance is slow. */
+const STARTUP_TIMEOUT_MS = 30_000;
 
 function loadEnvOrExit() {
   try {
