@@ -60,9 +60,28 @@ jobs:
         run: pnpm build
 
   test:
-    name: Test Suite with Coverage
+    name: Test Suite with Coverage (${{ matrix.shard.name }})
     runs-on: ubuntu-latest
     needs: [checks]
+    strategy:
+      fail-fast: false
+      # One runner per shard: each gets its own 4 vCPUs, so suites never fight for cores (on one
+      # runner, turbo's default of 10 ran timing-sensitive tests 20-40x slower). The database
+      # suites are the slow ones, so they are spread out; "rest" is everything else.
+      matrix:
+        shard:
+          - name: api
+            filter: --filter=@scheduler/api
+            races: true
+          - name: worker + mailer
+            filter: --filter=@scheduler/worker --filter=@scheduler/mailer
+          - name: email-engine + testing
+            filter: --filter=@scheduler/email-engine --filter=@scheduler/testing
+          - name: rest
+            filter: >-
+              --filter=!@scheduler/api --filter=!@scheduler/worker --filter=!@scheduler/mailer
+              --filter=!@scheduler/email-engine --filter=!@scheduler/testing
+            bench: true
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -88,32 +107,32 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Run test suites with coverage
-        # Two packages at a time (the script's --concurrency): each Vitest run already uses every
-        # core, and with turbo's default of 10 the 4-vCPU runner ran timing-sensitive tests 20-40x
-        # slower than locally, so they timed out.
-        run: pnpm test:coverage
+        # Two packages at a time within the shard (the root script's --concurrency).
+        run: pnpm exec turbo run test:coverage --concurrency=2 ${{ matrix.shard.filter }}
         env:
           CI: true
-
-      # Timed without coverage instrumentation (test:coverage leaves it out), so the budget
-      # measures the slot engine rather than v8's counters.
-      - name: Check slot engine performance
-        run: pnpm --filter @scheduler/scheduling test:bench
-        env:
-          CI: true
-          BENCH_BUDGET_MS: 100
 
       - name: Upload coverage artifacts
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: coverage-reports
+          name: coverage-reports-${{ strategy.job-index }}
           path: '**/coverage/lcov.info'
           if-no-files-found: ignore
+
+      # Timed without coverage instrumentation (test:coverage leaves it out), so the budget
+      # measures the slot engine rather than v8's counters.
+      - name: Check slot engine performance
+        if: matrix.shard.bench
+        run: pnpm --filter @scheduler/scheduling test:bench
+        env:
+          CI: true
+          BENCH_BUDGET_MS: 100
 
       # Phase 6 and Phase 11 "done when": booking, link, poll, snippet and hold races stay green
       # 20 runs in a row.
       - name: Repeat the booking concurrency tests (20 runs)
+        if: matrix.shard.races
         run: pnpm test:races
         env:
           CI: true
@@ -121,7 +140,8 @@ jobs:
   e2e:
     name: End-to-End (Playwright)
     runs-on: ubuntu-latest
-    needs: [test]
+    # Parallel with the unit and integration tests; Deploy still waits for the whole CI run.
+    needs: [checks]
     services:
       postgres:
         image: postgres:16.15-alpine
