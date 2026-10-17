@@ -78,7 +78,9 @@ Also add the repository variable `PG_MAJOR` = Neon's Postgres major version.
 
 ## 5. Keep it awake
 
-Free web services sleep after 15 idle minutes, and reminders don't fire while asleep. Add a free
+Free web services sleep after 15 idle minutes, and reminders don't fire while asleep.
+`.github/workflows/keep-awake.yml` pings `/health` every 10 minutes, but GitHub sometimes starts
+scheduled runs late or skips them, so also add a free
 [UptimeRobot](https://uptimerobot.com) HTTP monitor on
 `https://scheduler-api-3a1p.onrender.com/ready` every 5 minutes, with alerts to your email. One
 always-on service uses about 744 of the 750 free instance hours a month.

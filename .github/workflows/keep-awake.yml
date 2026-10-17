@@ -1,0 +1,27 @@
+# Keeps the free Render API awake: it sleeps after 15 idle minutes, and reminders don't fire while
+# it sleeps. GitHub can start scheduled runs late, so this pings every 10 minutes to leave room.
+# /health has no dependencies, so the ping doesn't wake the Neon database too.
+name: Keep awake
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: keep-awake
+  cancel-in-progress: true
+
+jobs:
+  ping:
+    name: Ping the API
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: GET /health
+        env:
+          URL: https://scheduler-api-3a1p.onrender.com/health
+        # A cold start takes up to a minute; retry rather than fail on the first slow answer.
+        run: curl --fail --silent --show-error --max-time 90 --retry 3 --retry-all-errors "$URL"
