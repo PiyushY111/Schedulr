@@ -150,7 +150,9 @@ describe('GET /bookings', () => {
     for (let i = 0; i < 3; i += 1) await booking(1 + i);
     const cursor = String((await list('?limit=1')).body.meta.nextCursor);
 
-    const tampered = await list(`?cursor=${cursor.slice(0, -2)}xx`);
+    const tampered = await list(
+      `?cursor=${cursor.slice(0, -2)}${cursor.endsWith('xx') ? 'yy' : 'xx'}`,
+    );
     const otherTab = await list(`?tab=past&cursor=${cursor}`);
 
     expect([tampered.status, otherTab.status]).toEqual([400, 400]);

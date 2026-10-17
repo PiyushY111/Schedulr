@@ -147,7 +147,7 @@ describe('GET /public/manage/:token', () => {
 
   it('answers the same 404 for a tampered, expired or revoked token', async () => {
     const token = tokenOf((await book()).body.data.manageUrl as string);
-    const tampered = await manage(`${token.slice(0, -1)}A`);
+    const tampered = await manage(`${token.slice(0, -1)}${token.endsWith('A') ? 'B' : 'A'}`);
     await prisma.bookingToken.updateMany({
       where: { purpose: 'MANAGE' },
       data: { expiresAt: new Date(NOW - 1) },
