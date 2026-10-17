@@ -67,6 +67,11 @@ export const MAILER_ENV: Record<string, string> = {
   MAIL_DELIVERY_MODE: 'relay',
   SMTP_RELAY_HOST: 'localhost',
   SMTP_RELAY_PORT: read('E2E_MAILPIT_SMTP_PORT', '1025'),
+  // Blank (= unset) so a relay login in a developer's .env (e.g. Gmail) does not make the mailer
+  // demand STARTTLS from Mailpit, which has none.
+  SMTP_RELAY_SECURE: 'false',
+  SMTP_RELAY_USER: '',
+  SMTP_RELAY_PASS: '',
   MAILER_INBOUND_PORT: read('E2E_MAILER_INBOUND_PORT', '2625'),
 };
 

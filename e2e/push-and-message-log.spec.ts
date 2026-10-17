@@ -4,13 +4,13 @@ import { createServer } from 'node:https';
 import type { Server } from 'node:https';
 
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
 
 import { createPrismaClient } from '@scheduler/db';
 import type { PrismaClient } from '@scheduler/db';
 
 import { E2E, PUSH_SERVICE } from './env.ts';
 import { fillDetails, pickFirstTime } from './fixtures/booking-flow.ts';
+import { signIn } from './fixtures/owner.ts';
 import { readSeed } from './fixtures/seed-owner.ts';
 
 /**
@@ -81,14 +81,6 @@ async function seedSubscription(ownerEmail: string, path: string) {
       userAgent: 'Playwright (mock push service)',
     },
   });
-}
-
-async function signIn(page: Page, email: string, password: string) {
-  await page.goto('/auth/login');
-  await page.getByLabel('Email').fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).toHaveURL(/\/app/);
 }
 
 test('a new booking → browser push within 5 s → the message log shows each email’s timeline', async ({

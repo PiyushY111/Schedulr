@@ -37,8 +37,11 @@ test('a new Google event shows in the week view and hides the slot', async ({ pa
   // 1. Connect the fake Google account (imports its calendar).
   await page.goto('/app/integrations');
   const connect = page.getByRole('button', { name: 'Connect Google Calendar' });
+  const connected = page.getByText('Connected').first();
+  // isVisible() does not wait: let the page finish loading before choosing whether to connect.
+  await expect(connect.or(connected).first()).toBeVisible();
   if (await connect.isVisible()) await connect.click();
-  await expect(page.getByText('Connected').first()).toBeVisible({ timeout: SYNC_TIMEOUT_MS });
+  await expect(connected).toBeVisible({ timeout: SYNC_TIMEOUT_MS });
 
   // 2. Create the event in the fake provider, then ask for a sync (stands in for the webhook).
   const seeded = await ownerPost(page.request, '/dev/fake-calendar/events', {

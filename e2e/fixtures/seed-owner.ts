@@ -26,6 +26,8 @@ export async function seedOwner(prisma: PrismaClient): Promise<Seed> {
     email: 'priya@example.test',
     timeZone: 'Asia/Kolkata',
     emailVerifiedAt: new Date(),
+    // The operator account: the Email section (message log) is admin-only.
+    isAdmin: true,
   });
   await createSchedule(prisma, user.id, {
     isDefault: true,
