@@ -5,6 +5,7 @@ import type { ReminderScheduler, ReminderStore, SendEmail } from '@scheduler/ema
 import type { SendFollowUpPayload, SendReminderPayload } from '@scheduler/jobs';
 
 import type { Clock } from '../lib/clock';
+import { viewForAttendee } from '../mail/booking-email';
 import { followUpEmailInput } from '../mail/follow-up-email';
 import { reminderEmailInput } from '../mail/reminder-email';
 import type { ReminderEmailSettings } from '../mail/reminder-email';
@@ -26,6 +27,18 @@ export interface RemindersProcessorDeps {
 export const FEEDBACK_TOKEN_TTL_MS = 30 * 24 * 60 * 60_000;
 
 /**
+ * Who an invitee-side email goes to: the invitee, or (Phase 12) each attendee holding a seat in a
+ * group session, as their own email (the job id plus their id keeps each deduped apart).
+ */
+function inviteeCopies(view: EffectsView, jobId: string): { view: EffectsView; key: string }[] {
+  if (view.seatLimit === null) return [{ view, key: jobId }];
+  return view.attendees.map((attendee) => ({
+    view: viewForAttendee(view, attendee.id, { ownStatus: true }),
+    key: `${jobId}_${attendee.id}`,
+  }));
+}
+
+/**
  * `reminders` queue (Phase 7 M7). `send-reminder` revalidates the booking first: a job for a
  * moved or cancelled booking is stale (CANCELLED), one that runs after the start is MISSED.
  * `recover` restores reminders Redis lost.
@@ -44,23 +57,29 @@ export function createRemindersProcessor(deps: RemindersProcessorDeps): JobProce
       await deps.store.markStatus([jobId], 'MISSED', now);
       return { status: 'missed' };
     }
-    const input = reminderEmailInput(
-      view,
-      { audience: payload.audience, offsetMin: payload.offsetMin, jobId },
-      deps.settings,
-    );
-    if (input === null) {
+    const copies =
+      payload.audience === 'owner' ? [{ view, key: jobId }] : inviteeCopies(view, jobId);
+    const inputs = copies.flatMap((copy) => {
+      const input = reminderEmailInput(
+        copy.view,
+        { audience: payload.audience, offsetMin: payload.offsetMin, jobId: copy.key },
+        deps.settings,
+      );
+      return input === null ? [] : [input];
+    });
+    if (inputs.length === 0) {
       await deps.store.markStatus([jobId], 'CANCELLED', now);
       return { status: 'no-recipient' };
     }
     try {
-      const result = await deps.sendEmail(input);
+      const results = [];
+      for (const input of inputs) results.push(await deps.sendEmail(input));
       await deps.store.markStatus([jobId], 'DONE', now);
       context.logger.info(
-        { bookingId: view.id, audience: payload.audience, ...result },
+        { bookingId: view.id, audience: payload.audience, sent: results.length },
         'Reminder queued',
       );
-      return result;
+      return results.length === 1 ? results[0] : { sent: results.length };
     } catch (error) {
       if (isPermanentEmailError(error)) throw new UnrecoverableError((error as Error).message);
       throw error;
@@ -91,20 +110,28 @@ export function createRemindersProcessor(deps: RemindersProcessorDeps): JobProce
       await deps.store.markStatus([jobId], 'CANCELLED', now);
       return { status: 'no-show' };
     }
-    const input = followUpEmailInput(
-      view,
-      { jobId, feedbackUrl: await feedbackUrlOf(view, now) },
-      deps.settings,
-    );
-    if (input === null) {
+    const feedbackUrl = await feedbackUrlOf(view, now);
+    const inputs = inviteeCopies(view, jobId)
+      // Phase 12: no follow-up to a group attendee the owner marked as a no-show.
+      .filter((copy) => view.seatLimit === null || !copy.view.attendees.every((a) => a.noShow))
+      .flatMap((copy) => {
+        const input = followUpEmailInput(
+          copy.view,
+          { jobId: copy.key, feedbackUrl },
+          deps.settings,
+        );
+        return input === null ? [] : [input];
+      });
+    if (inputs.length === 0) {
       await deps.store.markStatus([jobId], 'CANCELLED', now);
       return { status: 'no-recipient' };
     }
     try {
-      const result = await deps.sendEmail(input);
+      const results = [];
+      for (const input of inputs) results.push(await deps.sendEmail(input));
       await deps.store.markStatus([jobId], 'DONE', now);
-      context.logger.info({ bookingId: view.id, ...result }, 'Follow-up queued');
-      return result;
+      context.logger.info({ bookingId: view.id, sent: results.length }, 'Follow-up queued');
+      return results.length === 1 ? results[0] : { sent: results.length };
     } catch (error) {
       if (isPermanentEmailError(error)) throw new UnrecoverableError((error as Error).message);
       throw error;

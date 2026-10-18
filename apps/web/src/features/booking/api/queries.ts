@@ -5,6 +5,7 @@ import type {
   PublicEventPage,
   PublicLinkPage,
   PublicProfilePage,
+  PublicSessionAttendees,
   PublicSnippetPage,
   SlotsResponse,
 } from '@scheduler/shared';
@@ -24,6 +25,21 @@ export const publicEventQuery = (username: string, slug: string) =>
   queryOptions({
     queryKey: ['public', username, slug] as const,
     queryFn: ({ signal }) => apiClient.get<PublicEventPage>(path(username, slug), { signal }),
+  });
+
+/**
+ * Phase 12: who already joined the group session at `startUtc` (first names; only for events
+ * that show their attendees).
+ */
+export const sessionAttendeesQuery = (username: string, slug: string, startUtc: string) =>
+  queryOptions({
+    queryKey: ['public', username, slug, 'attendees', startUtc] as const,
+    queryFn: ({ signal }) =>
+      apiClient.get<PublicSessionAttendees>(
+        `${path(username, slug, 'attendees')}?startUtc=${encodeURIComponent(startUtc)}`,
+        { signal },
+      ),
+    staleTime: SLOTS_STALE_MS,
   });
 
 /** Phase 11 M2: `GET /public/links/:token`, the booking page in link mode. */

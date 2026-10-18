@@ -9,6 +9,7 @@
     "test": "vitest run",
     "test:races": "vitest run src/modules/bookings/__tests__/concurrency.create.test.ts src/modules/bookings/__tests__/manage.http.test.ts -t \"race|concurrent|Idempotency-Key sent|overlapping slots\" --repeats 19",
     "test:races:phase-11": "vitest run src/modules/single-use-links/__tests__/single-use-links.http.test.ts src/modules/polls/__tests__/finalize.http.test.ts src/modules/share-snippets/__tests__/snippets.http.test.ts src/modules/holds/__tests__/durable-holds.http.test.ts -t \"parallel|concurrent|at once\" --repeats 19",
+    "test:races:phase-12": "vitest run src/modules/bookings/group/__tests__/join.http.test.ts src/modules/bookings/group/__tests__/seats.http.test.ts -t \"parallel|at once\" --repeats 19",
     "test:coverage": "vitest run --coverage",
     "dev": "tsx watch --env-file-if-exists=../../.env src/server.ts",
     "build": "tsup",

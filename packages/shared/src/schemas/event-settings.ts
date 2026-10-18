@@ -113,6 +113,23 @@ const followUp = z.strictObject({
   ),
 });
 
+/** Phase 12: seats per group session (mirrors the `event_type_settings_seat_limit` check). */
+export const SEAT_LIMITS = { min: 2, max: 500 } as const;
+
+/** Phase 12: set exactly for GROUP events; saving it makes the event GROUP (null: one-on-one). */
+const seats = z
+  .strictObject(
+    {
+      limit: whole()
+        .min(SEAT_LIMITS.min, 'Allow at least 2 people')
+        .max(SEAT_LIMITS.max, 'Allow at most 500 people'),
+      /** Invitees see who else joined (first names only). */
+      showAttendees: z.boolean({ error: 'Choose whether invitees see who else joined' }),
+    },
+    { error: 'Choose one-on-one or a group' },
+  )
+  .nullable();
+
 /**
  * The full settings object (PUT semantics). Nested unions make invalid combinations
  * unrepresentable; `toSettingsRow` / `fromSettingsRow` flatten to and from the table columns.
@@ -144,10 +161,20 @@ export const eventSettingsSchema = z
       reminders,
       /** Phase 10 M3: the post-meeting follow-up email (DEFAULT_FOLLOW_UP for new event types). */
       followUp,
+      /** Phase 12: a group event's seats; null = one-on-one. */
+      seats,
     },
     unknownKeys(UNKNOWN_SETTING),
   )
   .superRefine((settings, ctx) => {
+    // Guests take no seat, so a group event has none (each person joins on their own).
+    if (settings.seats !== null && settings.guests.allow) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['guests'],
+        message: 'Group events have no guests: each person books their own seat',
+      });
+    }
     if (
       settings.dailyLimit !== null &&
       settings.weeklyLimit !== null &&
@@ -193,6 +220,8 @@ export interface SettingsRow {
   followUpOffsetMin: number;
   feedbackMode: 'BUILTIN' | 'EXTERNAL';
   feedbackUrl: string | null;
+  seatLimit: number | null;
+  showAttendees: boolean;
 }
 
 function windowColumns(settingsWindow: EventSettings['window']) {
@@ -249,6 +278,8 @@ export function toSettingsRow(settings: EventSettings): SettingsRow {
     feedbackMode: settings.followUp.feedback.mode,
     feedbackUrl:
       settings.followUp.feedback.mode === 'EXTERNAL' ? settings.followUp.feedback.url : null,
+    seatLimit: settings.seats?.limit ?? null,
+    showAttendees: settings.seats?.showAttendees ?? false,
   };
 }
 
@@ -296,5 +327,7 @@ export function fromSettingsRow(row: SettingsRow): EventSettings {
           ? { mode: 'EXTERNAL', url: row.feedbackUrl }
           : { mode: 'BUILTIN' },
     },
+    seats:
+      row.seatLimit === null ? null : { limit: row.seatLimit, showAttendees: row.showAttendees },
   };
 }

@@ -32,6 +32,11 @@ export function ownerBookingRoutes(controller: OwnerBookingsController): Router 
     controller.requestReschedule,
   );
   router.post(
+    '/:uid/attendees/:attendeeId/cancel',
+    validate({ body: ownerCancelSchema }),
+    controller.cancelAttendee,
+  );
+  router.post(
     '/:uid/attendees/:attendeeId/no-show',
     validate({ body: noShowSchema }),
     controller.noShow,

@@ -159,3 +159,46 @@ describe('deleting the referenced schedule', () => {
     expect((await client.get(path)).body.data.scheduleId).toBeNull();
   });
 });
+
+describe('group seats (Phase 12)', () => {
+  const group = { ...DEFAULT_EVENT_SETTINGS, seats: { limit: 12, showAttendees: true } };
+  const eventId = () => path.split('/').at(-2) ?? '';
+
+  it('makes the event GROUP when seats are saved, and one-on-one again without', async () => {
+    await client.put(path, group);
+    const asGroup = await client.get(`/api/v1/event-types/${eventId()}`);
+
+    await client.put(path, DEFAULT_EVENT_SETTINGS);
+    const asOneOnOne = await client.get(`/api/v1/event-types/${eventId()}`);
+
+    expect(asGroup.body.data.kind).toBe('GROUP');
+    expect(asOneOnOne.body.data.kind).toBe('ONE_ON_ONE');
+  });
+
+  it('refuses seats while the event offers several durations', async () => {
+    await prisma.eventType.update({
+      where: { id: eventId() },
+      data: { durations: [30, 60], defaultDuration: 30 },
+    });
+
+    const res = await client.put(path, group);
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.details.body.issues[0].path).toEqual(['seats']);
+  });
+
+  it('keeps a group event at one duration', async () => {
+    await client.put(path, group);
+
+    const res = await client.patch(`/api/v1/event-types/${eventId()}`, { durations: [30, 60] });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.details.body.issues[0].path).toEqual(['durations']);
+  });
+
+  it('refuses guests on a group event', async () => {
+    const res = await client.put(path, { ...group, guests: { allow: true, max: 2 } });
+
+    expect(res.status).toBe(400);
+  });
+});

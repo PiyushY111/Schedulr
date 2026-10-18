@@ -37,9 +37,15 @@ export const SETTINGS_FIELDS = {
   followUpOffsetMin: true,
   feedbackMode: true,
   feedbackUrl: true,
+  seatLimit: true,
+  showAttendees: true,
 } as const satisfies Prisma.EventTypeSettingsSelect;
 
-type SettingsColumns = Omit<EventTypeSettings, 'eventTypeId' | 'updatedAt'>;
+/** Phase 12 M2 columns, not editable before approvals exist. */
+type SettingsColumns = Omit<
+  EventTypeSettings,
+  'eventTypeId' | 'updatedAt' | 'requiresApproval' | 'approvalExpiryHours'
+>;
 
 /** `@db.Date` columns come back as UTC midnight; `toIsoDate` reads them without zone drift. */
 export function settingsRowOf({
@@ -72,6 +78,8 @@ const LIVE = LISTED;
 export interface SettingsContext {
   settings: SettingsRow;
   ownerTimeZone: string;
+  /** Phase 12: a group event offers exactly one. */
+  durations: number[];
 }
 
 /** Scoped by owner; a deleted event type has no settings to read or write. */
@@ -89,25 +97,40 @@ export function createEventSettingsRepository(
     async find(ownerId, eventTypeId) {
       const found = await prisma.eventType.findFirst({
         where: { id: eventTypeId, ownerId, ...LIVE },
-        select: { settings: { select: SETTINGS_FIELDS }, owner: { select: { timeZone: true } } },
+        select: {
+          durations: true,
+          settings: { select: SETTINGS_FIELDS },
+          owner: { select: { timeZone: true } },
+        },
       });
       const settings = found?.settings;
       if (found === null || settings === null || settings === undefined) return null;
-      return { settings: settingsRowOf(settings), ownerTimeZone: found.owner.timeZone };
+      return {
+        settings: settingsRowOf(settings),
+        ownerTimeZone: found.owner.timeZone,
+        durations: found.durations,
+      };
     },
 
+    /** Phase 12: the event's kind follows the seats in the same transaction. */
     async replace(ownerId, eventTypeId, row) {
       try {
-        const { count } = await prisma.eventTypeSettings.updateMany({
-          where: { eventTypeId, eventType: { ownerId, ...LIVE } },
-          data: settingsColumnsOf(row),
+        return await prisma.$transaction(async (tx) => {
+          const { count } = await tx.eventTypeSettings.updateMany({
+            where: { eventTypeId, eventType: { ownerId, ...LIVE } },
+            data: settingsColumnsOf(row),
+          });
+          if (count === 0) return null;
+          await tx.eventType.update({
+            where: { id: eventTypeId },
+            data: { kind: row.seatLimit === null ? 'ONE_ON_ONE' : 'GROUP' },
+          });
+          const saved = await tx.eventTypeSettings.findUniqueOrThrow({
+            where: { eventTypeId },
+            select: SETTINGS_FIELDS,
+          });
+          return settingsRowOf(saved);
         });
-        if (count === 0) return null;
-        const saved = await prisma.eventTypeSettings.findUniqueOrThrow({
-          where: { eventTypeId },
-          select: SETTINGS_FIELDS,
-        });
-        return settingsRowOf(saved);
       } catch (error) {
         throw translateDbError(error, logger);
       }

@@ -1,16 +1,17 @@
-import { clamp, normalize } from '../intervals';
+import { clamp, normalize, pad } from '../intervals';
 import type { Interval } from '../intervals';
-import { DAY_MS } from '../time';
+import { DAY_MS, MINUTE_MS } from '../time';
 
 import { EngineInputError } from './errors';
 import { applyGlobalRules } from './stages/apply-global-rules';
 import { applyLimits } from './stages/apply-limits';
 import { applyNoticeAndWindow } from './stages/apply-notice-and-window';
 import { applyOverrides } from './stages/apply-overrides';
+import { applySeats } from './stages/apply-seats';
 import { chopIntoSlots } from './stages/chop-into-slots';
 import { expandWorkingHours } from './stages/expand-working-hours';
 import { subtractBusy } from './stages/subtract-busy';
-import type { EngineInput, Slot } from './types';
+import type { EngineInput, GroupSession, Slot } from './types';
 
 /** The API caps requests at 45 days; this guards against runaway callers. */
 export const MAX_RANGE_DAYS = 62;
@@ -39,12 +40,9 @@ function workingTime(input: EngineInput): Interval[] {
   return applyOverrides(working, input.overrides, zone);
 }
 
-/** Rules, overrides, busy time and settings → bookable slots, sorted by start. Pure. */
-export function computeSlots(input: EngineInput): Slot[] {
-  assertComputable(input);
+/** Stages 1–7 on one input (busy time, limits and owner rules already complete). */
+function pipeline(input: EngineInput): Slot[] {
   const { now, range, hostZone: zone, settings } = input;
-  if (range.end <= range.start || settings.durationMin <= 0 || !hasHours(input)) return [];
-
   const free = subtractBusy(
     workingTime(input),
     input.busy,
@@ -62,4 +60,58 @@ export function computeSlots(input: EngineInput): Slot[] {
   const slots = chopIntoSlots(bookable, settings.durationMin, settings.slotStepMin, zone);
   const limited = applyLimits(slots, input.existingBookingStarts, settings, zone);
   return input.globalRules === undefined ? limited : applyGlobalRules(limited, input.globalRules);
+}
+
+/**
+ * The input with the event's own sessions counted like any booking (busy, padded by this event's
+ * buffers; toward its limits and the owner-wide rules), leaving out `except`.
+ */
+function withSessions(input: EngineInput, except?: GroupSession): EngineInput {
+  const sessions = (input.seats?.sessions ?? []).filter((session) => session !== except);
+  const { bufferBeforeMin, bufferAfterMin } = input.settings;
+  const intervals = sessions.map(({ start, end }) => ({ start, end }));
+  return {
+    ...input,
+    busy: [
+      ...input.busy,
+      ...intervals.map((i) => pad(i, bufferBeforeMin * MINUTE_MS, bufferAfterMin * MINUTE_MS)),
+    ],
+    existingBookingStarts: [...input.existingBookingStarts, ...intervals.map((i) => i.start)],
+    globalRules:
+      input.globalRules === undefined
+        ? undefined
+        : {
+            ...input.globalRules,
+            existingBookings: [...input.globalRules.existingBookings, ...intervals],
+          },
+  };
+}
+
+/**
+ * Phase 12: a session is joinable when it has seats and joining is allowed now — i.e. it would be
+ * offered if it did not exist yet (hours, notice, window and busy time still apply; it does not
+ * count against limits it already uses).
+ */
+function offeredSessions(input: EngineInput): GroupSession[] {
+  const durationMs = input.settings.durationMin * MINUTE_MS;
+  return (input.seats?.sessions ?? []).filter((session) => {
+    if (session.seatsLeft <= 0 || session.end - session.start !== durationMs) return false;
+    const range = {
+      start: Math.max(input.range.start, session.start),
+      end: Math.min(input.range.end, session.end),
+    };
+    if (range.end - range.start !== durationMs) return false;
+    return pipeline({ ...withSessions(input, session), range }).some(
+      (slot) => slot.start === session.start,
+    );
+  });
+}
+
+/** Rules, overrides, busy time and settings → bookable slots, sorted by start. Pure. */
+export function computeSlots(input: EngineInput): Slot[] {
+  assertComputable(input);
+  const { range, settings } = input;
+  if (range.end <= range.start || settings.durationMin <= 0 || !hasHours(input)) return [];
+  if (input.seats === undefined) return pipeline(input);
+  return applySeats(pipeline(withSessions(input)), offeredSessions(input), input.seats.seatLimit);
 }

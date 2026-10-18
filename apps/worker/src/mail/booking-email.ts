@@ -33,6 +33,28 @@ export const STALE_ON_CANCEL = [
 
 const isWebLink = (href: string | null) => href !== null && /^https?:\/\//.test(href);
 
+/**
+ * Phase 12: a group session as one attendee's email shows it — only them and their answers, in
+ * their zone; `ownStatus` reads a seat they gave up as a cancelled booking (their invite).
+ */
+export function viewForAttendee(
+  view: EffectsView,
+  attendeeId: string,
+  { ownStatus }: { ownStatus: boolean },
+): EffectsView {
+  const active = view.attendees.find((attendee) => attendee.id === attendeeId);
+  const attendee = active ?? view.departed.find((candidate) => candidate.id === attendeeId);
+  if (attendee === undefined) return view;
+  return {
+    ...view,
+    status: ownStatus && active === undefined ? 'CANCELLED' : view.status,
+    inviteeTimeZone: attendee.timeZone ?? view.inviteeTimeZone,
+    attendees: [attendee],
+    departed: [],
+    answers: view.answers.filter((answer) => answer.attendeeId === attendeeId),
+  };
+}
+
 export const inviteeOf = (view: EffectsView) =>
   view.attendees.find((attendee) => !attendee.isGuest) ?? view.attendees[0];
 
@@ -77,6 +99,14 @@ export function senderOf(view: EffectsView, forOwner: boolean, senderName: strin
     : { fromName: `${view.hostName} via ${senderName}`, replyTo: view.hostEmail };
 }
 
+/** Each recipient's emails dedupe apart; Phase 12 group emails are keyed by the attendee. */
+function audienceKeyOf({ audience, to, attendeeId }: BookingEmailPayload): DedupeAudience {
+  if (audience === 'guest') return `guest:${to.toLowerCase()}`;
+  if (audience === 'attendee') return `attendee:${attendeeId ?? to.toLowerCase()}`;
+  if (audience === 'owner' && attendeeId !== undefined) return `owner:${attendeeId}`;
+  return audience;
+}
+
 /** The template, data and envelope for one booking email (all values resolved for the reader). */
 export function bookingEmailInput({
   payload,
@@ -95,8 +125,7 @@ export function bookingEmailInput({
     inviteeEmail: invitee?.email ?? payload.to,
   } as const;
   const inviteeLinks = manageUrl === null ? {} : { manageUrl };
-  const audienceKey: DedupeAudience =
-    payload.audience === 'guest' ? `guest:${payload.to.toLowerCase()}` : payload.audience;
+  const audienceKey = audienceKeyOf(payload);
   const envelope = {
     ...senderOf(view, forOwner, settings.senderName),
     to: { email: payload.to, ...(forOwner ? { name: view.hostName } : {}) },
@@ -105,6 +134,8 @@ export function bookingEmailInput({
     calendar,
   } as const;
   const previous = view.previous ?? { start: view.start, end: view.end };
+  // Phase 12: a group session's sequence stays put while attendees come and go; its version moves.
+  const sequence = payload.attendeeId === undefined ? view.icsSequence : view.version;
   const cancel = {
     cancelledBy: view.cancelledBy ?? 'owner',
     ...(view.cancelReason === null ? {} : { cancelReason: view.cancelReason }),
@@ -141,7 +172,7 @@ export function bookingEmailInput({
       return {
         ...envelope,
         template: 'booking.rescheduled',
-        dedupeKey: bookingDedupeKey.rescheduled(view.id, view.icsSequence, audienceKey),
+        dedupeKey: bookingDedupeKey.rescheduled(view.id, sequence, audienceKey),
         data: {
           ...meeting,
           ...(forOwner ? owner : { audience: 'invitee', ...inviteeLinks }),
@@ -178,7 +209,7 @@ export function bookingEmailInput({
       return {
         ...envelope,
         template: 'booking.rescheduled',
-        dedupeKey: bookingDedupeKey.detailsUpdated(view.id, view.icsSequence, audienceKey),
+        dedupeKey: bookingDedupeKey.detailsUpdated(view.id, sequence, audienceKey),
         data: {
           ...meeting,
           ...(forOwner ? owner : { audience: 'invitee', ...inviteeLinks }),

@@ -34,6 +34,8 @@ export const record = (overrides: Partial<BookingRecord> = {}): BookingRecord =>
   cancelReason: null,
   cancelledBy: null,
   cancelledAt: null,
+  seatLimit: null,
+  seatsTaken: 0,
   attendees: [
     {
       id: 'att-1',
@@ -42,6 +44,8 @@ export const record = (overrides: Partial<BookingRecord> = {}): BookingRecord =>
       isGuest: false,
       timeZone: 'UTC',
       noShow: false,
+      status: 'CONFIRMED' as const,
+      rescheduleCount: 0,
     },
   ],
   answers: [],
@@ -51,12 +55,14 @@ export const record = (overrides: Partial<BookingRecord> = {}): BookingRecord =>
 export type FakeTx = { [K in keyof BookingTx]: ReturnType<typeof vi.fn> } & {
   slots: never;
   holds: never;
+  group: never;
 };
 
 export function fakeTx(current: BookingRecord | null): FakeTx {
   return {
     slots: undefined as never,
     holds: undefined as never,
+    group: undefined as never,
     insert: vi.fn(),
     lockBooking: vi.fn(() => Promise.resolve(current)),
     supersede: vi.fn(),

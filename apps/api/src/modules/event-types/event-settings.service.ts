@@ -44,7 +44,14 @@ export function createEventSettingsService({
   onAvailabilityChange = noInvalidation,
 }: EventSettingsServiceDeps) {
   /** Rules that need stored data or the owner's clock (the shared schema checked the rest). */
-  async function check(ownerId: string, input: EventSettings, ownerTimeZone: string) {
+  async function check(
+    ownerId: string,
+    input: EventSettings,
+    { ownerTimeZone, durations }: { ownerTimeZone: string; durations: readonly number[] },
+  ) {
+    if (input.seats !== null && durations.length > 1) {
+      throw fieldError(['seats'], 'A group event offers one duration: remove the others first');
+    }
     if (input.scheduleId !== null && !(await settings.scheduleExists(ownerId, input.scheduleId))) {
       throw fieldError(['scheduleId'], 'Schedule not found');
     }
@@ -72,7 +79,7 @@ export function createEventSettingsService({
     ): Promise<EventSettings> {
       const found = await settings.find(ownerId, eventTypeId);
       if (found === null) throw notFound();
-      await check(ownerId, input, found.ownerTimeZone);
+      await check(ownerId, input, found);
       const saved = await settings.replace(ownerId, eventTypeId, toSettingsRow(input));
       if (saved === null) throw notFound();
       await onAvailabilityChange(ownerId);

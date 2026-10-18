@@ -34,6 +34,8 @@ const row = (overrides: Partial<OwnerBookingRow> = {}): OwnerBookingRow => ({
   cancelReason: null,
   cancelledBy: null,
   cancelledAt: null,
+  seatLimit: null,
+  seatsTaken: 0,
   attendees: [
     {
       id: 'att-1',
@@ -42,6 +44,8 @@ const row = (overrides: Partial<OwnerBookingRow> = {}): OwnerBookingRow => ({
       isGuest: false,
       timeZone: null,
       noShow: false,
+      status: 'CONFIRMED' as const,
+      rescheduleCount: 0,
     },
   ],
   answers: [],
@@ -64,7 +68,10 @@ function setup(found: OwnerBookingRow) {
     restoreCalendar: vi.fn(() => Promise.resolve()),
     clearAttention: vi.fn(() => Promise.resolve()),
   };
-  const manage = { cancelBooking: vi.fn(() => Promise.resolve({} as never)) };
+  const manage = {
+    cancelBooking: vi.fn(() => Promise.resolve({} as never)),
+    cancelAttendee: vi.fn(() => Promise.resolve({} as never)),
+  };
   const afterCommit = vi.fn(() => Promise.resolve());
   const service = createOwnerBookingService({
     repository: repository as unknown as OwnerBookingRepository,

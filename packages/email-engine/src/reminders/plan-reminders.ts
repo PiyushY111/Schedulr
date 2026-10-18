@@ -15,7 +15,7 @@ export interface ReminderSettings {
 export interface ReminderBooking {
   bookingId: string;
   startUtc: EpochMs;
-  status: 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'RESCHEDULED';
+  status: 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'RESCHEDULED' | 'DECLINED' | 'EXPIRED';
   settings: ReminderSettings;
   /** Phase 10 M3: the follow-up runs `followUp.offsetMin` after the end (absent: none). */
   endUtc?: EpochMs | undefined;

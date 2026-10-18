@@ -15,6 +15,9 @@ export const idempotencyKeySchema = z
 const RFC_3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 const instant = z.string().regex(RFC_3339, 'Use an ISO instant, like 2026-10-05T10:00:00Z');
 
+/** Phase 12 `GET /public/:username/:eventSlug/attendees?startUtc=`: one group session's time. */
+export const sessionAttendeesQuerySchema = z.strictObject({ startUtc: instant });
+
 const durationIn = (durations: readonly number[]) =>
   z.int().refine((minutes) => durations.includes(minutes), 'Choose one of the listed durations');
 
@@ -99,7 +102,7 @@ export type PolicyRule = 'not_active' | 'started' | 'notice' | 'max_reschedules'
 /** `GET /public/manage/:token`: the invitee's booking, without anything private to the owner. */
 export interface ManageView {
   uid: string;
-  status: 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'RESCHEDULED';
+  status: 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'RESCHEDULED' | 'DECLINED' | 'EXPIRED';
   title: string;
   startUtc: string;
   endUtc: string;

@@ -31,6 +31,14 @@ export interface PublicProfilePage extends PublicHost {
   vacation: PublicVacation | null;
 }
 
+/**
+ * Phase 12 `GET /public/:username/:eventSlug/attendees?startUtc=`: who already joined that
+ * session (first names only), for events that show their attendees.
+ */
+export interface PublicSessionAttendees {
+  firstNames: string[];
+}
+
 /** `GET /public/:username/:eventSlug`: everything the booking page needs. */
 export interface PublicEventPage {
   host: PublicHost;
@@ -42,6 +50,8 @@ export interface PublicEventPage {
     minNoticeMin: number;
     window: EventSettings['window'];
     redirectUrl: string | null;
+    /** Phase 12: a group event's seats per session; null for one-on-one. */
+    seats: EventSettings['seats'];
   };
   /** Phase 9 M6: set while today (owner-local) is inside a vacation; the page shows a banner. */
   vacation: PublicVacation | null;

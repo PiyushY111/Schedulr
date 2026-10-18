@@ -2,8 +2,15 @@ import { z } from 'zod';
 
 import { isoDate } from './common';
 
-/** One bookable slot; instants are RFC 3339 UTC (`2026-10-05T03:30:00Z`). */
-export const slotSchema = z.object({ start: z.string(), end: z.string() });
+/**
+ * One bookable slot; instants are RFC 3339 UTC (`2026-10-05T03:30:00Z`). `seatsLeft`: Phase 12,
+ * GROUP events only (never 0: full sessions are not offered).
+ */
+export const slotSchema = z.object({
+  start: z.string(),
+  end: z.string(),
+  seatsLeft: z.number().int().positive().optional(),
+});
 
 /** Why a day has no slots, for the owner preview only (Phase 9 M5): pause, vacation or a rule. */
 export const UNAVAILABLE_REASONS = [

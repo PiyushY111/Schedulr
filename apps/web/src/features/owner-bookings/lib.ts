@@ -30,11 +30,21 @@ export function groupByDay(bookings: readonly BookingListItem[], zone: IanaZone)
   return groups;
 }
 
+/** An answer as text (lists joined, booleans as Yes/No). */
+export const answerText = (value: unknown): string => {
+  if (Array.isArray(value)) return value.map(String).join(', ');
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (typeof value === 'string' || typeof value === 'number') return String(value);
+  return '—';
+};
+
 export const STATUS_LABELS: Record<BookingListItem['status'], string> = {
   PENDING: 'Pending',
   CONFIRMED: 'Confirmed',
   CANCELLED: 'Cancelled',
   RESCHEDULED: 'Rescheduled',
+  DECLINED: 'Declined',
+  EXPIRED: 'Expired',
 };
 
 export const HISTORY_LABELS: Readonly<Partial<Record<string, string>>> = {
@@ -42,6 +52,9 @@ export const HISTORY_LABELS: Readonly<Partial<Record<string, string>>> = {
   RESCHEDULED: 'Rescheduled',
   CANCELLED: 'Cancelled',
   NOTE_UPDATED: 'Notes edited',
+  ATTENDEE_ADDED: 'Someone joined',
+  ATTENDEE_CANCELLED: 'Someone gave up their seat',
+  ATTENDEE_MOVED: 'Someone moved to another time',
 };
 
 export const isActive = (status: BookingListItem['status']): boolean =>

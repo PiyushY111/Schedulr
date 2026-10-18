@@ -1,10 +1,8 @@
-import { z } from 'zod';
-
 import type { BookingEventType as HistoryType, BookingTokenPurpose, Prisma } from '@scheduler/db';
 import type { BookingEventPayload, BookingEventType } from '@scheduler/jobs';
 import { fromDbInstant, toDbInstant } from '@scheduler/scheduling';
 import type { EpochMs } from '@scheduler/scheduling';
-import { eventLocationsSchema, locationSchema } from '@scheduler/shared';
+import { eventLocationsSchema } from '@scheduler/shared';
 import type { Location } from '@scheduler/shared';
 
 import { lockHost } from '../../lib/db';
@@ -16,6 +14,13 @@ import { createDurableHoldStore } from '../holds/durable.repository';
 import type { DurableHoldStore } from '../holds/durable.repository';
 
 import { translateBookingWriteError } from './booking-db-errors';
+import { createGroupTx } from './group/group.repository';
+import type { GroupTx } from './group/group.repository';
+import { snapshotOf } from './location-snapshot';
+import type { LocationSnapshot } from './location-snapshot';
+
+export { locationSnapshotSchema, snapshotOf } from './location-snapshot';
+export type { LocationSnapshot } from './location-snapshot';
 
 /** What the booking page books: display fields the slot engine doesn't need. */
 export interface BookableEvent {
@@ -26,17 +31,6 @@ export interface BookableEvent {
   redirectUrl: string | null;
   hostName: string;
 }
-
-/** Stored on the booking: the chosen location plus what resolving it needs later. */
-export interface LocationSnapshot {
-  location: Location | null;
-  inviteePhone: string | null;
-}
-
-export const locationSnapshotSchema = z.object({
-  location: locationSchema.nullable(),
-  inviteePhone: z.string().nullable(),
-});
 
 export interface StoredConfirmation {
   id: string;
@@ -94,6 +88,8 @@ export interface NewBooking {
 export interface BookingTx {
   /** Slot inputs read on this transaction's connection (the recheck never touches the pool). */
   slots: SlotsRepository;
+  /** Phase 12: group sessions and their attendees. */
+  group: GroupTx;
   /** Phase 11 M1: durable holds, read and consumed under the same lock. */
   holds: Pick<DurableHoldStore, 'findActive' | 'release' | 'releaseBySource'>;
   /** Phase 11 M5: locks a poll's row until commit (`FOR UPDATE`); null when unknown. */
@@ -191,11 +187,6 @@ const confirmationSelect = {
 
 type ConfirmationRow = Prisma.BookingGetPayload<{ select: typeof confirmationSelect }>;
 
-export const snapshotOf = (json: unknown): LocationSnapshot => {
-  const parsed = locationSnapshotSchema.safeParse(json);
-  return parsed.success ? parsed.data : { location: null, inviteePhone: null };
-};
-
 const toConfirmation = (row: ConfirmationRow): StoredConfirmation => ({
   id: row.id,
   uid: row.uid,
@@ -216,7 +207,7 @@ export interface BookingRecord {
   icsUid: string;
   icsSequence: number;
   version: number;
-  status: 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'RESCHEDULED';
+  status: 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'RESCHEDULED' | 'DECLINED' | 'EXPIRED';
   start: EpochMs;
   end: EpochMs;
   durationMin: number;
@@ -238,6 +229,10 @@ export interface BookingRecord {
   cancelReason: string | null;
   cancelledBy: string | null;
   cancelledAt: EpochMs | null;
+  /** Phase 12: set on a group session (its snapshot limit); null for any other booking. */
+  seatLimit: number | null;
+  seatsTaken: number;
+  /** Every attendee, cancelled ones too (Phase 12: check `status`). */
   attendees: {
     id: string;
     name: string;
@@ -245,8 +240,37 @@ export interface BookingRecord {
     isGuest: boolean;
     timeZone: string | null;
     noShow: boolean;
+    status: 'CONFIRMED' | 'PENDING' | 'CANCELLED' | 'DECLINED' | 'EXPIRED';
+    rescheduleCount: number;
   }[];
-  answers: { questionId: string; value: Prisma.JsonValue; labelSnapshot: string }[];
+  /** `attendeeId`: Phase 12, whose answer in a group session (null otherwise). */
+  answers: {
+    questionId: string;
+    value: Prisma.JsonValue;
+    labelSnapshot: string;
+    attendeeId: string | null;
+  }[];
+}
+
+/** A booking reached through a link token: `attendeeId` is set for a group attendee's own link. */
+export type TokenRecord = BookingRecord & { attendeeId: string | null };
+
+/**
+ * Phase 12: a group session as one attendee sees it — only them, their answers, their zone and
+ * reschedule count, and their own status (a cancelled seat reads as a cancelled booking).
+ */
+export function forAttendee(record: BookingRecord, attendeeId: string): BookingRecord | null {
+  const attendee = record.attendees.find((candidate) => candidate.id === attendeeId);
+  if (attendee === undefined) return null;
+  const left = attendee.status !== 'CONFIRMED' && attendee.status !== 'PENDING';
+  return {
+    ...record,
+    status: left ? 'CANCELLED' : record.status,
+    inviteeTimeZone: attendee.timeZone ?? record.inviteeTimeZone,
+    rescheduleCount: attendee.rescheduleCount,
+    attendees: [attendee],
+    answers: record.answers.filter((answer) => answer.attendeeId === attendeeId),
+  };
 }
 
 export const recordSelect = {
@@ -272,13 +296,24 @@ export const recordSelect = {
   cancelReason: true,
   cancelledBy: true,
   cancelledAt: true,
+  seatLimit: true,
+  seatsTaken: true,
   host: { select: { name: true, username: true } },
   eventType: { select: { slug: true } },
   attendees: {
-    select: { id: true, name: true, email: true, isGuest: true, timeZone: true, noShow: true },
-    orderBy: { isGuest: 'asc' },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      isGuest: true,
+      timeZone: true,
+      noShow: true,
+      status: true,
+      rescheduleCount: true,
+    },
+    orderBy: [{ isGuest: 'asc' }, { createdAt: 'asc' }],
   },
-  answers: { select: { questionId: true, value: true, labelSnapshot: true } },
+  answers: { select: { questionId: true, value: true, labelSnapshot: true, attendeeId: true } },
 } as const satisfies Prisma.BookingSelect;
 
 export type RecordRow = Prisma.BookingGetPayload<{ select: typeof recordSelect }>;
@@ -309,6 +344,8 @@ export const toRecord = (row: RecordRow): BookingRecord => ({
   cancelReason: row.cancelReason,
   cancelledBy: row.cancelledBy,
   cancelledAt: row.cancelledAt === null ? null : fromDbInstant(row.cancelledAt),
+  seatLimit: row.seatLimit,
+  seatsTaken: row.seatsTaken,
   attendees: row.attendees,
   answers: row.answers,
 });
@@ -347,32 +384,68 @@ export function createBookingRepository(prisma: Database, logger?: Logger) {
       return row === null ? null : toRecord(row);
     },
 
-    /** The booking a live (not revoked, not expired) token of `purpose` belongs to. */
+    /**
+     * The booking a live (not revoked, not expired) token of `purpose` belongs to, and (Phase 12)
+     * the group attendee whose own link it is.
+     */
     async findByToken(
       tokenHash: string,
       purpose: 'MANAGE' | 'ICS',
       now: EpochMs,
-    ): Promise<BookingRecord | null> {
+    ): Promise<TokenRecord | null> {
       const token = await prisma.bookingToken.findUnique({
         where: { tokenHash },
         select: {
           purpose: true,
           revokedAt: true,
           expiresAt: true,
+          attendeeId: true,
           booking: { select: recordSelect },
         },
       });
       if (token?.purpose !== purpose || token.revokedAt !== null) return null;
       if (fromDbInstant(token.expiresAt) <= now) return null;
-      return toRecord(token.booking);
+      return { ...toRecord(token.booking), attendeeId: token.attendeeId };
     },
 
+    /** Phase 12: the session a group attendee is (or was last) in. */
+    async findAttendeeBooking(attendeeId: string): Promise<BookingRecord | null> {
+      const row = await prisma.attendee.findUnique({
+        where: { id: attendeeId },
+        select: { booking: { select: recordSelect } },
+      });
+      return row === null ? null : toRecord(row.booking);
+    },
+
+    /** The confirmation fields of a booking by id (Phase 12: after an attendee's move). */
+    async findConfirmationById(bookingId: string): Promise<StoredConfirmation | null> {
+      const row = await prisma.booking.findUnique({
+        where: { id: bookingId },
+        select: confirmationSelect,
+      });
+      return row === null ? null : toConfirmation(row);
+    },
+
+    /**
+     * The booking a request made with `key` produced. Phase 12: a group joiner's key is on their
+     * attendee row (the session has none); the confirmation then carries their hash and zone.
+     */
     async findByIdempotencyKey(key: string): Promise<StoredConfirmation | null> {
       const row = await prisma.booking.findUnique({
         where: { idempotencyKey: key },
         select: confirmationSelect,
       });
-      return row === null ? null : toConfirmation(row);
+      if (row !== null) return toConfirmation(row);
+      const attendee = await prisma.attendee.findUnique({
+        where: { idempotencyKey: key },
+        select: { requestHash: true, timeZone: true, booking: { select: confirmationSelect } },
+      });
+      if (attendee === null) return null;
+      return {
+        ...toConfirmation(attendee.booking),
+        requestHash: attendee.requestHash,
+        inviteeTimeZone: attendee.timeZone ?? attendee.booking.inviteeTimeZone,
+      };
     },
 
     /**
@@ -404,6 +477,7 @@ function bookingTx(tx: Prisma.TransactionClient): BookingTx {
   return {
     slots: createSlotsRepository(tx),
     holds: createDurableHoldStore(tx),
+    group: createGroupTx(tx),
     async insert(booking) {
       const created = await tx.booking.create({
         data: {

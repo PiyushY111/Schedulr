@@ -12,6 +12,7 @@ import { useBookingSearchParams } from '../hooks/use-booking-search-params.ts';
 import { rememberHold } from '../lib/hold-store.ts';
 import { firstDateAfter } from '../lib/vacation.ts';
 
+import { AttendeeList } from './attendee-list.tsx';
 import { BookingSteps } from './booking-steps.tsx';
 import { DurationPicker } from './duration-picker.tsx';
 import { EventSummary } from './event-summary.tsx';
@@ -59,6 +60,11 @@ export function BookingPage({ page, link }: BookingPageProps) {
   const confirm = (choice: SlotChoice) => {
     if (link !== undefined) {
       void navigate(`/l/${encodeURIComponent(link.token)}/book?${formSearch(choice)}`);
+      return;
+    }
+    // Phase 12: a group time has many seats; nobody holds it (the booking takes the seat).
+    if (event.seats !== null) {
+      void navigate(`/${host.username}/${event.slug}/book?${formSearch(choice)}`);
       return;
     }
     const { startUtc } = choice;
@@ -117,6 +123,13 @@ export function BookingPage({ page, link }: BookingPageProps) {
             pending={hold.isPending}
             onConfirm={confirm}
             columnClassName="p-5 sm:p-6"
+            selectedDetail={
+              event.seats?.showAttendees === true
+                ? (start) => (
+                    <AttendeeList username={host.username} slug={event.slug} startUtc={start} />
+                  )
+                : undefined
+            }
           />
         </CardContent>
       </Card>

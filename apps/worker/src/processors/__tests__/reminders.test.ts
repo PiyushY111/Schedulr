@@ -307,3 +307,43 @@ describe('custom wording (Phase 10 M2)', () => {
     });
   });
 });
+
+describe('group sessions (Phase 12)', () => {
+  async function session(startUtc = now + 3 * HOUR) {
+    const row = await createBooking(
+      prisma,
+      { hostId: ownerId, eventTypeId },
+      { startUtc: new Date(startUtc), title: 'Workshop', seatLimit: 10, seatsTaken: 2 },
+    );
+    await createAttendee(prisma, row.id, { name: 'Ann', email: 'ann@example.com' });
+    await createAttendee(prisma, row.id, { name: 'Bob', email: 'bob@example.com' });
+    await createAttendee(prisma, row.id, {
+      name: 'Cat',
+      email: 'cat@example.com',
+      status: 'CANCELLED',
+      cancelledAt: new Date(now),
+    });
+    return row;
+  }
+
+  it('reminds every attendee who kept a seat, each with their own email', async () => {
+    const row = await session();
+    const job = await reminderJob(row);
+
+    await processor()(job, context());
+    await processor()(job, context());
+
+    const messages = await prisma.emailMessage.findMany({ orderBy: { toEmail: 'asc' } });
+    expect(messages.map((m) => m.toEmail)).toEqual(['ann@example.com', 'bob@example.com']);
+    expect(new Set(messages.map((m) => m.dedupeKey)).size).toBe(2);
+    expect(await rowStatus(job.id)).toBe('DONE');
+  });
+
+  it('reminds the owner once', async () => {
+    const row = await session();
+
+    await processor()(await reminderJob(row, 'owner'), context());
+
+    expect(await prisma.emailMessage.count()).toBe(1);
+  });
+});

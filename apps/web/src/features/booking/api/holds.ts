@@ -32,5 +32,7 @@ export function useReleaseHold() {
 export const SLOT_GONE_CODES: ReadonlySet<string> = new Set([
   'SLOT_HELD',
   'SLOT_TAKEN',
+  /** Phase 12: the group session filled up. */
+  'SEATS_FULL',
   'SLOT_UNAVAILABLE',
 ]);

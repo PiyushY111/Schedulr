@@ -6,6 +6,7 @@ import type { Clock } from '../../lib/clock';
 import { NotFoundError } from '../../lib/errors';
 import { hashToken } from '../../lib/tokens';
 
+import { forAttendee } from './booking.repository';
 import type { BookingRecord, BookingRepository } from './booking.repository';
 
 export interface IcsSettings {
@@ -51,8 +52,10 @@ export function createIcsService(deps: {
     /** `GET /public/bookings/:uid/ics?token=`: any problem with the token is the same 404. */
     async download(uid: string, token: string | undefined): Promise<string> {
       const now = deps.clock.now();
-      const record =
+      const found =
         token === undefined ? null : await deps.bookings.findByToken(hashToken(token), 'ICS', now);
+      // Phase 12: a group attendee's file shows only them (a cancelled seat reads as cancelled).
+      const record = found?.attendeeId ? forAttendee(found, found.attendeeId) : found;
       if (record?.uid !== uid) throw new NotFoundError('Not found');
       return bookingIcs(icsSourceOf(record), {
         organizerEmail: deps.settings.organizerEmail,

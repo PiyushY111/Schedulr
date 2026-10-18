@@ -1,5 +1,9 @@
-/** Who a booking email is for: the invitee, the owner, or a guest (`guest:<email>`). */
-export type DedupeAudience = 'invitee' | 'owner' | `guest:${string}`;
+/**
+ * Who a booking email is for: the invitee, the owner, or a guest (`guest:<email>`). Phase 12: one
+ * group attendee (`attendee:<id>`), or the owner about one of them (`owner:<attendee id>`).
+ */
+export type DedupeAudience =
+  'invitee' | 'owner' | `guest:${string}` | `attendee:${string}` | `owner:${string}`;
 
 /**
  * Dedupe keys for booking emails (Phase 7 M1 conventions): the same key never sends twice.

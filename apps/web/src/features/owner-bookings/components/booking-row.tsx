@@ -38,10 +38,18 @@ export function BookingRow({ booking, zone, hour12, onOpen }: BookingRowProps) {
           {time}
         </span>
         <span className="min-w-0">
-          <span className="block truncate font-semibold">{booking.invitee.name}</span>
+          <span className="block truncate font-semibold">
+            {booking.seats === null ? booking.invitee.name : booking.title}
+          </span>
           <span className="block truncate text-sm text-muted-foreground">
-            {booking.title}
-            <span className="hidden md:inline"> · {booking.invitee.email}</span>
+            {booking.seats === null ? (
+              <>
+                {booking.title}
+                <span className="hidden md:inline"> · {booking.invitee.email}</span>
+              </>
+            ) : (
+              `Group session · ${String(booking.seats.taken)} of ${String(booking.seats.limit)} seats taken`
+            )}
           </span>
         </span>
         <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">

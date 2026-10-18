@@ -36,7 +36,7 @@ export interface EffectsView {
   icsUid: string;
   icsSequence: number;
   version: number;
-  status: 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'RESCHEDULED';
+  status: 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'RESCHEDULED' | 'DECLINED' | 'EXPIRED';
   start: EpochMs;
   end: EpochMs;
   createdAt: EpochMs;
@@ -58,9 +58,20 @@ export interface EffectsView {
   eventSlug: string;
   /** The replaced booking's time (reschedule emails show it struck through). */
   previous: { start: EpochMs; end: EpochMs } | null;
-  /** `noShow`: Phase 10 M3 (marked by the owner after the start). */
-  attendees: { name: string; email: string; isGuest: boolean; noShow: boolean }[];
-  answers: { labelSnapshot: string; value: unknown }[];
+  /**
+   * `noShow`: Phase 10 M3 (marked by the owner after the start). Phase 12: only attendees who
+   * hold a seat (CONFIRMED / PENDING); those who gave theirs up are in `departed`.
+   */
+  attendees: EffectsAttendee[];
+  /** Phase 12: group attendees who cancelled their seat (or moved away), newest last. */
+  departed: EffectsAttendee[];
+  /** Phase 12: set on a group session (its snapshot seat limit); null for any other booking. */
+  seatLimit: number | null;
+  seatsTaken: number;
+  /** Phase 12: the event lets invitees see who else joined. */
+  showAttendees: boolean;
+  /** `attendeeId`: Phase 12, whose answer in a group session (null otherwise). */
+  answers: { labelSnapshot: string; value: unknown; attendeeId: string | null }[];
   /** The first booking of the reschedule chain: the calendar event is keyed by it. */
   rootBookingId: string;
   hasDestination: boolean;
@@ -68,6 +79,15 @@ export interface EffectsView {
   calendarFailed: boolean;
   /** Phase 10 M3 (D3): where the follow-up's feedback link goes. */
   feedback: { mode: 'BUILTIN' | 'EXTERNAL'; url: string | null };
+}
+
+export interface EffectsAttendee {
+  id: string;
+  name: string;
+  email: string;
+  isGuest: boolean;
+  noShow: boolean;
+  timeZone: string | null;
 }
 
 export interface OutboxRow {
@@ -106,17 +126,34 @@ const viewSelect = {
       notificationPreference: { select: { channels: true } },
     },
   },
+  seatLimit: true,
+  seatsTaken: true,
   eventType: {
-    select: { slug: true, settings: { select: { feedbackMode: true, feedbackUrl: true } } },
+    select: {
+      slug: true,
+      settings: { select: { feedbackMode: true, feedbackUrl: true, showAttendees: true } },
+    },
   },
   rescheduledFrom: { select: { startUtc: true, endUtc: true } },
   attendees: {
-    select: { name: true, email: true, isGuest: true, noShow: true },
-    orderBy: { isGuest: 'asc' },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      isGuest: true,
+      noShow: true,
+      timeZone: true,
+      status: true,
+    },
+    orderBy: [{ isGuest: 'asc' }, { createdAt: 'asc' }],
   },
-  answers: { select: { labelSnapshot: true, value: true } },
+  answers: { select: { labelSnapshot: true, value: true, attendeeId: true } },
   events: { where: { type: 'CALENDAR_FAILED' }, select: { detail: true } },
 } as const satisfies Prisma.BookingSelect;
+
+const isActive = ({ status }: { status: string }) => status === 'CONFIRMED' || status === 'PENDING';
+const attendeeOf = ({ status: _status, ...attendee }: EffectsAttendee & { status: string }) =>
+  attendee;
 
 const RELAY_ATTEMPT_LIMIT = 20;
 /** 256-bit link tokens, like every other emailed token. */
@@ -132,13 +169,17 @@ export function createBookingEffectsRepository(prisma: Database, clock: Clock = 
       })
     )?.id ?? null;
 
-  /** The chain row at `version`, found from the root id a calendar write carries. */
+  /**
+   * The chain row at `version`, found from the root id a calendar write carries. Phase 12: a group
+   * session is its own one-row chain whose version moves with every join, so it is the row.
+   */
   const chainRow = async (rootBookingId: string, version: number) => {
     const root = await prisma.booking.findUnique({
       where: { id: rootBookingId },
-      select: { icsUid: true },
+      select: { id: true, icsUid: true, seatLimit: true },
     });
     if (root === null) return null;
+    if (root.seatLimit !== null) return { id: root.id };
     return prisma.booking.findFirst({
       where: { icsUid: root.icsUid, version },
       select: { id: true },
@@ -193,7 +234,11 @@ export function createBookingEffectsRepository(prisma: Database, clock: Clock = 
                 start: fromDbInstant(row.rescheduledFrom.startUtc),
                 end: fromDbInstant(row.rescheduledFrom.endUtc),
               },
-        attendees: row.attendees,
+        attendees: row.attendees.filter(isActive).map(attendeeOf),
+        departed: row.attendees.filter((attendee) => !isActive(attendee)).map(attendeeOf),
+        seatLimit: row.seatLimit,
+        seatsTaken: row.seatsTaken,
+        showAttendees: row.eventType.settings?.showAttendees ?? false,
         answers: row.answers,
         rootBookingId: rootBookingId ?? row.id,
         hasDestination: destination > 0,

@@ -250,7 +250,8 @@ export function BookingForm({
       const startError = serverFieldErrors(error).startUtc;
       if (LINK_GONE.has(error.code)) setFormError(`${error.message}.`);
       else if (startError !== undefined) setFormError(`${startError}.`);
-      else if (error.code === 'SLOT_TAKEN') setTaken(nextSlotsOf(error.details));
+      else if (error.code === 'SLOT_TAKEN' || error.code === 'SEATS_FULL')
+        setTaken(nextSlotsOf(error.details));
       else if (GONE.has(error.code)) setFormError(`${error.message} Please pick another time.`);
       else if (error.code === 'RATE_LIMITED') {
         const seconds = error.retryAfterSec ?? DEFAULT_RETRY_SEC;

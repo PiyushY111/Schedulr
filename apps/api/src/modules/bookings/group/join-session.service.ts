@@ -1,0 +1,51 @@
+import type { EpochMs } from '@scheduler/scheduling';
+
+import type { SlotCheck } from '../../availability/service';
+import { SeatsFullError } from '../booking-db-errors';
+import type { BookingTx } from '../booking.repository';
+import { refusalFor } from '../errors';
+
+import type { NewAttendee, NewSession } from './group.repository';
+
+export interface JoinRequest {
+  eventTypeId: string;
+  start: EpochMs;
+  /** The session to open when nobody has joined this time yet. */
+  session: NewSession;
+  attendee: NewAttendee;
+  actor: 'invitee' | 'owner';
+}
+
+export interface Joined {
+  bookingId: string;
+  attendeeId: string;
+  /** The session's version after the join (the calendar write's version). */
+  version: number;
+  /** True for the first joiner: the session was opened by this request. */
+  opened: boolean;
+}
+
+/**
+ * Takes one seat of a group session, inside the booking transaction (the host lock is held, so
+ * joins for one host run one at a time; the `FOR UPDATE` row lock and the seats CHECK constraint
+ * back that up). A full session is `SeatsFullError`; otherwise the slot is re-checked like any
+ * booking (`check` runs on the transaction: the engine offers a session while it has seats), and
+ * the first joiner opens the session. Overlaps surface as `SlotTakenError` from the insert.
+ */
+export async function joinGroupSession(
+  tx: BookingTx,
+  request: JoinRequest,
+  check: () => Promise<SlotCheck>,
+): Promise<Joined> {
+  const existing = await tx.group.lockSession(request.eventTypeId, request.start);
+  if (existing !== null && existing.seatsTaken >= existing.seatLimit) throw new SeatsFullError();
+  const outcome = await check();
+  if (outcome !== 'ok') throw refusalFor(outcome);
+  const bookingId = existing?.id ?? (await tx.group.insertSession(request.session)).id;
+  const { attendeeId, version } = await tx.group.addAttendee(
+    bookingId,
+    request.attendee,
+    request.actor,
+  );
+  return { bookingId, attendeeId, version, opened: existing === null };
+}

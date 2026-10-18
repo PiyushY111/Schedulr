@@ -19,6 +19,7 @@ export const VALID_EVENT_SETTINGS: EventSettingsInput = {
   },
   reminders: { offsetsMin: [1440, 60], invitee: true, owner: true },
   followUp: { enabled: false, offsetMin: 60, feedback: { mode: 'BUILTIN' } },
+  seats: null,
 };
 
 export const MATRIX_SCHEDULE_ID = '0b1c8a1e-3f7e-4c1a-9b7a-2a4f8f7b9c10';
@@ -308,4 +309,46 @@ export const EVENT_SETTINGS_MATRIX: EventSettingsMatrixRow[] = [
     path: ['followUp', 'feedback', 'url'],
   },
   { name: 'an unknown key', input: { surprise: true }, valid: false },
+  { name: 'a group of 10', input: { seats: { limit: 10, showAttendees: false } }, valid: true },
+  {
+    name: 'a group of 2 showing attendees (the minimum)',
+    input: { seats: { limit: 2, showAttendees: true } },
+    valid: true,
+  },
+  {
+    name: 'a group of 500 (the maximum)',
+    input: { seats: { limit: 500, showAttendees: false } },
+    valid: true,
+  },
+  { name: 'explicitly one-on-one', input: { seats: null }, valid: true },
+  {
+    name: 'seats left out (the full object is required)',
+    input: { seats: undefined },
+    valid: false,
+    path: ['seats'],
+  },
+  {
+    name: 'a one-seat group',
+    input: { seats: { limit: 1, showAttendees: false } },
+    valid: false,
+    path: ['seats', 'limit'],
+  },
+  {
+    name: 'a group over 500',
+    input: { seats: { limit: 501, showAttendees: false } },
+    valid: false,
+    path: ['seats', 'limit'],
+  },
+  {
+    name: 'a group without the attendee-list choice',
+    input: { seats: { limit: 10 } },
+    valid: false,
+    path: ['seats', 'showAttendees'],
+  },
+  {
+    name: 'a group that allows guests',
+    input: { seats: { limit: 10, showAttendees: false }, guests: { allow: true, max: 2 } },
+    valid: false,
+    path: ['guests'],
+  },
 ];

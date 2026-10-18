@@ -13,7 +13,12 @@ const EVENT = 'event-id';
 
 function serviceAt(now: string, ownerTimeZone: string) {
   const repository: EventSettingsRepository = {
-    find: () => Promise.resolve({ settings: toSettingsRow(DEFAULT_EVENT_SETTINGS), ownerTimeZone }),
+    find: () =>
+      Promise.resolve({
+        settings: toSettingsRow(DEFAULT_EVENT_SETTINGS),
+        ownerTimeZone,
+        durations: [30],
+      }),
     replace: (_owner, _event, row) => Promise.resolve(row),
     scheduleExists: () => Promise.resolve(true),
   };
@@ -69,5 +74,44 @@ describe('RANGE end in the owner zone', () => {
     };
 
     await expect(serviceAt(NOW, 'UTC').replace(OWNER, EVENT, input)).resolves.toEqual(input);
+  });
+});
+
+describe('group seats (Phase 12)', () => {
+  const group: EventSettings = {
+    ...DEFAULT_EVENT_SETTINGS,
+    seats: { limit: 10, showAttendees: false },
+  };
+
+  function serviceWith(durations: number[]) {
+    const repository: EventSettingsRepository = {
+      find: () =>
+        Promise.resolve({
+          settings: toSettingsRow(DEFAULT_EVENT_SETTINGS),
+          ownerTimeZone: 'UTC',
+          durations,
+        }),
+      replace: (_owner, _event, row) => Promise.resolve(row),
+      scheduleExists: () => Promise.resolve(true),
+    };
+    return createEventSettingsService({ settings: repository });
+  }
+
+  it('saves seats for an event with one duration', async () => {
+    await expect(serviceWith([60]).replace(OWNER, EVENT, group)).resolves.toMatchObject({
+      seats: { limit: 10, showAttendees: false },
+    });
+  });
+
+  it('refuses seats while the event offers several durations', async () => {
+    await expect(serviceWith([30, 60]).replace(OWNER, EVENT, group)).rejects.toMatchObject({
+      details: { body: { issues: [{ path: ['seats'] }] } },
+    });
+  });
+
+  it('lets a multi-duration event stay one-on-one', async () => {
+    await expect(
+      serviceWith([30, 60]).replace(OWNER, EVENT, DEFAULT_EVENT_SETTINGS),
+    ).resolves.toMatchObject({ seats: null });
   });
 });

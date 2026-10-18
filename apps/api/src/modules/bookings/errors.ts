@@ -17,6 +17,15 @@ export const slotTaken = (nextSlots: readonly NextSlot[]) =>
     details: { nextSlots },
   });
 
+/** Phase 12: the group session is full; `nextSlots` are times that still have seats. */
+export const seatsFull = (nextSlots: readonly NextSlot[]) =>
+  new AppError(ErrorCode.SEATS_FULL, 409, 'Every seat at this time is taken; choose another', {
+    details: { nextSlots },
+  });
+
+export const alreadyJoined = () =>
+  new AppError(ErrorCode.CONFLICT, 409, 'You already have a seat at this time');
+
 /** Phase 11 M1: a durable hold covers the time (same shape as SLOT_TAKEN). */
 export const slotHeld = (nextSlots: readonly NextSlot[]) =>
   new AppError(ErrorCode.SLOT_HELD, 409, 'This time is reserved right now; choose another', {

@@ -8,7 +8,7 @@ export interface BookingIcsSource {
   uid: string;
   icsUid: string;
   icsSequence: number;
-  status: 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'RESCHEDULED';
+  status: 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'RESCHEDULED' | 'DECLINED' | 'EXPIRED';
   start: EpochMs;
   end: EpochMs;
   title: string;

@@ -64,6 +64,14 @@ export const ErrorCode = {
   POLL_FINALIZED: 'POLL_FINALIZED',
   /** 410: a shared-availability link failed its signature, expired, or was revoked. */
   SNIPPET_INVALID: 'SNIPPET_INVALID',
+
+  // Phase 12 — group events, approvals and embeds
+  /** 409: every seat of the group session is taken (details.alternatives: times with seats). */
+  SEATS_FULL: 'SEATS_FULL',
+  /** 410: the booking request expired before the owner answered it (M2). */
+  APPROVAL_EXPIRED: 'APPROVAL_EXPIRED',
+  /** 410: a signed approve/decline link failed its check or was already used (M2). */
+  LINK_INVALID: 'LINK_INVALID',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

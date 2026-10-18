@@ -26,6 +26,10 @@ export function createResendConfirmation(deps: ResendConfirmationDeps) {
     if (booking.status !== 'CONFIRMED') {
       throw new ConflictError('Only confirmed bookings have a confirmation to resend');
     }
+    // Phase 12: a group session has no one invitee; each attendee keeps their own links.
+    if (booking.seatLimit !== null && audience === 'invitee') {
+      throw new ConflictError('A group session has no single invitee to resend to');
+    }
     await deps.limit(booking.id);
     const invitee = booking.attendees.find((attendee) => !attendee.isGuest);
     const to = audience === 'owner' ? await deps.hostEmail(hostId) : invitee?.email;

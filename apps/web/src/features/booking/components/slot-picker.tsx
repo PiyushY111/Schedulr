@@ -58,6 +58,8 @@ interface SlotPickerProps {
   onConfirm: (choice: SlotChoice) => void;
   /** Spacing for both grid columns (the booking page pads them; the reschedule flow does not). */
   columnClassName?: string | undefined;
+  /** Phase 12: extra detail under the chosen time (who joined a group session). */
+  selectedDetail?: ((start: string) => React.ReactNode) | undefined;
 }
 
 /**
@@ -78,6 +80,7 @@ export function SlotPicker({
   pending,
   onConfirm,
   columnClassName,
+  selectedDetail,
 }: SlotPickerProps) {
   const locale = browserLocale();
   const queryClient = useQueryClient();
@@ -225,6 +228,7 @@ export function SlotPicker({
             onConfirm={() => {
               if (search.slot !== undefined) onConfirm({ startUtc: search.slot, zone, format });
             }}
+            selectedDetail={selectedDetail}
           />
         )}
         {selectedDate === undefined && slots.isSuccess && !emptyMonth && (

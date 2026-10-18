@@ -35,6 +35,7 @@ const SETTINGS: EventSettings = {
   },
   reminders: { offsetsMin: [1440, 60], invitee: true, owner: true },
   followUp: { enabled: false, offsetMin: 60, feedback: { mode: 'BUILTIN' } },
+  seats: null,
 };
 
 const EVENT: SlotEventType = {
@@ -224,6 +225,8 @@ describe('single-use link scope (Phase 11 M2)', () => {
             eventTypeId: 'other',
             bufferBeforeMin: 0,
             bufferAfterMin: 0,
+            seatLimit: null,
+            seatsTaken: 0,
           },
         ]),
       );

@@ -36,6 +36,7 @@ const SETTINGS: EventSettings = {
   },
   reminders: { offsetsMin: [1440, 60], invitee: true, owner: true },
   followUp: { enabled: false, offsetMin: 60, feedback: { mode: 'BUILTIN' } },
+  seats: null,
 };
 
 const EVENT: SlotEventType = {
@@ -254,6 +255,8 @@ describe('availability service: owner-wide rules (Phase 9 M5)', () => {
     eventTypeId: 'event-2',
     bufferBeforeMin: 0,
     bufferAfterMin: 0,
+    seatLimit: null,
+    seatsTaken: 0,
   });
   const service = (repository: SlotsRepository, globalRulesEnabled?: boolean) =>
     createAvailabilityService({

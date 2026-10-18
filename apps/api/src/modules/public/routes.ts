@@ -1,11 +1,13 @@
 import { Router } from 'express';
 import type { Request } from 'express';
 
-import { apiSuccess } from '@scheduler/shared';
+import { fromIsoUtc } from '@scheduler/scheduling';
+import { apiSuccess, sessionAttendeesQuerySchema } from '@scheduler/shared';
 
 import { ipKey } from '../../lib/ip';
 import { rateLimit } from '../../middleware/rate-limit';
 import type { PolicyLimiter } from '../../middleware/rate-limit';
+import { validate } from '../../middleware/validate';
 import type { BotGuard } from '../bookings/bot-guard';
 
 import type { PublicService } from './service';
@@ -40,6 +42,23 @@ export function publicRoutes(
     res.setHeader('Cache-Control', `public, max-age=${String(CACHE_SECONDS)}`);
     res.json(apiSuccess(botCheck === null ? page : { ...page, botCheck }));
   });
+
+  // Phase 12: who joined a group session (first names; only when the event shows them).
+  router.get(
+    '/:username/:eventSlug/attendees',
+    limited,
+    validate({ query: sessionAttendeesQuerySchema }),
+    async (req, res) => {
+      const { startUtc } = req.valid.query as { startUtc: string };
+      const page = await service.sessionAttendees(
+        param(req, 'username'),
+        param(req, 'eventSlug'),
+        fromIsoUtc(startUtc),
+      );
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(apiSuccess(page));
+    },
+  );
 
   return router;
 }

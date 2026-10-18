@@ -31,6 +31,7 @@ const item = (n: number, overrides: Partial<BookingListItem> = {}): BookingListI
   cancelledBy: null,
   emailIssue: null,
   needsAttention: null,
+  seats: null,
   ...overrides,
 });
 
@@ -43,6 +44,7 @@ const detail = (overrides: Partial<BookingDetail> = {}): BookingDetail => ({
       email: 'invitee1@example.com',
       isGuest: false,
       noShow: false,
+      status: 'CONFIRMED',
     },
     {
       id: 'att-2',
@@ -50,9 +52,10 @@ const detail = (overrides: Partial<BookingDetail> = {}): BookingDetail => ({
       email: 'guest@example.com',
       isGuest: true,
       noShow: false,
+      status: 'CONFIRMED',
     },
   ],
-  answers: [{ label: 'Company', value: 'Acme' }],
+  answers: [{ label: 'Company', value: 'Acme', attendeeId: null }],
   meetingUrl: 'https://meet.google.com/abc-defg-hij',
   ownerNotes: null,
   cancelReason: null,

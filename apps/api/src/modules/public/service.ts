@@ -1,3 +1,4 @@
+import type { EpochMs } from '@scheduler/scheduling';
 import {
   eventLocationsSchema,
   fromSettingsRow,
@@ -9,6 +10,7 @@ import type {
   PublicEventSummary,
   PublicHost,
   PublicProfilePage,
+  PublicSessionAttendees,
   PublicVacation,
 } from '@scheduler/shared';
 
@@ -87,6 +89,23 @@ export function createPublicService({
       return eventPage(owner, await events.eventBySlug(owner.id, slug));
     },
 
+    /**
+     * Phase 12: first names of who joined the session at `start` — only for a group event that
+     * shows its attendees (anything else is the same 404).
+     */
+    async sessionAttendees(
+      username: string,
+      slug: string,
+      start: EpochMs,
+    ): Promise<PublicSessionAttendees> {
+      const owner = await host(username);
+      const row = await events.eventBySlug(owner.id, slug);
+      const settings = row?.settings;
+      if (!settings?.showAttendees || settings.seatLimit === null || row === null) throw notFound();
+      const names = await events.sessionAttendeeNames(row.id, start);
+      return { firstNames: names.map((name) => name.trim().split(/\s+/)[0] ?? '') };
+    },
+
     /** Phase 11: the booking page of an event a single-use link points at (hidden ones too). */
     eventById: async (username: string, eventTypeId: string): Promise<PublicEventPage> => {
       const owner = await host(username);
@@ -123,6 +142,7 @@ export function createPublicService({
         minNoticeMin: settings.minNoticeMin,
         window: settings.window,
         redirectUrl: settings.redirectUrl,
+        seats: settings.seats,
       },
     };
   }

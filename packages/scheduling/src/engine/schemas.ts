@@ -97,4 +97,14 @@ export const engineInputSchema = z.object({
   }),
   globalRules: globalRulesContext.optional(),
   workingIntervalsOverride: z.array(interval).optional(),
+  seats: z
+    .object({
+      seatLimit: z.number().int().positive(),
+      sessions: z.array(
+        z
+          .object({ start: epochMs, end: epochMs, seatsLeft: z.number().int() })
+          .refine((s) => s.end > s.start, 'The session ends before it starts'),
+      ),
+    })
+    .optional(),
 }) satisfies z.ZodType<EngineInput>;

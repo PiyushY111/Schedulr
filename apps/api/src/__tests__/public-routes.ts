@@ -40,6 +40,8 @@ export const PUBLIC_ROUTES = new Set([
   'GET /public/manage/:token/slots',
   'DELETE /public/holds/:holdId',
   'GET /public/:username/:eventSlug',
+  // Phase 12: first names of a group session's attendees, only for events that show them.
+  'GET /public/:username/:eventSlug/attendees',
   // Reminder unsubscribe (Phase 7 M6): the HMAC token is the credential; RFC 8058 one-click
   // POSTs come from mail providers without cookies, so no CSRF; rate limited per IP.
   'GET /email/unsubscribe/:token',

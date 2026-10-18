@@ -30,7 +30,7 @@ export function createRowHandler(
       return;
     }
     try {
-      await fanOut(row, view, sinks);
+      await fanOut(row, view, sinks, (bookingId) => repository.load(bookingId));
     } catch (error) {
       if (!(error instanceof UnknownDomainEventError)) throw error;
       logger.error(

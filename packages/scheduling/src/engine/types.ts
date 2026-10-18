@@ -57,11 +57,34 @@ export interface EngineInput {
    * of the weekly rules and date overrides. Every later stage still applies. Absent: the schedule.
    */
   workingIntervalsOverride?: readonly Interval[] | undefined;
+  /**
+   * Phase 12: a GROUP event's seats. Its own active sessions come here, never in `busy` or
+   * `existingBookingStarts`: the engine counts them as busy itself, except that each session
+   * stays bookable (to join) while it has seats and would still be offered without itself.
+   * Absent: not a group event.
+   */
+  seats?: SeatsInput | undefined;
+}
+
+/** Phase 12: one active session of this GROUP event. */
+export interface GroupSession {
+  start: EpochMs;
+  end: EpochMs;
+  /** Its snapshot seat limit minus the seats taken. */
+  seatsLeft: number;
+}
+
+export interface SeatsInput {
+  /** Seats a new session gets (the event's current limit). */
+  seatLimit: number;
+  sessions: readonly GroupSession[];
 }
 
 export interface Slot {
   start: EpochMs;
   end: EpochMs;
+  /** Phase 12: seats still free (GROUP events only; never 0). */
+  seatsLeft?: number;
 }
 
 /** Slots of one date in the **invitee's** zone. */

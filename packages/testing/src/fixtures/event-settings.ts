@@ -20,6 +20,7 @@ export const DEFAULT_EVENT_SETTINGS: EventSettings = {
   },
   reminders: { offsetsMin: [1440, 60], invitee: true, owner: true },
   followUp: { enabled: false, offsetMin: 60, feedback: { mode: 'BUILTIN' } },
+  seats: null,
 };
 
 const settings = (patch: Partial<EventSettings>): EventSettings => ({
@@ -105,6 +106,8 @@ export const EVENT_SETTINGS_ROUND_TRIP: readonly (readonly [string, EventSetting
       },
     }),
   ],
+  ['a group of 2', settings({ seats: { limit: 2, showAttendees: false } })],
+  ['a group of 500 that shows attendees', settings({ seats: { limit: 500, showAttendees: true } })],
   [
     'a policy with some nulls',
     settings({

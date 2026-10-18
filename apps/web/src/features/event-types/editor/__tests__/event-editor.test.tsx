@@ -48,6 +48,7 @@ const FULL: EventSettings = {
     offsetMin: 30,
     feedback: { mode: 'EXTERNAL', url: 'https://example.com/feedback' },
   },
+  seats: null,
 };
 
 interface Captured {
@@ -478,5 +479,55 @@ describe('notifications tab (Phase 10 follow-up and wording)', () => {
       'href',
       `/app/settings/notifications/templates/FOLLOW_UP/INVITEE?eventTypeId=${eventType.id}`,
     );
+  });
+});
+
+describe('group events (Phase 12)', () => {
+  it('turns the event into a group of 25 that shows attendees, and switches guests off', async () => {
+    const { user, captured } = await open(
+      { ...defaultSettings, guests: { allow: true, max: 2 } },
+      'invitee',
+    );
+
+    await user.click(screen.getByRole('radio', { name: /A group/ }));
+    expect(screen.queryByLabelText('Max guests')).not.toBeInTheDocument();
+    await user.clear(screen.getByLabelText('Seats per time'));
+    await user.type(screen.getByLabelText('Seats per time'), '25');
+    await user.click(screen.getByRole('switch', { name: /Show invitees who else joined/ }));
+    await user.click(save());
+
+    await waitFor(() => {
+      expect(captured.put).toEqual([
+        { ...defaultSettings, guests: { allow: false }, seats: { limit: 25, showAttendees: true } },
+      ]);
+    });
+  });
+
+  it('refuses a one-seat group on the field', async () => {
+    const { user, captured } = await open(
+      { ...defaultSettings, seats: { limit: 10, showAttendees: false } },
+      'invitee',
+    );
+
+    await user.clear(screen.getByLabelText('Seats per time'));
+    await user.type(screen.getByLabelText('Seats per time'), '1');
+    await user.click(save());
+
+    expect(await screen.findByText('Allow at least 2 people')).toBeInTheDocument();
+    expect(captured.put).toEqual([]);
+  });
+
+  it('goes back to one-on-one', async () => {
+    const { user, captured } = await open(
+      { ...defaultSettings, seats: { limit: 10, showAttendees: false } },
+      'invitee',
+    );
+
+    await user.click(screen.getByRole('radio', { name: /One person/ }));
+    await user.click(save());
+
+    await waitFor(() => {
+      expect(captured.put).toEqual([defaultSettings]);
+    });
   });
 });

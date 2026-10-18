@@ -40,6 +40,7 @@ const SETTINGS: EventSettings = {
   },
   reminders: { offsetsMin: [1440, 60], invitee: true, owner: true },
   followUp: { enabled: false, offsetMin: 60, feedback: { mode: 'BUILTIN' } },
+  seats: null,
 };
 
 const EVENT: SlotEventType = {
@@ -174,6 +175,8 @@ describe('durable holds in the slots service (Phase 11 M1)', () => {
         eventTypeId: 'event-1',
         bufferBeforeMin: 0,
         bufferAfterMin: 0,
+        seatLimit: null,
+        seatsTaken: 0,
       };
       const repository = repositoryWith([hold('h-1', '10:00', '10:30')], [booking]);
 

@@ -20,7 +20,7 @@ import type { BookingEmailRow, OwnerBookingRepository, OwnerBookingRow } from '.
 
 export interface OwnerBookingServiceDeps {
   repository: OwnerBookingRepository;
-  manage: Pick<ManageService, 'cancelBooking'>;
+  manage: Pick<ManageService, 'cancelBooking' | 'cancelAttendee'>;
   clock: Clock;
   /** Wakes the outbox relay after a "keep" (the scheduled relay is the safety net). */
   afterCommit?: () => Promise<void>;
@@ -40,7 +40,9 @@ export function attentionOf(row: OwnerBookingRow): BookingAttention | null {
 }
 
 function itemOf(row: OwnerBookingRow): BookingListItem {
-  const [invitee, ...others] = row.attendees;
+  const [invitee, ...others] = row.attendees.filter(
+    (attendee) => row.seatLimit === null || attendee.status !== 'CANCELLED',
+  );
   const { kind, label, text, href } = resolveLocation(
     row.location.location,
     { inviteePhone: row.location.inviteePhone, hostName: row.hostName, meetingUrl: row.meetingUrl },
@@ -69,6 +71,7 @@ function itemOf(row: OwnerBookingRow): BookingListItem {
         ? null
         : { kind: row.emailIssue.kind, at: toIsoUtc(row.emailIssue.at) },
     needsAttention: attentionOf(row),
+    seats: row.seatLimit === null ? null : { limit: row.seatLimit, taken: row.seatsTaken },
   };
 }
 
@@ -104,14 +107,19 @@ export function createOwnerBookingService({
     ]);
     return {
       ...itemOf(row),
-      attendees: row.attendees.map(({ id, name, email, isGuest, noShow }) => ({
+      attendees: row.attendees.map(({ id, name, email, isGuest, noShow, status }) => ({
         id,
         name,
         email,
         isGuest,
         noShow,
+        status,
       })),
-      answers: row.answers.map((answer) => ({ label: answer.labelSnapshot, value: answer.value })),
+      answers: row.answers.map((answer) => ({
+        label: answer.labelSnapshot,
+        value: answer.value,
+        attendeeId: answer.attendeeId,
+      })),
       meetingUrl: row.meetingUrl,
       ownerNotes: row.ownerNotes,
       cancelReason: row.cancelReason,
@@ -166,6 +174,23 @@ export function createOwnerBookingService({
       await manage.cancelBooking(row.id, { by: 'owner', reason, hostId });
       // Phase 9 M3: cancelling answers a needs-attention flag too.
       if (row.attention !== null) await repository.clearAttention(row.id);
+      return detailOf(await owned(hostId, uid));
+    },
+
+    /**
+     * Phase 12: the owner gives one group attendee's seat back (any active seat, whatever the
+     * invitee policy says). The last seat cancels the session.
+     */
+    async cancelAttendee(
+      hostId: string,
+      uid: string,
+      attendeeId: string,
+      reason: string | null,
+    ): Promise<BookingDetail> {
+      const row = await owned(hostId, uid);
+      if (row.seatLimit === null || !row.attendees.some((attendee) => attendee.id === attendeeId))
+        throw notFound();
+      await manage.cancelAttendee(hostId, attendeeId, { by: 'owner', reason });
       return detailOf(await owned(hostId, uid));
     },
 

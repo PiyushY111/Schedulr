@@ -10,6 +10,7 @@ export { applyNoticeAndWindow, windowBounds } from './stages/apply-notice-and-wi
 export { chopIntoSlots } from './stages/chop-into-slots';
 export { applyLimits } from './stages/apply-limits';
 export { applyGlobalRules } from './stages/apply-global-rules';
+export { applySeats } from './stages/apply-seats';
 export { checkBookingRules } from './check-booking-rules';
 export { focusIntervalOn } from './stages/rules/focus-blocks';
 export type {

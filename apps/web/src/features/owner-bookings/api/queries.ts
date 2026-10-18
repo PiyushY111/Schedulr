@@ -138,6 +138,15 @@ export const useMarkNoShow = (uid: string) =>
     }),
   );
 
+/** Phase 12: give one group attendee's seat back (they get an email; the last seat ends it). */
+export const useCancelAttendee = (uid: string) =>
+  useBookingAction(uid, (base, { attendeeId, reason }: { attendeeId: string; reason?: string }) =>
+    apiClient.post<BookingDetail>(
+      `${base}/attendees/${encodeURIComponent(attendeeId)}/cancel`,
+      reason === undefined ? {} : { reason },
+    ),
+  );
+
 /** A plain link (the browser streams the download); same filters as the list. */
 export function exportCsvUrl({ tab, q, eventTypeId, from, to, needsAttention }: BookingsFilters) {
   const query = new URLSearchParams();

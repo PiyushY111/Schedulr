@@ -120,6 +120,21 @@ export function createOwnerBookingsController(
     );
   };
 
+  /** Phase 12: one group attendee's seat. */
+  const cancelAttendee: RequestHandler = async (req, res) => {
+    const { reason } = req.valid.body as { reason?: string };
+    res.json(
+      apiSuccess(
+        await bookings.cancelAttendee(
+          authOf(req).userId,
+          uidOf(req.params.uid),
+          uidOf(req.params.attendeeId),
+          reason ?? null,
+        ),
+      ),
+    );
+  };
+
   const notes: RequestHandler = async (req, res) => {
     const { ownerNotes } = req.valid.body as { ownerNotes: string | null };
     res.json(
@@ -141,6 +156,7 @@ export function createOwnerBookingsController(
     create,
     detail,
     cancel,
+    cancelAttendee,
     notes,
     resolveAttention,
     requestReschedule,

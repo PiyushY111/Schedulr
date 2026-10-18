@@ -96,6 +96,7 @@ export {
   FOLLOW_UP_LIMITS,
   fromSettingsRow,
   REMINDER_LIMITS,
+  SEAT_LIMITS,
   SLOT_STEPS,
   toSettingsRow,
 } from './schemas/event-settings';
@@ -154,6 +155,7 @@ export type {
   PublicEventSummary,
   PublicHost,
   PublicProfilePage,
+  PublicSessionAttendees,
 } from './schemas/public';
 export {
   GLOBAL_RULE_TYPES,

@@ -119,6 +119,8 @@ describe('durable hold service (Phase 11 M1)', () => {
       eventTypeId: 'e-1',
       bufferBeforeMin: 0,
       bufferAfterMin: 15,
+      seatLimit: null,
+      seatsTaken: 0,
     };
     const { service, tx } = setup({ bookings: [booking] });
 

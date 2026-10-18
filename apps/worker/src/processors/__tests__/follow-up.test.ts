@@ -37,7 +37,20 @@ const view = (overrides: Partial<EffectsView> = {}): EffectsView => ({
   ownerChannels: DEFAULT_NOTIFICATION_CHANNELS,
   eventSlug: 'intro',
   previous: null,
-  attendees: [{ name: 'Sam Lee', email: 'sam@example.test', isGuest: false, noShow: false }],
+  departed: [],
+  seatLimit: null,
+  seatsTaken: 0,
+  showAttendees: false,
+  attendees: [
+    {
+      id: 'att-2',
+      name: 'Sam Lee',
+      email: 'sam@example.test',
+      isGuest: false,
+      noShow: false,
+      timeZone: null,
+    },
+  ],
   answers: [],
   rootBookingId: '0b8f3c3e-7a52-4f6e-9a1d-2f6c1d5e8a90',
   hasDestination: false,
@@ -129,8 +142,22 @@ describe('send-follow-up', () => {
     const { sendEmail, markStatus, job, run } = setup(
       view({
         attendees: [
-          { name: 'Sam Lee', email: 'sam@example.test', isGuest: false, noShow: true },
-          { name: 'Guest', email: 'g@example.test', isGuest: true, noShow: true },
+          {
+            id: 'att-3',
+            name: 'Sam Lee',
+            email: 'sam@example.test',
+            isGuest: false,
+            noShow: true,
+            timeZone: null,
+          },
+          {
+            id: 'att-4',
+            name: 'Guest',
+            email: 'g@example.test',
+            isGuest: true,
+            noShow: true,
+            timeZone: null,
+          },
         ],
       }),
     );

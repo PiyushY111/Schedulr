@@ -31,8 +31,16 @@ const detail = (overrides: Partial<BookingDetail> = {}): BookingDetail => ({
   cancelledBy: null,
   emailIssue: null,
   needsAttention: null,
+  seats: null,
   attendees: [
-    { id: 'att-1', name: 'Sam Lee', email: 'sam@example.com', isGuest: false, noShow: false },
+    {
+      id: 'att-1',
+      name: 'Sam Lee',
+      email: 'sam@example.com',
+      isGuest: false,
+      noShow: false,
+      status: 'CONFIRMED',
+    },
   ],
   answers: [],
   meetingUrl: null,
@@ -235,5 +243,107 @@ describe('booked with a single-use link (Phase 11 M2, D3)', () => {
     expect(
       within(drawer).queryByRole('button', { name: 'Create a new link for this person' }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe('group sessions in the drawer (Phase 12)', () => {
+  const people = [
+    {
+      id: 'att-a',
+      name: 'Ann Lee',
+      email: 'ann@example.com',
+      isGuest: false,
+      noShow: false,
+      status: 'CONFIRMED' as const,
+    },
+    {
+      id: 'att-b',
+      name: 'Bob Ray',
+      email: 'bob@example.com',
+      isGuest: false,
+      noShow: false,
+      status: 'CONFIRMED' as const,
+    },
+    {
+      id: 'att-c',
+      name: 'Cat Moe',
+      email: 'cat@example.com',
+      isGuest: false,
+      noShow: false,
+      status: 'CANCELLED' as const,
+    },
+  ];
+
+  beforeEach(() => {
+    current = detail({
+      title: 'Workshop',
+      seats: { limit: 10, taken: 2 },
+      attendees: people,
+      answers: [{ label: 'Company', value: 'Acme', attendeeId: 'att-a' }],
+    });
+    server.use(
+      http.post(
+        `${API}/bookings/:uid/attendees/:attendeeId/cancel`,
+        async ({ request, params }) => {
+          sent.push({
+            path: `cancel/${String(params.attendeeId)}`,
+            method: request.method,
+            body: await request.json(),
+          });
+          current = {
+            ...current,
+            seats: { limit: 10, taken: 1 },
+            attendees: current.attendees.map((a) =>
+              a.id === params.attendeeId ? { ...a, status: 'CANCELLED' as const } : a,
+            ),
+          };
+          return HttpResponse.json(ok(current));
+        },
+      ),
+    );
+  });
+
+  it('lists the seats, each attendee with their answers, and who gave up their seat', async () => {
+    renderRoute('/app/bookings?booking=bk_1');
+    const drawer = await screen.findByRole('dialog', { name: 'Workshop' });
+
+    expect(within(drawer).getByText('· 2 / 10 seats')).toBeInTheDocument();
+    expect(within(drawer).getByText('ann@example.com')).toBeInTheDocument();
+    expect(within(drawer).getByText('Acme')).toBeInTheDocument();
+    expect(within(drawer).getByText('Cat Moe')).toBeInTheDocument();
+    expect(within(drawer).getAllByRole('button', { name: 'Cancel seat' })).toHaveLength(2);
+    expect(
+      within(drawer).getByRole('button', { name: 'Cancel the whole session' }),
+    ).toBeInTheDocument();
+  });
+
+  it('gives one seat back with a reason', async () => {
+    const { user } = renderRoute('/app/bookings?booking=bk_1');
+    const drawer = await screen.findByRole('dialog', { name: 'Workshop' });
+
+    const [annSeat] = within(drawer).getAllByRole('button', { name: 'Cancel seat' });
+    if (annSeat === undefined) throw new Error('No "Cancel seat" button');
+    await user.click(annSeat);
+    const dialog = await screen.findByRole('alertdialog', { name: /Cancel Ann Lee's seat/ });
+    await user.type(within(dialog).getByRole('textbox'), 'Full cohort');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel booking' }));
+
+    await waitFor(() => {
+      expect(sent).toEqual([
+        { path: 'cancel/att-a', method: 'POST', body: { reason: 'Full cohort' } },
+      ]);
+    });
+    expect(await within(drawer).findByText('· 1 / 10 seats')).toBeInTheDocument();
+  });
+
+  it('offers no whole-group reschedule request or "resend to the invitee"', async () => {
+    const { user } = renderRoute('/app/bookings?booking=bk_1');
+    await screen.findByRole('dialog', { name: 'Workshop' });
+
+    await user.click(screen.getByRole('button', { name: 'Booking actions' }));
+
+    expect(await screen.findByRole('menuitem', { name: 'Edit location' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Request reschedule' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: /to the invitee/ })).toBeNull();
   });
 });

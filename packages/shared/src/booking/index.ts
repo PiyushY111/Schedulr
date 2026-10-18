@@ -38,6 +38,7 @@ export {
   cancelRequestSchema,
   IDEMPOTENCY_KEY_HEADER,
   idempotencyKeySchema,
+  sessionAttendeesQuerySchema,
   rescheduleRequestSchemaFor,
 } from './create-request';
 export type {

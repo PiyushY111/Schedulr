@@ -206,6 +206,8 @@ export function BookingActionsMenu({ booking }: { booking: BookingDetail }) {
   const resend = useResendConfirmation(booking.uid);
   const upcoming = booking.status === 'CONFIRMED' && fromIsoUtc(booking.startUtc) > now();
   const live = booking.status === 'CONFIRMED' && fromIsoUtc(booking.endUtc) > now();
+  // Phase 12: a group session is moved or re-sent per attendee, never for everyone at once.
+  const group = booking.seats !== null;
   if (!live) return null;
 
   const resendTo = (audience: 'invitee' | 'owner') => {
@@ -229,7 +231,7 @@ export function BookingActionsMenu({ booking }: { booking: BookingDetail }) {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {upcoming && (
+          {upcoming && !group && (
             <DropdownMenuItem
               onSelect={() => {
                 setDialog('reschedule');
@@ -245,13 +247,15 @@ export function BookingActionsMenu({ booking }: { booking: BookingDetail }) {
           >
             Edit location
           </DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={() => {
-              resendTo('invitee');
-            }}
-          >
-            Resend confirmation to the invitee
-          </DropdownMenuItem>
+          {!group && (
+            <DropdownMenuItem
+              onSelect={() => {
+                resendTo('invitee');
+              }}
+            >
+              Resend confirmation to the invitee
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem
             onSelect={() => {
               resendTo('owner');
@@ -288,13 +292,15 @@ export function BookingActionsMenu({ booking }: { booking: BookingDetail }) {
 export function Attendance({ booking }: { booking: BookingDetail }) {
   const mark = useMarkNoShow(booking.uid);
   if (booking.status !== 'CONFIRMED' || fromIsoUtc(booking.startUtc) > now()) return null;
+  // Phase 12: only the people who kept their seat can be marked.
+  const present = booking.attendees.filter((attendee) => attendee.status !== 'CANCELLED');
   return (
     <section aria-labelledby="attendance-heading" className="space-y-2">
       <h3 id="attendance-heading" className="text-base font-bold tracking-tight">
         Attendance
       </h3>
       <ul className="space-y-1">
-        {booking.attendees.map((attendee) => (
+        {present.map((attendee) => (
           <li key={attendee.id} className="flex items-center gap-2 text-sm">
             <Button
               type="button"

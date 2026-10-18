@@ -194,6 +194,8 @@ export function draftEventType(ownerId: string, durationMin: number): SlotEventT
       followUpOffsetMin: 60,
       feedbackMode: 'BUILTIN',
       feedbackUrl: null,
+      seatLimit: null,
+      showAttendees: false,
     },
   };
 }

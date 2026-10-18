@@ -374,3 +374,49 @@ describe('event page /:username/:eventSlug', () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 });
+
+describe('group events (Phase 12)', () => {
+  const groupPage = publicEventFixture({ seats: { limit: 10, showAttendees: true } });
+  const withSeats: SlotsFor = (query) =>
+    query.get('from') === '2026-10-01'
+      ? [
+          {
+            date: '2026-10-09',
+            slots: [
+              { ...OCTOBER[0], seatsLeft: 3 } as SlotsResponse['days'][number]['slots'][number],
+              { ...OCTOBER[1], seatsLeft: 1 } as SlotsResponse['days'][number]['slots'][number],
+            ],
+          },
+        ]
+      : [];
+
+  beforeEach(() => {
+    serve({ page: groupPage, days: withSeats });
+    server.use(
+      http.get(`${API}/public/jane/intro/attendees`, () =>
+        HttpResponse.json(ok({ firstNames: ['Ann', 'Bob'] })),
+      ),
+    );
+  });
+
+  it('says it is a group and shows the seats left per time', async () => {
+    renderRoute('/jane/intro?tz=Asia/Kolkata&date=2026-10-09&fmt=24');
+
+    expect(await screen.findByText('Group session · up to 10 people')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /10:00.*3 seats left/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /10:30.*1 seat left/ })).toBeInTheDocument();
+  });
+
+  it('shows who already joined, then opens the form without holding the time', async () => {
+    const { user, router } = renderRoute('/jane/intro?tz=Asia/Kolkata&date=2026-10-09&fmt=24');
+
+    await user.click(await screen.findByRole('button', { name: /10:00/ }));
+    expect(await screen.findByText('Ann, Bob')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/jane/intro/book');
+    });
+    expect(holdRequests).toEqual([]);
+  });
+});

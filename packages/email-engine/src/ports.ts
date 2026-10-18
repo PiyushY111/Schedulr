@@ -109,7 +109,8 @@ export interface DeliverableMessage {
   firstAttemptAt: EpochMs | null;
   bookingId: string | null;
   /** Null without a booking (account mail) or when the booking was deleted. */
-  bookingStatus: 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'RESCHEDULED' | null;
+  bookingStatus:
+    'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'RESCHEDULED' | 'DECLINED' | 'EXPIRED' | null;
   /** Phase 10 M10: warm-up caps count per provider group (set at enqueue). */
   providerGroup?: string | null | undefined;
   /** Phase 10 M10: the booking's start (epoch ms): a reminder after it is stale. */
