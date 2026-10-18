@@ -11,6 +11,7 @@ import { readSeed } from './fixtures/seed-owner.ts';
  */
 const ZONE_OFFSET_MS = (5 * 60 + 30) * 60_000;
 const SYNC_TIMEOUT_MS = 30_000;
+const PAGE_LOAD_TIMEOUT_MS = 5_000;
 const DAY_MS = 24 * 60 * 60_000;
 
 /** The next weekday at least two days ahead, as an Asia/Kolkata date (beyond minimum notice). */
@@ -24,12 +25,7 @@ function nextWeekday(): string {
   }
 }
 
-// Google Calendar ships in a later update (the app is waiting on Google's OAuth verification).
-// Turn this back into `test(` with that release. Last CI run (2026-10-17): Connect worked, but
-// the synced event never reached the week view within SYNC_TIMEOUT_MS; it passed locally.
-test.fixme('a new Google event shows in the week view and hides the slot', async ({
-  page,
-}, info) => {
+test('a new Google event shows in the week view and hides the slot', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'the week grid journey runs on desktop');
   const seed = readSeed();
   const date = nextWeekday();
@@ -55,17 +51,13 @@ test.fixme('a new Google event shows in the week view and hides the slot', async
   expect(seeded.status()).toBe(201);
   await ownerPost(page.request, '/integrations/refresh', {});
 
-  // 3. The week view shows it, at 10:00 in the owner's zone, on the right day column.
-  await expect
-    .poll(
-      async () => {
-        await page.goto(`/app/calendar?view=week&date=${date}`);
-        return page.getByRole('button', { name: /^Busy in .*, 10:00 to 11:00$/ }).count();
-      },
-      { timeout: SYNC_TIMEOUT_MS },
-    )
-    .toBeGreaterThan(0);
+  // 3. The week view shows it, at 10:00 in the owner's zone, on the right day column. Reload
+  // until the import lands; each load waits for the week's data (count() would not).
   const busy = page.getByRole('button', { name: /^Busy in .*, 10:00 to 11:00$/ }).first();
+  await expect(async () => {
+    await page.goto(`/app/calendar?view=week&date=${date}`);
+    await expect(busy).toBeVisible({ timeout: PAGE_LOAD_TIMEOUT_MS });
+  }).toPass({ timeout: SYNC_TIMEOUT_MS });
   // Rows are 15 minutes from local midnight: 10:00–11:00 is rows 40–44.
   await expect(busy).toHaveAttribute('data-rows', '40-44');
 
