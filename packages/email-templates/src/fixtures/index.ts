@@ -120,6 +120,12 @@ export const fixtures = {
   'account.password-changed': { name: 'Asha Rao' } satisfies Input<
     typeof schemas.accountPasswordChangedSchema
   >,
+  'account.co-host-invite': {
+    name: 'Sam Lee',
+    inviterName: 'Asha Rao',
+    link: 'https://scheduler.example.com/auth/invite/preview-token',
+    expiresInMinutes: 10_080,
+  } satisfies Input<typeof schemas.accountCoHostInviteSchema>,
   'account.email-changed-notice': {
     name: 'Asha Rao',
     newEmail: 'asha@new.example.com',

@@ -17,7 +17,12 @@ import { getTestPrisma, silentLogger } from '../../__tests__/helpers';
 import { sendAuthEmail } from '../auth-email';
 
 const LINK = 'https://app.example.com/auth/verify?token=secret-token-value';
-const data = { name: 'Jane', link: LINK, newEmail: 'jane@new.example.com' };
+const data = {
+  name: 'Jane',
+  link: LINK,
+  newEmail: 'jane@new.example.com',
+  inviterName: 'Asha Rao',
+};
 
 let prisma: PrismaClient;
 let sendEmail: SendEmail;
@@ -81,6 +86,19 @@ describe('auth emails through the engine', () => {
       expect(message.textBody).toContain(LINK);
       expect(message.htmlBody).toContain('secret-token-value');
     }
+  });
+
+  it('names the inviting owner and the 7-day expiry in a co-host invite', async () => {
+    const { messageId } = await sendAuthEmail(
+      sendEmail,
+      { kind: 'co-host-invite', to: 'jane@example.com', data },
+      undefined,
+    );
+    const message = await prisma.emailMessage.findUniqueOrThrow({ where: { id: messageId } });
+
+    expect(message.subject).toBe('Asha Rao invited you to co-host on Schedulr');
+    expect(message.textBody).toContain(LINK);
+    expect(message.textBody).toContain('7 days');
   });
 
   it('refuses a verify email without a link', async () => {

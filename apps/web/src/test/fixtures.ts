@@ -28,6 +28,19 @@ export const owner: Me = {
   hasPassword: true,
   googleLinked: false,
   isAdmin: true,
+  role: 'OWNER',
+};
+
+/** Phase 13: a co-host of `owner` (no public page, no owner settings). */
+export const coHost: Me = {
+  ...owner,
+  id: '5d2e9b2f-4a8f-4d2b-8c8b-3b5a9a8c0d21',
+  email: 'sam@example.com',
+  name: 'Sam Lee',
+  username: 'sam-x7k2',
+  bio: null,
+  isAdmin: false,
+  role: 'CO_HOST',
 };
 
 export const janePublic: PublicProfile = {

@@ -18,6 +18,25 @@ export {
 } from './schemas/auth';
 export type { LoginInput, Me, ReauthInput, ResetPasswordInput, SignupInput } from './schemas/auth';
 export { USERNAME_MAX_LENGTH, USERNAME_MIN_LENGTH, usernameSchema } from './schemas/username';
+export {
+  inviteAcceptSchema,
+  invitePreviewSchema,
+  TEAM_INVITE_TTL_DAYS,
+  teamInviteCreateSchema,
+  teamInviteSchema,
+  teamMemberSchema,
+  teamOverviewSchema,
+  USER_ROLES,
+} from './schemas/team';
+export type {
+  InviteAcceptInput,
+  InvitePreview,
+  TeamInvite,
+  TeamInviteCreateInput,
+  TeamMember,
+  TeamOverview,
+  UserRole,
+} from './schemas/team';
 export { AUTH_TOKEN_TTL_MINUTES } from './constants/auth-tokens';
 export type { AuthTokenPurpose } from './constants/auth-tokens';
 export { normaliseUsername } from './schemas/username';

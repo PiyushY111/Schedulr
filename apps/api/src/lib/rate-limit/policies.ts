@@ -105,6 +105,8 @@ export const POLICIES = {
   ownerDomainRecheckUser: policy('owner-domain-recheck-user', 1, MINUTE_MS, 'closed'),
   /** Phase 10 M9: DKIM rotations generate RSA keys. */
   ownerDkimRotateUser: policy('owner-dkim-rotate-user', 5, HOUR_MS, 'closed'),
+  /** Phase 13 M0: co-host invites and resends send real mail. */
+  ownerTeamInviteUser: policy('owner-team-invite-user', 20, HOUR_MS, 'closed'),
   /** Phase 10 M9: the hosted MTA-STS policy (senders cache it for a week). */
   mtaStsPolicyIp: policy('mta-sts-policy-ip', 60, MINUTE_MS, 'open'),
 } as const satisfies Record<string, RateLimitPolicy>;

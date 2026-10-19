@@ -1,3 +1,6 @@
+import { useQuery } from '@tanstack/react-query';
+
+import { meQueryOptions } from '../../../features/auth/api.ts';
 import {
   BookingAlertsSection,
   DigestSection,
@@ -13,6 +16,7 @@ import { useDocumentTitle } from '../../../lib/use-document-title.ts';
  */
 export function NotificationsSettings() {
   useDocumentTitle('Notifications');
+  const { data: me } = useQuery(meQueryOptions);
   return (
     <div className="space-y-8">
       <div>
@@ -22,7 +26,8 @@ export function NotificationsSettings() {
       <BookingAlertsSection />
       <PushSettings />
       <DigestSection />
-      <TemplatesOverview />
+      {/* Phase 13: email wording belongs to the owner's event types. */}
+      {me?.role !== 'CO_HOST' && <TemplatesOverview />}
       <EmailTrackingSection />
     </div>
   );

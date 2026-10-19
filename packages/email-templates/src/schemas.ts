@@ -193,6 +193,11 @@ export const accountVerifyEmailSchema = z.strictObject(actionFields);
 export const accountResetPasswordSchema = z.strictObject(actionFields);
 export const accountEmailChangeSchema = z.strictObject({ ...actionFields, newEmail: z.email() });
 export const accountPasswordChangedSchema = z.strictObject({ name: nameSchema });
+/** Phase 13 M0: an owner invited this person to co-host. */
+export const accountCoHostInviteSchema = z.strictObject({
+  ...actionFields,
+  inviterName: nameSchema,
+});
 export const accountEmailChangedNoticeSchema = z.strictObject({
   name: nameSchema,
   newEmail: z.email(),
@@ -328,6 +333,7 @@ export type BookingRequestDeclinedData = z.output<typeof bookingRequestDeclinedS
 export type AccountActionData = z.output<typeof accountVerifyEmailSchema>;
 export type AccountEmailChangeData = z.output<typeof accountEmailChangeSchema>;
 export type AccountNoticeData = z.output<typeof accountPasswordChangedSchema>;
+export type AccountCoHostInviteData = z.output<typeof accountCoHostInviteSchema>;
 export type AccountEmailChangedNoticeData = z.output<typeof accountEmailChangedNoticeSchema>;
 export type AccountHolidaysReviewData = z.output<typeof accountHolidaysReviewSchema>;
 export type PollInviteData = z.output<typeof pollInviteSchema>;

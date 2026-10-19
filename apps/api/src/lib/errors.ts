@@ -59,14 +59,15 @@ export class ConflictError extends AppError {
   }
 }
 
-/** The 410 codes of Phase 11: the link or poll is gone for good (no retry will help). */
+/** The 410 codes (Phase 11 links and polls, Phase 13 invites): gone for good, no retry will help. */
 export type GoneCode =
   | typeof ErrorCode.LINK_USED
   | typeof ErrorCode.LINK_EXPIRED
   | typeof ErrorCode.LINK_REVOKED
   | typeof ErrorCode.POLL_CLOSED
   | typeof ErrorCode.POLL_FINALIZED
-  | typeof ErrorCode.SNIPPET_INVALID;
+  | typeof ErrorCode.SNIPPET_INVALID
+  | typeof ErrorCode.INVITE_INVALID;
 
 export class GoneError extends AppError {
   constructor(code: GoneCode, message: string, options?: AppErrorOptions) {

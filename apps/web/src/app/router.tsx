@@ -7,6 +7,7 @@ import {
   redirectIfAuthedLoader,
   requireAdminLoader,
   requireOwnerLoader,
+  requireOwnerRoleLoader,
   signupLoader,
 } from '../features/auth/loaders.ts';
 import { queryClient as appQueryClient, onSessionLost } from '../lib/query-client.ts';
@@ -28,7 +29,7 @@ import { RootLayout } from './layouts/root-layout.tsx';
 import { RouteError } from './route-error.tsx';
 
 /** Settings pages are lazy: they are not needed for the first paint of the app. */
-const settingsRoutes: RouteObject = {
+const settingsRoutes = (queryClient: QueryClient): RouteObject => ({
   path: 'settings',
   lazy: async () => ({
     Component: (await import('../routes/owner/settings/layout.tsx')).SettingsLayout,
@@ -56,6 +57,7 @@ const settingsRoutes: RouteObject = {
     {
       // Phase 9 M8: owner-wide limits, protected time and public holidays.
       path: 'scheduling-rules',
+      loader: requireOwnerRoleLoader(queryClient),
       lazy: async () => ({
         Component: (await import('../routes/owner/settings/scheduling-rules.tsx'))
           .SchedulingRulesSettings,
@@ -71,6 +73,7 @@ const settingsRoutes: RouteObject = {
     },
     {
       path: 'notifications/templates/:trigger/:audience',
+      loader: requireOwnerRoleLoader(queryClient),
       lazy: async () => ({
         Component: (await import('../routes/owner/settings/notification-template.tsx'))
           .NotificationTemplateSettings,
@@ -82,12 +85,21 @@ const settingsRoutes: RouteObject = {
         Component: (await import('../routes/owner/settings/confirm-email.tsx')).ConfirmEmail,
       }),
     },
+    {
+      // Phase 13 M0: co-hosts and invites (owner only).
+      path: 'team',
+      loader: requireOwnerRoleLoader(queryClient),
+      lazy: async () => ({
+        Component: (await import('../routes/owner/settings/team.tsx')).TeamSettings,
+      }),
+    },
   ],
-};
+});
 
 /** Event types (M6/M7), lazy like settings. */
-const eventTypeRoutes: RouteObject = {
+const eventTypeRoutes = (queryClient: QueryClient): RouteObject => ({
   path: 'event-types',
+  loader: requireOwnerRoleLoader(queryClient),
   children: [
     {
       index: true,
@@ -102,10 +114,10 @@ const eventTypeRoutes: RouteObject = {
       }),
     },
   ],
-};
+});
 
 /** Availability (M8): schedules, weekly hours and date overrides. */
-const availabilityRoutes: RouteObject = {
+const availabilityRoutes = (queryClient: QueryClient): RouteObject => ({
   path: 'availability',
   children: [
     {
@@ -115,7 +127,9 @@ const availabilityRoutes: RouteObject = {
       }),
     },
     {
+      // The slot preview of the owner's event types.
       path: 'preview',
+      loader: requireOwnerRoleLoader(queryClient),
       lazy: async () => ({
         Component: (await import('../features/availability-preview/components/preview-page.tsx'))
           .AvailabilityPreviewPage,
@@ -128,7 +142,7 @@ const availabilityRoutes: RouteObject = {
       }),
     },
   ],
-};
+});
 
 export function createRoutes(queryClient: QueryClient): RouteObject[] {
   return [
@@ -146,6 +160,13 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
           children: [
             { path: 'login', element: <Login />, loader: redirectIfAuthedLoader(queryClient) },
             { path: 'signup', element: <Signup />, loader: signupLoader(queryClient) },
+            {
+              // Phase 13 M0: the co-host invite link (works whether sign-up is open or not).
+              path: 'invite/:token',
+              lazy: async () => ({
+                Component: (await import('../routes/auth/accept-invite.tsx')).AcceptInvite,
+              }),
+            },
             { path: 'verify', element: <Verify /> },
             { path: 'forgot', element: <Forgot /> },
             { path: 'reset', element: <Reset /> },
@@ -157,25 +178,29 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
           errorElement: <RouteError />,
           loader: requireOwnerLoader(queryClient),
           children: [
-            { index: true, element: <Dashboard /> },
-            eventTypeRoutes,
+            { index: true, element: <Dashboard />, loader: requireOwnerRoleLoader(queryClient) },
+            eventTypeRoutes(queryClient),
             {
-              // Phase 9 M9: day/week/month owner calendar.
+              // Phase 9 M9: day/week/month owner calendar. Co-hosts get it with hosted
+              // bookings (Phase 13 M1); its quick actions are the owner's today.
               path: 'calendar',
+              loader: requireOwnerRoleLoader(queryClient),
               lazy: async () => ({
                 Component: (await import('../routes/owner/calendar.tsx')).CalendarRoute,
               }),
             },
             {
               path: 'bookings',
+              loader: requireOwnerRoleLoader(queryClient),
               lazy: async () => ({
                 Component: (await import('../routes/owner/bookings.tsx')).BookingsPage,
               }),
             },
-            availabilityRoutes,
+            availabilityRoutes(queryClient),
             {
               // Phase 11 M5: one poll's results and finalize.
               path: 'polls/:id',
+              loader: requireOwnerRoleLoader(queryClient),
               lazy: async () => ({
                 Component: (await import('../routes/owner/poll.tsx')).PollPage,
               }),
@@ -183,6 +208,7 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
             {
               // Phase 11 M2: single-use links.
               path: 'links',
+              loader: requireOwnerRoleLoader(queryClient),
               lazy: async () => ({
                 Component: (await import('../routes/owner/links.tsx')).LinksPage,
               }),
@@ -237,7 +263,7 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
                 ).IntegrationsPage,
               }),
             },
-            settingsRoutes,
+            settingsRoutes(queryClient),
           ],
         },
         {

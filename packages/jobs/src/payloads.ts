@@ -35,6 +35,8 @@ export const AUTH_EMAIL_KINDS = [
   'email-change',
   'password-changed',
   'email-changed-notice',
+  /** Phase 13 M0: an owner invites a co-host (7-day link to /auth/invite/<token>). */
+  'co-host-invite',
 ] as const;
 
 export type AuthEmailKind = (typeof AUTH_EMAIL_KINDS)[number];
@@ -46,6 +48,8 @@ const sendAuthEmailSchema = z.strictObject({
     name: z.string().min(1),
     link: z.url({ protocol: /^https?$/ }).optional(),
     newEmail: z.email().optional(),
+    /** co-host-invite: the owner who sent it. */
+    inviterName: z.string().min(1).max(80).optional(),
   }),
 });
 

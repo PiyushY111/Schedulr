@@ -56,6 +56,8 @@ import type { AccountService } from './modules/account/account.service';
 import { createAccountService } from './modules/account/account.service';
 import { createApprovalService } from './modules/approvals/approvals.service';
 import type { ApprovalService } from './modules/approvals/approvals.service';
+import { createAcceptInviteService } from './modules/auth/accept-invite.service';
+import type { AcceptInviteService } from './modules/auth/accept-invite.service';
 import { createAuthEmails } from './modules/auth/auth-emails';
 import type { UserViews } from './modules/auth/auth.mapper';
 import { createUserViews } from './modules/auth/auth.mapper';
@@ -200,6 +202,9 @@ import { snippetKeyringOf } from './modules/share-snippets/signing';
 import { createSingleUseLinkRepository } from './modules/single-use-links/repository';
 import type { SingleUseLinkService } from './modules/single-use-links/service';
 import { createSingleUseLinkService } from './modules/single-use-links/service';
+import { createTeamRepository } from './modules/team/team.repository';
+import { createTeamService } from './modules/team/team.service';
+import type { TeamService } from './modules/team/team.service';
 import { createTrackingRepository } from './modules/tracking/tracking.repository';
 import { createTrackingService } from './modules/tracking/tracking.service';
 import type { TrackingService } from './modules/tracking/tracking.service';
@@ -221,6 +226,9 @@ export interface AppServices {
   google: GoogleAuthService;
   account: AccountService;
   accountDeletion: AccountDeletionService;
+  /** Phase 13 M0: the owner's co-hosts and invites; invite acceptance (signed-out side). */
+  team: TeamService;
+  acceptInvite: AcceptInviteService;
   profile: ProfileService;
   publicProfile: PublicProfileService;
   schedules: ScheduleService;
@@ -464,6 +472,17 @@ export function buildServices(deps: AppDeps): AppServices {
     onAvailabilityChange,
   });
 
+  const clock = deps.clock ?? systemClock;
+  const teamRepository = createTeamRepository(prisma);
+  const acceptInvite = createAcceptInviteService({
+    team: teamRepository,
+    sessions,
+    hasher,
+    onCoHostCreated: (user) => schedules.ensureDefault(user.id, user.timeZone),
+    clock,
+    logger,
+  });
+
   const google = createGoogleAuthService({
     google: googleIdentityFrom(deps),
     states: createOAuthStateStore(redis),
@@ -472,9 +491,9 @@ export function buildServices(deps: AppDeps): AppServices {
     logger,
     signupOpen: env.SIGNUP_MODE === 'open',
     onOwnerCreated: (user) => schedules.ensureDefault(user.id, user.timeZone),
+    acceptInvite,
   });
 
-  const clock = deps.clock ?? systemClock;
   const botGuard = botGuardFrom(env, logger, clock);
   const cipher =
     deps.tokenCipher ??
@@ -885,9 +904,25 @@ export function buildServices(deps: AppDeps): AppServices {
       integrations,
       calendarOAuth,
       avatars,
+      team: teamRepository,
       clock,
       logger,
     }),
+    team: createTeamService({
+      repository: teamRepository,
+      users,
+      sessions,
+      sendInvite: (invite) => emails.sendCoHostInvite(invite),
+      disconnectCalendars: async (userId) => {
+        for (const connection of await integrations.listConnections(userId)) {
+          await calendarOAuth.disconnect(userId, connection.id);
+        }
+      },
+      avatarUrl: (avatarId) => buildAvatarUrl(env.API_PUBLIC_URL, avatarId),
+      clock,
+      logger,
+    }),
+    acceptInvite,
     profile: createProfileService({
       profiles,
       logger,

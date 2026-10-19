@@ -9,6 +9,7 @@ import {
   createBooking,
   createCalendar,
   createCalendarConnection,
+  createCoHost,
   createEventType,
   createOwner,
   createPoll,
@@ -106,6 +107,15 @@ async function seedAccountA(): Promise<Owned> {
   const connection = await createCalendarConnection(prisma, ownerId);
   const calendar = await createCalendar(prisma, connection);
   const session = await prisma.session.findFirstOrThrow({ where: { userId: ownerId } });
+  const coHost = await createCoHost(prisma, ownerId);
+  const invite = await prisma.teamInvite.create({
+    data: {
+      ownerId,
+      email: 'alice-invitee@example.test',
+      tokenHash: 'alice-invite-hash',
+      expiresAt: new Date(Date.now() + 86_400_000),
+    },
+  });
   return {
     ids: {
       '/me/sessions/:id': session.id,
@@ -123,6 +133,8 @@ async function seedAccountA(): Promise<Owned> {
       ':attendeeId': attendee.id,
       '/integrations/connections/:id': connection.id,
       '/integrations/calendars/:id': calendar.id,
+      '/team/invites/:id': invite.id,
+      '/team/members/:id': coHost.user.id,
     },
     secrets: [
       eventType.id,
@@ -135,6 +147,8 @@ async function seedAccountA(): Promise<Owned> {
       link.id,
       snippet.id,
       connection.id,
+      'alice-invitee@example.test',
+      coHost.user.email,
     ],
   };
 }
@@ -216,6 +230,7 @@ describe('tenancy: one account never reaches another', () => {
     '/api/v1/integrations',
     '/api/v1/me/sessions',
     '/api/v1/calendar/today',
+    '/api/v1/team',
   ])("never lists A's data to B: GET %s", async (path) => {
     const a = await seedAccountA();
     const b = await signedInAsB();
@@ -242,17 +257,23 @@ async function snapshot() {
       prisma.shareSnippet.findMany({ select: { id: true, revokedAt: true } }),
       prisma.vacationPeriod.count(),
     ]);
-  const [bookings, attendees, pushes, connections, calendars, sessions] = await Promise.all([
-    prisma.booking.findMany({ select: { uid: true, status: true, ownerNotes: true } }),
-    prisma.attendee.findMany({ select: { id: true, noShow: true } }),
-    prisma.pushSubscription.count(),
-    prisma.calendarConnection.count(),
-    prisma.calendar.findMany({ select: { id: true, checkConflicts: true } }),
-    prisma.session.findMany({
-      where: { user: { name: 'Alice Tenant' } },
-      select: { id: true, revokedAt: true },
-    }),
-  ]);
+  const [bookings, attendees, pushes, connections, calendars, sessions, invites, coHosts] =
+    await Promise.all([
+      prisma.booking.findMany({ select: { uid: true, status: true, ownerNotes: true } }),
+      prisma.attendee.findMany({ select: { id: true, noShow: true } }),
+      prisma.pushSubscription.count(),
+      prisma.calendarConnection.count(),
+      prisma.calendar.findMany({ select: { id: true, checkConflicts: true } }),
+      prisma.session.findMany({
+        where: { user: { name: 'Alice Tenant' } },
+        select: { id: true, revokedAt: true },
+      }),
+      prisma.teamInvite.findMany({ select: { id: true, tokenHash: true, revokedAt: true } }),
+      prisma.user.findMany({
+        where: { role: 'CO_HOST' },
+        select: { id: true, deactivatedAt: true },
+      }),
+    ]);
   return {
     eventTypes,
     schedules,
@@ -268,5 +289,7 @@ async function snapshot() {
     connections,
     calendars,
     sessions,
+    invites,
+    coHosts,
   };
 }

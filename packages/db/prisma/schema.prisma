@@ -32,7 +32,9 @@ model DeadLetterJob {
 // one-OWNER index was dropped by *_multi_user (2026-10-16): every account owns its own page.
 
 enum UserRole {
-  OWNER // CO_HOST added in Phase 13
+  OWNER
+  /// Phase 13 M0: invited by an owner; manages their own calendars and availability only.
+  CO_HOST
 
   @@map("user_role")
 }
@@ -59,7 +61,7 @@ enum TokenPurpose {
   @@map("token_purpose")
 }
 
-/// The owner account (single row until Phase 13 adds co-hosts).
+/// An account: an OWNER of its own page, or (Phase 13) a CO_HOST invited by one.
 model User {
   id                String     @id @default(uuid()) @db.Uuid
   email             String     @unique @db.Citext
@@ -88,8 +90,16 @@ model User {
   bookingsPausedAt  DateTime?  @map("bookings_paused_at") @db.Timestamptz(3)
   /// Phase 9: ISO 3166-1 alpha-2 of the last holiday import (the yearly job re-imports it).
   holidayCountry    String?    @map("holiday_country") @db.Char(2)
+  /// Phase 13 M0: the owner a CO_HOST works for (null for owners).
+  teamOwnerId       String?    @map("team_owner_id") @db.Uuid
+  /// Phase 13 M0: a removed co-host. Soft removal keeps their booking history; no sign-in.
+  deactivatedAt     DateTime?  @map("deactivated_at") @db.Timestamptz(3)
   createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  teamOwner   User?        @relation("TeamMembers", fields: [teamOwnerId], references: [id], onDelete: SetNull)
+  coHosts     User[]       @relation("TeamMembers")
+  teamInvites TeamInvite[]
 
   sessions               Session[]
   verificationTokens     VerificationToken[]
@@ -151,6 +161,27 @@ model VerificationToken {
 
   @@index([userId, purpose])
   @@map("verification_tokens")
+}
+
+/// Phase 13 M0: a signed, single-use invitation to join an owner as a co-host (7 days).
+/// Raw SQL in *_co_host_team: one pending invite per (owner, email), co-host shape check.
+model TeamInvite {
+  id        String    @id @default(uuid()) @db.Uuid
+  ownerId   String    @map("owner_id") @db.Uuid
+  email     String    @db.Citext
+  /// Optional name the owner typed; prefills the accept form.
+  name      String?   @db.VarChar(80)
+  /// sha256(token), hex.
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId])
+  @@map("team_invites")
 }
 
 // --- Phase 3: event types and availability ------------------------------------------------

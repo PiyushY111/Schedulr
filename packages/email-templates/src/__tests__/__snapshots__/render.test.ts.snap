@@ -1,5 +1,24 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`every registry key > account.co-host-invite matches its reviewed snapshot 1`] = `
+{
+  "subject": "Asha Rao invited you to co-host on Schedulr",
+  "text": "JOIN ASHA RAO ON SCHEDULR
+
+Hi Sam Lee,
+
+Asha Rao invited you to co-host meetings. Set up your account to connect your own calendar and choose when you're available.
+
+Accept invite https://scheduler.example.com/auth/invite/preview-token
+
+This link expires in 7 days. If the button doesn't work, open this address: https://scheduler.example.com/auth/invite/preview-token
+
+If you didn't ask for this, you can ignore this email.
+
+Sent by Schedulr.",
+}
+`;
+
 exports[`every registry key > account.email-change matches its reviewed snapshot 1`] = `
 {
   "subject": "Confirm your new email",

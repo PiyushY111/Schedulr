@@ -15,6 +15,9 @@ export const PUBLIC_ROUTES = new Set([
   'POST /auth/verify-email',
   'POST /auth/password/forgot',
   'POST /auth/password/reset',
+  // Phase 13 M0: the co-host invite page and acceptance (the token is the credential).
+  'GET /auth/invites/:token',
+  'POST /auth/invites/:token/accept',
   // Google sign-in (M6): the single-use state + state cookie protect the callback.
   'GET /auth/google/start',
   'GET /auth/google/callback',

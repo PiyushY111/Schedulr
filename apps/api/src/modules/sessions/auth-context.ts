@@ -1,5 +1,5 @@
 /** Mirrors the Prisma `UserRole` enum; declared here so middleware types need no @scheduler/db import. */
-export type AuthRole = 'OWNER';
+export type AuthRole = 'OWNER' | 'CO_HOST';
 
 /** Attached to `req.auth` by middleware/session.ts when the request carries a valid session. */
 export interface AuthContext {

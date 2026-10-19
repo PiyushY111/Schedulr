@@ -10,11 +10,13 @@ import { requireAdmin } from './middleware/require-admin';
 import { requireAuth } from './middleware/require-auth';
 import { requireOwner } from './middleware/require-owner';
 import { requireRecentAuth } from './middleware/require-recent-auth';
+import { requireOwnerUnless } from './middleware/require-role';
 import { createAccountDeletionController } from './modules/account/account-deletion.controller';
 import { createAccountController } from './modules/account/account.controller';
 import { accountRoutes } from './modules/account/account.routes';
 import { createApprovalsController } from './modules/approvals/approvals.controller';
 import { ownerApprovalRoutes, publicApprovalRoutes } from './modules/approvals/approvals.routes';
+import { createAcceptInviteController } from './modules/auth/accept-invite.controller';
 import { createAuthController } from './modules/auth/auth.controller';
 import { authRoutes } from './modules/auth/auth.routes';
 import { createEmailVerificationController } from './modules/auth/email-verification.controller';
@@ -76,6 +78,8 @@ import {
   createPublicLinksController,
 } from './modules/single-use-links/controller';
 import { linksRoutes, oneOffRoutes, publicLinkRoutes } from './modules/single-use-links/routes';
+import { createTeamController } from './modules/team/team.controller';
+import { teamRoutes } from './modules/team/team.routes';
 import { trackingRoutes } from './modules/tracking/tracking.routes';
 import { createVacationsController } from './modules/vacations/vacations.controller';
 import { vacationsRoutes } from './modules/vacations/vacations.routes';
@@ -93,12 +97,13 @@ export const ANONYMOUS_PREFIXES = [
 const userKey = (req: { auth?: { userId: string } }) => req.auth?.userId ?? 'anonymous';
 
 /**
- * Everything under /api/v1. Secure by default: only the routers mounted before the owner guard
+ * Everything under /api/v1. Secure by default: only the routers mounted before the session guard
  * (`/meta`, `/auth/*`, `/public/*`, `/email/unsubscribe/*`, `/email/t/*`, `/csp-reports`) are reachable
- * anonymously; every other path, including unknown ones, needs the owner session and a CSRF
- * token for unsafe methods. Attach nested routers with `mount()` so the route audit
- * (route-audit.test.ts) can see them; every anonymous route also needs its own rate limit
- * (rate-limit-audit.test.ts).
+ * anonymously; every other path, including unknown ones, needs a session and a CSRF token for
+ * unsafe methods. Phase 13: owner-only routers add `requireOwner`; co-hosts reach only their own
+ * account, calendars and availability (co-host-guard.test.ts holds the list). Attach nested
+ * routers with `mount()` so the route audit (route-audit.test.ts) can see them; every anonymous
+ * route also needs its own rate limit (rate-limit-audit.test.ts).
  */
 export function apiRoutes(deps: AppDeps, services: AppServices): Router {
   const router = Router();
@@ -129,6 +134,12 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
       env: deps.env,
       startLimiter: limits.authGoogleStartIp,
       clock,
+      views,
+    }),
+    invites: createAcceptInviteController({
+      service: services.acceptInvite,
+      csrf,
+      env: deps.env,
       views,
     }),
     limiters: services.limiters,
@@ -228,10 +239,10 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
     integrationsCallbackRoutes(services.calendarOAuth, deps.env),
   );
 
-  // Owner only: everything below, including unknown paths. Auth runs before CSRF so anonymous
-  // callers get 401, not 403.
+  // Signed in: everything below, including unknown paths. Auth runs before CSRF so anonymous
+  // callers get 401, not 403. Routers given `requireOwner` answer 403 to co-hosts.
   const owner = Router();
-  owner.use(requireAuth, requireOwner, rateLimit(limits.ownerApiUser, userKey), csrf.protect);
+  owner.use(requireAuth, rateLimit(limits.ownerApiUser, userKey), csrf.protect);
   mount(owner, '/me/avatar', avatarRoutes(services.avatars, limits.ownerAvatarUser, views));
   mount(
     owner,
@@ -256,8 +267,14 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
       ),
       createEventSettingsController(services.eventSettings),
     ),
+    requireOwner,
   );
-  mount(owner, '/event-types', questionsRoutes(createQuestionsController(services.questions)));
+  mount(
+    owner,
+    '/event-types',
+    questionsRoutes(createQuestionsController(services.questions)),
+    requireOwner,
+  );
   mount(
     owner,
     '/schedules',
@@ -266,20 +283,23 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
       createOverridesController(services.overrides),
     ),
   );
-  mount(owner, '/availability', availabilityRoutes(availability));
+  // The slot preview of the owner's own event types.
+  mount(owner, '/availability', availabilityRoutes(availability), requireOwner);
   mount(
     owner,
     '/global-rules',
     globalRulesRoutes(createGlobalRulesController(services.globalRules)),
+    requireOwner,
   );
   const linksController = createLinksController(services.singleUseLinks);
-  mount(owner, '/links', linksRoutes(linksController));
-  mount(owner, '/one-off-meetings', oneOffRoutes(linksController));
-  mount(owner, '/polls', pollsRoutes(createPollsController(services.polls)));
+  mount(owner, '/links', linksRoutes(linksController), requireOwner);
+  mount(owner, '/one-off-meetings', oneOffRoutes(linksController), requireOwner);
+  mount(owner, '/polls', pollsRoutes(createPollsController(services.polls)), requireOwner);
   mount(
     owner,
     '/share-snippets',
     shareSnippetsRoutes(createShareSnippetsController(services.shareSnippets)),
+    requireOwner,
   );
   mount(owner, '/holidays', holidaysRoutes(createHolidaysController(services.holidays)));
   mount(owner, '/vacations', vacationsRoutes(createVacationsController(services.vacations)));
@@ -290,6 +310,7 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
       createNotificationTemplatesController(services.notificationTemplates),
       limits.ownerTemplatePreviewUser,
     ),
+    requireOwner,
   );
   mount(owner, '/push', pushRoutes(services.push, limits.ownerPushTestUser));
   // Phase 10 M9: before `/email` so `/email/domains/*` is not taken for a message-log path.
@@ -303,6 +324,7 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
       rotateLimiter: limits.ownerDkimRotateUser,
       recentAuth,
     }),
+    requireOwner,
     requireAdmin,
   );
   mount(
@@ -313,6 +335,7 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
       resendLimiter: limits.ownerEmailResendUser,
       recentAuth,
     }),
+    requireOwner,
     requireAdmin,
   );
   mount(
@@ -325,7 +348,12 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
     '/calendar',
     ownerCalendarRoutes(createOwnerCalendarController(services.ownerCalendar)),
   );
-  mount(owner, '/bookings', ownerApprovalRoutes(approvalsController));
+  // Co-hosts read the bookings they host; acting on them and the CSV export stay the owner's.
+  // Both /bookings routers take the same guard: a mount's guard runs for every /bookings path.
+  const coHostReadsBookings = requireOwnerUnless(
+    (req) => req.method === 'GET' && req.path !== '/export.csv',
+  );
+  mount(owner, '/bookings', ownerApprovalRoutes(approvalsController), coHostReadsBookings);
   mount(
     owner,
     '/bookings',
@@ -338,6 +366,7 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
         clock,
       ),
     ),
+    coHostReadsBookings,
   );
   mount(
     owner,
@@ -354,6 +383,12 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
   if (fake !== undefined && deps.env.NODE_ENV !== 'production') {
     mount(owner, '/dev/fake-calendar', devFakeCalendarRoutes(fake));
   }
+  mount(
+    owner,
+    '/team',
+    teamRoutes(createTeamController(services.team), limits.ownerTeamInviteUser),
+    requireOwner,
+  );
   mount(owner, '/', profileRoutes(services.profile, limits.ownerUsernameCheckIp, views));
   mount(router, '/', owner);
   return router;

@@ -72,6 +72,18 @@ export const ErrorCode = {
   APPROVAL_EXPIRED: 'APPROVAL_EXPIRED',
   /** 410: a signed approve/decline link failed its check or was already used (M2). */
   LINK_INVALID: 'LINK_INVALID',
+
+  // Phase 13 — co-hosts
+  /** 410: a co-host invite is unknown, used, revoked or expired (deliberately never says which). */
+  INVITE_INVALID: 'INVITE_INVALID',
+  /** 409: this email already has an open invite from the owner (resend it instead). */
+  INVITE_PENDING: 'INVITE_PENDING',
+  /** 403: the Google account's email is not the address the invite was sent to. */
+  INVITE_EMAIL_MISMATCH: 'INVITE_EMAIL_MISMATCH',
+  /** 409: accepting an invite needs a signed-out browser ("log out first"). */
+  ALREADY_SIGNED_IN: 'ALREADY_SIGNED_IN',
+  /** 409: remove your co-hosts before deleting your account. */
+  ACCOUNT_HAS_TEAM_MEMBERS: 'ACCOUNT_HAS_TEAM_MEMBERS',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

@@ -4,6 +4,7 @@ import type { RequestHandler } from 'express';
 import {
   apiSuccess,
   forgotPasswordSchema,
+  inviteAcceptSchema,
   loginSchema,
   reauthSchema,
   resetPasswordSchema,
@@ -21,6 +22,7 @@ import { validate } from '../../middleware/validate';
 import type { BotGuard } from '../bookings/bot-guard';
 import { SIGNUP_BOT_SCOPE } from '../bookings/bot-guard';
 
+import type { AcceptInviteController } from './accept-invite.controller';
 import type { createAuthController } from './auth.controller';
 import type { createEmailVerificationController } from './email-verification.controller';
 import type { createPasswordResetController } from './password-reset.controller';
@@ -42,6 +44,8 @@ export interface AuthRouteDeps {
   passwordReset: ReturnType<typeof createPasswordResetController>;
   /** `/auth/google/*` (M6). */
   google: Router;
+  /** Phase 13 M0: `/auth/invites/:token` (co-host invite page data and acceptance). */
+  invites: AcceptInviteController;
   limiters: AuthLimiters;
   /** Multi-user: honeypot, timing and Turnstile on open sign-up (Phase 8 M2 guard). */
   botGuard: BotGuard;
@@ -69,6 +73,7 @@ export function authRoutes({
   emailVerification,
   passwordReset,
   google,
+  invites,
   limiters,
   botGuard,
 }: AuthRouteDeps): Router {
@@ -133,6 +138,16 @@ export function authRoutes({
     rateLimit(limiters.tokenIp, ipKey),
     validate({ body: resetPasswordSchema }),
     passwordReset.reset,
+  );
+  // Phase 13 M0: the token is the credential, so both share the per-IP token-use limit. Accepting
+  // starts a session, so it is a CSRF-protected POST like login and signup.
+  router.get('/invites/:token', rateLimit(limiters.tokenIp, ipKey), invites.preview);
+  router.post(
+    '/invites/:token/accept',
+    rateLimit(limiters.tokenIp, ipKey),
+    rateLimit(limiters.signupIp, ipKey),
+    validate({ body: inviteAcceptSchema }),
+    invites.accept,
   );
   mount(router, '/google', google);
   return router;

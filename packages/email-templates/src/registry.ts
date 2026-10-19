@@ -5,6 +5,7 @@ import type { z } from 'zod';
 
 import { formatLocalDate } from './format';
 import * as schemas from './schemas';
+import { AccountCoHostInvite } from './templates/account-co-host-invite';
 import { AccountEmailChange } from './templates/account-email-change';
 import { AccountEmailChangedNotice } from './templates/account-email-changed-notice';
 import { AccountHolidaysReview } from './templates/account-holidays-review';
@@ -174,6 +175,12 @@ export const registry = {
     schemas.accountPasswordChangedSchema,
     'ACCOUNT',
     () => 'Your password was changed',
+  ),
+  'account.co-host-invite': def(
+    AccountCoHostInvite,
+    schemas.accountCoHostInviteSchema,
+    'ACCOUNT',
+    (d) => `${d.inviterName} invited you to co-host on Schedulr`,
   ),
   'account.email-changed-notice': def(
     AccountEmailChangedNotice,

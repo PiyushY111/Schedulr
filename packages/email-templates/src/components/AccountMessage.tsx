@@ -12,10 +12,15 @@ export interface AccountMessageProps {
 }
 
 const MINUTES_PER_HOUR = 60;
+const HOURS_PER_DAY = 24;
 
+/** Whole days only past one day (a 24-hour link still reads "24 hours"). */
 function describeDuration(minutes: number): string {
   if (minutes % MINUTES_PER_HOUR !== 0) return `${String(minutes)} minutes`;
   const hours = minutes / MINUTES_PER_HOUR;
+  if (hours > HOURS_PER_DAY && hours % HOURS_PER_DAY === 0) {
+    return `${String(hours / HOURS_PER_DAY)} days`;
+  }
   return hours === 1 ? '1 hour' : `${String(hours)} hours`;
 }
 

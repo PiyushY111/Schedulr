@@ -97,8 +97,9 @@ export function createSessionRepository(prisma: Database): SessionRepository {
       return toRecord(await prisma.session.create({ data: session, select: withRole }));
     },
     async findActiveByTokenHash(tokenHash, window) {
+      // Phase 13: a removed co-host's sessions are revoked, and never resolve even if one is missed.
       const row = await prisma.session.findFirst({
-        where: { tokenHash, ...liveWhere(window) },
+        where: { tokenHash, ...liveWhere(window), user: { deactivatedAt: null } },
         select: withRole,
       });
       return row === null ? null : toRecord(row);

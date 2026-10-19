@@ -37,6 +37,7 @@ export function toMe(
       { isAdmin: user.isAdmin, email: user.email, emailVerified },
       adminEmails,
     ),
+    role: user.role,
   };
 }
 

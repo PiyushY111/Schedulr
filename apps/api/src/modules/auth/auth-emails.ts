@@ -1,6 +1,7 @@
 import type { Queue } from 'bullmq';
 
 import { enqueueAuthEmail } from '../../lib/auth-mail';
+import type { CoHostInviteEmail } from '../team/team.service';
 import type { VerificationService } from '../verification/verification.service';
 
 import type { UserRecord } from './user.repository';
@@ -59,6 +60,23 @@ export function createAuthEmails({ verification, emailQueue, webUrl }: AuthEmail
         to: previousEmail,
         data: { name: user.name, newEmail: user.email },
         dedupeId: eventId,
+      });
+    },
+
+    /**
+     * Phase 13 M0: the token sits in the path (`/auth/invite/<token>`); the page only reads the
+     * invite with it, and accepting is a POST. A resend has a new token, hence a new job id.
+     */
+    async sendCoHostInvite({ invite, token, inviterName }: CoHostInviteEmail): Promise<void> {
+      await enqueueAuthEmail(emailQueue, {
+        kind: 'co-host-invite',
+        to: invite.email,
+        data: {
+          name: invite.name ?? invite.email,
+          inviterName,
+          link: new URL(`/auth/invite/${token.token}`, webUrl).toString(),
+        },
+        dedupeId: `${invite.id}-${token.tokenHash.slice(0, 16)}`,
       });
     },
 
