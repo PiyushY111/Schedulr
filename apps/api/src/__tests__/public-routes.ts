@@ -42,6 +42,18 @@ export const PUBLIC_ROUTES = new Set([
   'GET /public/:username/:eventSlug',
   // Phase 12: first names of a group session's attendees, only for events that show them.
   'GET /public/:username/:eventSlug/attendees',
+  // Phase 12 M2: the owner's one-click approve/decline links. The token is the credential; GET
+  // only reads, POST needs the web origin; limited per token and per IP.
+  'GET /public/approvals/:token',
+  // Phase 12 M5: share assets — QR codes, link-preview images, meta (public, live events only;
+  // secret events are never described); rate limited per IP.
+  'GET /public/:username/:eventSlug/qr.svg',
+  'GET /public/:username/:eventSlug/qr.png',
+  'GET /public/:username/:eventSlug/og.png',
+  'GET /public/:username/og.png',
+  'GET /public/:username/:eventSlug/meta.json',
+  'GET /public/:username/meta.json',
+  'POST /public/approvals/:token',
   // Reminder unsubscribe (Phase 7 M6): the HMAC token is the credential; RFC 8058 one-click
   // POSTs come from mail providers without cookies, so no CSRF; rate limited per IP.
   'GET /email/unsubscribe/:token',

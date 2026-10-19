@@ -77,6 +77,11 @@ export const POLICIES = {
   /** Phase 10 M3: the built-in feedback page, by token hash and by IP. */
   publicFeedbackToken: policy('public-feedback-token', 10, 10 * MINUTE_MS, 'closed'),
   publicFeedbackIp: policy('public-feedback-ip', 30, 10 * MINUTE_MS, 'closed'),
+  /** Phase 12 M2: the owner's approve/decline links (per token, and per IP against guessing). */
+  publicApprovalToken: policy('public-approval-token', 10, 10 * MINUTE_MS, 'closed'),
+  publicApprovalIp: policy('public-approval-ip', 30, 10 * MINUTE_MS, 'closed'),
+  /** Phase 12 M5: QR codes, share images and meta (images are rendered once, then cached). */
+  publicShareIp: policy('public-share-ip', 60, MINUTE_MS, 'open'),
   /** Reserved for Phase 9 Google push callbacks (keyed by channel ID). */
   webhooksIn: policy('webhooks-in', 120, MINUTE_MS, 'closed'),
 

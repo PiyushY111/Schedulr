@@ -31,6 +31,8 @@ export interface EventTypeCardProps {
   onCreateLink: () => void;
   /** Phase 11 M6: 3–5 of this event's free times as one-click links for an email. */
   onShareTimes: () => void;
+  /** Phase 12 M5: link, QR code and embed snippet. */
+  onShareEmbed: () => void;
 }
 
 export function EventTypeCard({
@@ -41,6 +43,7 @@ export function EventTypeCard({
   onDelete,
   onCreateLink,
   onShareTimes,
+  onShareEmbed,
 }: EventTypeCardProps) {
   const { id, title, active, visibility, color, durations, bookingUrl } = eventType;
   return (
@@ -112,6 +115,7 @@ export function EventTypeCard({
             <DropdownMenuItem asChild>
               <Link to={`/app/event-types/${id}`}>Edit</Link>
             </DropdownMenuItem>
+            <DropdownMenuItem onSelect={onShareEmbed}>Share &amp; embed</DropdownMenuItem>
             <DropdownMenuItem onSelect={onDuplicate}>Duplicate</DropdownMenuItem>
             {active && (
               <DropdownMenuItem onSelect={onCreateLink}>Create single-use link</DropdownMenuItem>

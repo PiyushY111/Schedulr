@@ -5,5 +5,5 @@
     "types": ["@cloudflare/workers-types"],
     "noEmit": true
   },
-  "include": ["./**/*.ts", "../edge/csp-middleware.ts"]
+  "include": ["./**/*.ts", "../edge/csp-middleware.ts", "../edge/og-meta.ts"]
 }
