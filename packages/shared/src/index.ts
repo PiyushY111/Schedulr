@@ -19,6 +19,15 @@ export {
 export type { LoginInput, Me, ReauthInput, ResetPasswordInput, SignupInput } from './schemas/auth';
 export { USERNAME_MAX_LENGTH, USERNAME_MIN_LENGTH, usernameSchema } from './schemas/username';
 export {
+  COLLECTIVE_MIN_HOSTS,
+  EVENT_HOSTS_MAX,
+  eventHostSchema,
+  eventHostsSchema,
+  eventHostsUpdateSchema,
+  HOST_MODES,
+} from './schemas/event-hosts';
+export type { EventHost, EventHosts, EventHostsUpdate, HostMode } from './schemas/event-hosts';
+export {
   inviteAcceptSchema,
   invitePreviewSchema,
   TEAM_INVITE_TTL_DAYS,

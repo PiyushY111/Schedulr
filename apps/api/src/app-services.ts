@@ -127,6 +127,9 @@ import type { EventSettingsService } from './modules/event-types/event-settings.
 import { createEventTypeRepository } from './modules/event-types/event-types.repository';
 import { createEventTypeService } from './modules/event-types/event-types.service';
 import type { EventTypeService } from './modules/event-types/event-types.service';
+import { createHostsRepository } from './modules/event-types/hosts/hosts.repository';
+import { createHostsService } from './modules/event-types/hosts/hosts.service';
+import type { HostsService } from './modules/event-types/hosts/hosts.service';
 import { createFeedbackRepository } from './modules/feedback/feedback.repository';
 import type { FeedbackService } from './modules/feedback/feedback.service';
 import { createFeedbackService } from './modules/feedback/feedback.service';
@@ -235,6 +238,8 @@ export interface AppServices {
   overrides: OverrideService;
   eventTypes: EventTypeService;
   eventSettings: EventSettingsService;
+  /** Phase 13 M2: who hosts each event (collective events). */
+  eventHosts: HostsService;
   availability: AvailabilityService;
   /** Phase 9 M4: owner-wide scheduling rules. */
   globalRules: GlobalRuleService;
@@ -559,6 +564,7 @@ export function buildServices(deps: AppDeps): AppServices {
       logger,
       staleAfterMin: env.BUSY_STALE_AFTER_MIN,
     }),
+    logger,
     clock,
     assertInput: env.NODE_ENV !== 'production',
     globalRulesEnabled: env.GLOBAL_RULES_ENABLED,
@@ -923,6 +929,12 @@ export function buildServices(deps: AppDeps): AppServices {
       logger,
     }),
     acceptInvite,
+    eventHosts: createHostsService({
+      repository: createHostsRepository(prisma),
+      avatarUrl: (avatarId) => buildAvatarUrl(env.API_PUBLIC_URL, avatarId),
+      onAvailabilityChange,
+      logger,
+    }),
     profile: createProfileService({
       profiles,
       logger,

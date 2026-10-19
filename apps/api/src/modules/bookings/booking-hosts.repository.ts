@@ -10,6 +10,15 @@ import type { Database } from '../../lib/db';
 export const hostedBy = (userId: string) =>
   ({ hosts: { some: { userId } } }) satisfies Prisma.BookingWhereInput;
 
+/**
+ * Phase 13 M2: the bookings list and detail of `userId` — those they host, plus every booking of
+ * their own event types (an owner may set up a collective event without hosting it).
+ */
+export const managedBy = (userId: string) =>
+  ({
+    OR: [hostedBy(userId), { eventType: { ownerId: userId } }],
+  }) satisfies Prisma.BookingWhereInput;
+
 /** Works on the client or inside a booking transaction. */
 export function createBookingHostsRepository(prisma: Database | Prisma.TransactionClient) {
   return {

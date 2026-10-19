@@ -22,6 +22,7 @@ const row = (index: number, overrides: Partial<OwnerBookingRow> = {}): OwnerBook
   title: 'Intro',
   eventTypeId: 'evt-1',
   hostId: HOST,
+  hostIds: [HOST],
   hostName: 'Jane',
   username: 'jane',
   eventSlug: 'intro',

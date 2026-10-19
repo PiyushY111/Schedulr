@@ -58,6 +58,7 @@ const view = (overrides: Partial<EffectsView> = {}): EffectsView => ({
   hasDestination: false,
   calendarFailed: false,
   feedback: { mode: 'BUILTIN', url: null },
+  coHosts: [],
   ...overrides,
 });
 

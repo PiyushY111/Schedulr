@@ -21,6 +21,7 @@ const row = (overrides: Partial<OwnerBookingRow> = {}): OwnerBookingRow => ({
   title: 'Intro',
   eventTypeId: 'e1',
   hostId: HOST,
+  hostIds: [HOST],
   hostName: 'Jane',
   username: 'jane',
   eventSlug: 'intro',

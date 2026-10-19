@@ -5,7 +5,7 @@ import type { EventSettings } from '@scheduler/shared';
 import { DEFAULT_EVENT_SETTINGS } from '@scheduler/testing';
 
 import { ValidationError } from '../../../lib/errors';
-import type { EventSettingsRepository } from '../event-settings.repository';
+import type { EventSettingsRepository, SettingsContext } from '../event-settings.repository';
 import { createEventSettingsService } from '../event-settings.service';
 
 const OWNER = 'owner-id';
@@ -18,6 +18,7 @@ function serviceAt(now: string, ownerTimeZone: string) {
         settings: toSettingsRow(DEFAULT_EVENT_SETTINGS),
         ownerTimeZone,
         durations: [30],
+        kind: 'ONE_ON_ONE',
       }),
     replace: (_owner, _event, row) => Promise.resolve(row),
     scheduleExists: () => Promise.resolve(true),
@@ -83,13 +84,14 @@ describe('group seats (Phase 12)', () => {
     seats: { limit: 10, showAttendees: false },
   };
 
-  function serviceWith(durations: number[]) {
+  function serviceWith(durations: number[], kind: SettingsContext['kind'] = 'ONE_ON_ONE') {
     const repository: EventSettingsRepository = {
       find: () =>
         Promise.resolve({
           settings: toSettingsRow(DEFAULT_EVENT_SETTINGS),
           ownerTimeZone: 'UTC',
           durations,
+          kind,
         }),
       replace: (_owner, _event, row) => Promise.resolve(row),
       scheduleExists: () => Promise.resolve(true),
@@ -107,6 +109,12 @@ describe('group seats (Phase 12)', () => {
     await expect(serviceWith([30, 60]).replace(OWNER, EVENT, group)).rejects.toMatchObject({
       details: { body: { issues: [{ path: ['seats'] }] } },
     });
+  });
+
+  it('refuses seats on an event with several hosts (Phase 13)', async () => {
+    await expect(
+      serviceWith([60], 'COLLECTIVE').replace(OWNER, EVENT, group),
+    ).rejects.toMatchObject({ details: { body: { issues: [{ path: ['seats'] }] } } });
   });
 
   it('lets a multi-duration event stay one-on-one', async () => {

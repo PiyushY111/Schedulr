@@ -5,7 +5,7 @@ import type { ReminderScheduler, ReminderStore, SendEmail } from '@scheduler/ema
 import type { SendFollowUpPayload, SendReminderPayload } from '@scheduler/jobs';
 
 import type { Clock } from '../lib/clock';
-import { viewForAttendee } from '../mail/booking-email';
+import { viewForAttendee, viewForHost } from '../mail/booking-email';
 import { followUpEmailInput } from '../mail/follow-up-email';
 import { reminderEmailInput } from '../mail/reminder-email';
 import type { ReminderEmailSettings } from '../mail/reminder-email';
@@ -38,6 +38,17 @@ function inviteeCopies(view: EffectsView, jobId: string): { view: EffectsView; k
   }));
 }
 
+/** The organizer, then (Phase 13 M2) each co-host of a collective booking, as their own email. */
+function hostCopies(view: EffectsView, jobId: string): { view: EffectsView; key: string }[] {
+  return [
+    { view, key: jobId },
+    ...view.coHosts.map((host) => ({
+      view: viewForHost(view, host.userId),
+      key: `${jobId}_h${host.userId}`,
+    })),
+  ];
+}
+
 /**
  * `reminders` queue (Phase 7 M7). `send-reminder` revalidates the booking first: a job for a
  * moved or cancelled booking is stale (CANCELLED), one that runs after the start is MISSED.
@@ -58,7 +69,7 @@ export function createRemindersProcessor(deps: RemindersProcessorDeps): JobProce
       return { status: 'missed' };
     }
     const copies =
-      payload.audience === 'owner' ? [{ view, key: jobId }] : inviteeCopies(view, jobId);
+      payload.audience === 'owner' ? hostCopies(view, jobId) : inviteeCopies(view, jobId);
     const inputs = copies.flatMap((copy) => {
       const input = reminderEmailInput(
         copy.view,

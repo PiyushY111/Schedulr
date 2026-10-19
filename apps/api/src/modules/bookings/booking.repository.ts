@@ -22,6 +22,7 @@ import { createDurableHoldStore } from '../holds/durable.repository';
 import type { DurableHoldStore } from '../holds/durable.repository';
 
 import { translateBookingWriteError } from './booking-db-errors';
+import { createBookingHostsRepository } from './booking-hosts.repository';
 import { createGroupTx } from './group/group.repository';
 import type { GroupTx } from './group/group.repository';
 import { snapshotOf } from './location-snapshot';
@@ -61,7 +62,13 @@ export type { NewTokenRow } from './token-rows';
 export interface NewBooking {
   uid: string;
   eventTypeId: string;
+  /** The organizer (a trigger writes their booking_hosts row). */
   hostId: string;
+  /**
+   * Phase 13 M2: the other hosts of a collective booking; a HOST row each, in the same
+   * transaction (any of them busy → 23P01 → SLOT_TAKEN, the whole booking rolls back).
+   */
+  coHostIds?: readonly string[];
   start: EpochMs;
   end: EpochMs;
   durationMin: number;
@@ -248,7 +255,10 @@ export interface BookingRecord {
   durationMin: number;
   title: string;
   eventTypeId: string;
+  /** The organizer. */
   hostId: string;
+  /** Phase 13 M2: every host, the organizer included (their cached slots change with it). */
+  hostIds: string[];
   hostName: string;
   /** For the invitee's reschedule page (slots of the same event). */
   username: string;
@@ -358,8 +368,10 @@ export const recordSelect = {
   seatLimit: true,
   seatsTaken: true,
   approvalExpiresAt: true,
-  host: { select: { name: true, username: true } },
-  eventType: { select: { slug: true } },
+  host: { select: { name: true } },
+  // The public page is the event owner's (a collective booking's organizer may be a co-host).
+  eventType: { select: { slug: true, owner: { select: { username: true } } } },
+  hosts: { select: { userId: true } },
   attendees: {
     select: {
       id: true,
@@ -394,8 +406,9 @@ export const toRecord = (row: RecordRow): BookingRecord => ({
   title: row.title,
   eventTypeId: row.eventTypeId,
   hostId: row.hostId,
+  hostIds: row.hosts.map((host) => host.userId),
   hostName: row.host.name,
-  username: row.host.username,
+  username: row.eventType.owner.username,
   eventSlug: row.eventType.slug,
   inviteeTimeZone: row.inviteeTimeZone,
   location: snapshotOf(row.location),
@@ -583,11 +596,17 @@ export function createBookingRepository(prisma: Database, logger?: Logger) {
      * Phase 9: the owner-wide count rules (max per day/week, hours per day) are re-checked under
      * this same per-owner lock, so no separate `owner-rules` lock is needed.
      */
-    async withHostLock<T>(hostId: string, work: (tx: BookingTx) => Promise<T>): Promise<T> {
+    async withHostLock<T>(
+      hostIds: string | readonly string[],
+      work: (tx: BookingTx) => Promise<T>,
+    ): Promise<T> {
+      // Phase 13 M2: a collective booking holds every host's lock, always in the same (sorted)
+      // order, so two bookings sharing hosts can never deadlock.
+      const ids = [...new Set(typeof hostIds === 'string' ? [hostIds] : hostIds)].sort();
       try {
         return await prisma.$transaction(
           async (tx) => {
-            await lockHost(tx, hostId);
+            for (const id of ids) await lockHost(tx, id);
             return work(bookingTx(tx));
           },
           { timeout: TX_TIMEOUT_MS },
@@ -706,6 +725,7 @@ function bookingTx(tx: Prisma.TransactionClient): BookingTx {
         },
         select: { id: true },
       });
+      await createBookingHostsRepository(tx).addHosts(created.id, booking.coHostIds ?? []);
       return created;
     },
 

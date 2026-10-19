@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { fromIsoDate, toIsoDate } from '@scheduler/db';
-import type { EventVisibility, Prisma, WeekStart } from '@scheduler/db';
+import type { EventKind, EventVisibility, Prisma, WeekStart } from '@scheduler/db';
 import { fromDbInstant, toDbInstant } from '@scheduler/scheduling';
 import type { Interval } from '@scheduler/scheduling';
 import { parseStoredRule } from '@scheduler/shared';
@@ -20,6 +20,14 @@ export interface SlotEventType {
   /** Secret events may be booked inside focus blocks (Phase 9 M5). */
   secret: boolean;
   settings: SettingsRow;
+  /** Phase 13 M2. */
+  kind: EventKind;
+  /**
+   * Phase 13 M2: who must be free, the organizer first. `[ownerId]` for one-host events; for a
+   * COLLECTIVE event its active hosts (removed co-hosts left out), the owner first when listed.
+   * Empty: a collective event without hosts offers nothing.
+   */
+  hosts: readonly string[];
 }
 
 /** What the owner-wide rules stage needs (Phase 9 M5); dates are owner-local and inclusive. */
@@ -92,8 +100,17 @@ const EVENT_SELECT = {
   durations: true,
   defaultDuration: true,
   visibility: true,
+  kind: true,
   owner: { select: { weekStart: true } },
   settings: { select: SETTINGS_FIELDS },
+  hostAssignments: {
+    where: { active: true, user: { deactivatedAt: null } },
+    select: { userId: true },
+    orderBy: [
+      { createdAt: 'asc' },
+      { userId: 'asc' },
+    ] as Prisma.HostAssignmentOrderByWithRelationInput[],
+  },
 } as const;
 
 interface EventRow {
@@ -102,8 +119,17 @@ interface EventRow {
   durations: number[];
   defaultDuration: number;
   visibility: EventVisibility;
+  kind: EventKind;
   owner: { weekStart: WeekStart };
   settings: Parameters<typeof settingsRowOf>[0] | null;
+  hostAssignments: { userId: string }[];
+}
+
+/** Phase 13 M2: the organizer first — the owner when they host, else the first assigned host. */
+function hostsOf(row: EventRow): string[] {
+  if (row.kind !== 'COLLECTIVE') return [row.ownerId];
+  const ids = row.hostAssignments.map((host) => host.userId);
+  return ids.includes(row.ownerId) ? [row.ownerId, ...ids.filter((id) => id !== row.ownerId)] : ids;
 }
 
 /** The API always creates the settings row with the event; without it nothing is bookable. */
@@ -117,6 +143,8 @@ const toSlotEventType = (row: EventRow | null): SlotEventType | null =>
         weekStart: row.owner.weekStart,
         secret: row.visibility === 'SECRET',
         settings: settingsRowOf(row.settings),
+        kind: row.kind,
+        hosts: hostsOf(row),
       }
     : null;
 

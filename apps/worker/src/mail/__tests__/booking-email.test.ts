@@ -52,6 +52,7 @@ const view: EffectsView = {
   hasDestination: false,
   calendarFailed: false,
   feedback: { mode: 'BUILTIN', url: null },
+  coHosts: [],
 };
 const settings = { webUrl: 'https://app.test', senderName: 'Schedulr' };
 const calendar = { method: 'REQUEST' as const, ics: 'BEGIN:VCALENDAR' };

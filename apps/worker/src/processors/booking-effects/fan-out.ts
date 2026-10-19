@@ -192,6 +192,11 @@ export async function fanOut(
   if (view.seatLimit === null && view.ownerChannels[PUSH_KIND[type]].email) {
     await sinks.email({ ...base, audience: 'owner', to: view.hostEmail });
   }
+  // Phase 13 M2: each co-host of a collective booking, by their own preferences.
+  for (const host of view.coHosts) {
+    if (!host.channels[PUSH_KIND[type]].email) continue;
+    await sinks.email({ ...base, audience: 'owner', to: host.email, hostUserId: host.userId });
+  }
   for (const guest of rest.filter((attendee) => attendee.isGuest)) {
     await sinks.email({ ...base, audience: 'guest', to: guest.email });
   }
@@ -200,6 +205,8 @@ export async function fanOut(
       ? parsed.data.previousBookingId
       : undefined;
   await sinks.reminders(reminderEffectOf(type, view.id, previousBookingId));
-  await sinks.push?.({ userId: view.hostId, kind: PUSH_KIND[type], bookingId: view.id });
-  await sinks.invalidate(view.hostId, row.id);
+  for (const userId of [view.hostId, ...view.coHosts.map((host) => host.userId)]) {
+    await sinks.push?.({ userId, kind: PUSH_KIND[type], bookingId: view.id });
+    await sinks.invalidate(userId, row.id);
+  }
 }

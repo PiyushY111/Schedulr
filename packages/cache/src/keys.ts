@@ -3,7 +3,8 @@ export const availabilityVersionKey = (ownerId: string): string => `avail:ver:${
 
 export interface SlotsCacheKeyParts {
   ownerId: string;
-  version: number;
+  /** The owner's version; Phase 13 collective events: every host's, joined (`3.0.12`). */
+  version: number | string;
   eventTypeId: string;
   duration: number;
   /** Canonical zone name, so one zone never makes two entries. */

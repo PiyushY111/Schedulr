@@ -63,6 +63,24 @@ export function viewForAttendee(
   };
 }
 
+/**
+ * Phase 13 M2: the owner-side view as a collective booking's co-host reads it: their own name,
+ * address, zone and time format in the host fields (the organizer's otherwise). Unknown host:
+ * the view as it is.
+ */
+export function viewForHost(view: EffectsView, userId: string): EffectsView {
+  const host = view.coHosts.find((candidate) => candidate.userId === userId);
+  if (host === undefined) return view;
+  return {
+    ...view,
+    hostName: host.name,
+    hostEmail: host.email,
+    hostTimeZone: host.timeZone,
+    hostTimeFormat: host.timeFormat,
+    ownerChannels: host.channels,
+  };
+}
+
 export const inviteeOf = (view: EffectsView) =>
   view.attendees.find((attendee) => !attendee.isGuest) ?? view.attendees[0];
 

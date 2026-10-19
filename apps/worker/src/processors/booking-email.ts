@@ -8,7 +8,12 @@ import { resolveLocation } from '@scheduler/shared';
 import type { TokenCipher } from '@scheduler/shared/crypto';
 
 import type { Clock } from '../lib/clock';
-import { bookingEmailInput, STALE_ON_CANCEL, viewForAttendee } from '../mail/booking-email';
+import {
+  bookingEmailInput,
+  STALE_ON_CANCEL,
+  viewForAttendee,
+  viewForHost,
+} from '../mail/booking-email';
 import type { WorkerContext } from '../worker-factory';
 
 import type { BookingEffectsRepository, EffectsView } from './booking-effects/repository';
@@ -125,9 +130,11 @@ function calendarFor(deps: BookingEmailDeps, view: EffectsView, manageUrl: strin
  */
 async function personalisedWith(
   repository: BookingEmailDeps['repository'],
-  session: EffectsView,
+  loaded: EffectsView,
   payload: BookingEmailPayload,
 ): Promise<EffectsView> {
+  const session =
+    payload.hostUserId === undefined ? loaded : viewForHost(loaded, payload.hostUserId);
   if (payload.attendeeId === undefined) return session;
   const view = viewForAttendee(session, payload.attendeeId, {
     ownStatus: payload.audience === 'attendee',

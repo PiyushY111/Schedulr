@@ -171,6 +171,11 @@ export const bookingEmailSchema = z.strictObject({
   previousBookingId: z.uuid().optional(),
   /** Phase 12 M2 request-declined: nobody answered in time (else the host declined). */
   expired: z.boolean().optional(),
+  /**
+   * Phase 13 M2: audience `owner`, to a collective booking's co-host (not the organizer): the
+   * email is written for them (their name, zone and time format).
+   */
+  hostUserId: z.uuid().optional(),
 });
 export type BookingEmailPayload = z.infer<typeof bookingEmailSchema>;
 
@@ -178,7 +183,16 @@ export type BookingEmailPayload = z.infer<typeof bookingEmailSchema>;
 const jobId = (...parts: (string | number)[]) => parts.join('_');
 
 export const bookingJobIds = {
-  email: ({ kind, audience, bookingId, version, to, resend, attendeeId }: BookingEmailPayload) =>
+  email: ({
+    kind,
+    audience,
+    bookingId,
+    version,
+    to,
+    resend,
+    attendeeId,
+    hostUserId,
+  }: BookingEmailPayload) =>
     jobId(
       'mail',
       kind,
@@ -188,6 +202,7 @@ export const bookingJobIds = {
       audience === 'guest' ? to.replace(/[^\w.-]/g, '-') : '',
       ...(resend === undefined ? [] : [`r${String(resend)}`]),
       ...(attendeeId === undefined ? [] : [`a${attendeeId}`]),
+      ...(hostUserId === undefined ? [] : [`h${hostUserId}`]),
     ),
   invalidate: (hostId: string, eventId: string) => jobId('inv', hostId, eventId),
   /** Coalesces nudges: one queued relay run at a time. */

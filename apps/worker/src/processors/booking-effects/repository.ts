@@ -83,6 +83,21 @@ export interface EffectsView {
   calendarFailed: boolean;
   /** Phase 10 M3 (D3): where the follow-up's feedback link goes. */
   feedback: { mode: 'BUILTIN' | 'EXTERNAL'; url: string | null };
+  /**
+   * Phase 13 M2: a collective booking's other hosts (the organizer is `host*`). They are invited
+   * to the organizer's Google event and get the owner-side emails and reminders themselves.
+   */
+  coHosts: EffectsHost[];
+}
+
+/** Phase 13 M2: one non-organizer host, as their own emails need them. */
+export interface EffectsHost {
+  userId: string;
+  name: string;
+  email: string;
+  timeZone: string;
+  timeFormat: 'H12' | 'H24';
+  channels: NotificationChannels;
 }
 
 export interface EffectsAttendee {
@@ -127,7 +142,6 @@ const viewSelect = {
       name: true,
       email: true,
       timeZone: true,
-      username: true,
       timeFormat: true,
       notificationPreference: { select: { channels: true } },
     },
@@ -138,8 +152,26 @@ const viewSelect = {
   eventType: {
     select: {
       slug: true,
+      // The public page (rebook, reschedule links) is the event owner's, never a co-host's.
+      owner: { select: { username: true } },
       settings: { select: { feedbackMode: true, feedbackUrl: true, showAttendees: true } },
     },
+  },
+  hosts: {
+    where: { role: 'HOST' },
+    select: {
+      user: {
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          timeZone: true,
+          timeFormat: true,
+          notificationPreference: { select: { channels: true } },
+        },
+      },
+    },
+    orderBy: { createdAt: 'asc' },
   },
   rescheduledFrom: { select: { startUtc: true, endUtc: true } },
   attendees: {
@@ -240,7 +272,7 @@ export function createBookingEffectsRepository(prisma: Database, clock: Clock = 
         cancelReason: row.cancelReason,
         cancelledBy:
           row.cancelledBy === 'owner' || row.cancelledBy === 'invitee' ? row.cancelledBy : null,
-        hostUsername: row.host.username,
+        hostUsername: row.eventType.owner.username,
         hostTimeFormat: row.host.timeFormat,
         ownerChannels: parseStoredChannels(row.host.notificationPreference?.channels ?? null),
         eventSlug: row.eventType.slug,
@@ -269,6 +301,14 @@ export function createBookingEffectsRepository(prisma: Database, clock: Clock = 
           mode: row.eventType.settings?.feedbackMode ?? 'BUILTIN',
           url: row.eventType.settings?.feedbackUrl ?? null,
         },
+        coHosts: row.hosts.map(({ user }) => ({
+          userId: user.id,
+          name: user.name,
+          email: user.email,
+          timeZone: user.timeZone,
+          timeFormat: user.timeFormat,
+          channels: parseStoredChannels(user.notificationPreference?.channels ?? null),
+        })),
       };
     },
 

@@ -40,6 +40,7 @@ import { createEventSettingsController } from './modules/event-types/event-setti
 import { createEventTypesController } from './modules/event-types/event-types.controller';
 import { createEventTypeViews } from './modules/event-types/event-types.mapper';
 import { eventTypesRoutes } from './modules/event-types/event-types.routes';
+import { eventHostsRoutes } from './modules/event-types/hosts/hosts.routes';
 import { feedbackRoutes } from './modules/feedback/feedback.routes';
 import { createGlobalRulesController } from './modules/global-rules/global-rules.controller';
 import { globalRulesRoutes } from './modules/global-rules/global-rules.routes';
@@ -275,6 +276,7 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
     questionsRoutes(createQuestionsController(services.questions)),
     requireOwner,
   );
+  mount(owner, '/event-types', eventHostsRoutes(services.eventHosts), requireOwner);
   mount(
     owner,
     '/schedules',

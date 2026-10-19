@@ -47,8 +47,16 @@ export function createEventSettingsService({
   async function check(
     ownerId: string,
     input: EventSettings,
-    { ownerTimeZone, durations }: { ownerTimeZone: string; durations: readonly number[] },
+    {
+      ownerTimeZone,
+      durations,
+      kind,
+    }: { ownerTimeZone: string; durations: readonly number[]; kind: string },
   ) {
+    // Phase 13: collective + group seats is out of scope (BUILD_PLAN).
+    if (input.seats !== null && (kind === 'COLLECTIVE' || kind === 'ROUND_ROBIN')) {
+      throw fieldError(['seats'], 'An event with several hosts cannot have seats');
+    }
     if (input.seats !== null && durations.length > 1) {
       throw fieldError(['seats'], 'A group event offers one duration: remove the others first');
     }

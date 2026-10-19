@@ -92,7 +92,8 @@ export interface TeamRepository {
    */
   acceptInvite(input: AcceptInviteInput): Promise<UserRecord>;
   /**
-   * Soft removal: marks the co-host deactivated and voids their emailed tokens. Null when
+   * Soft removal: marks the co-host deactivated, voids their emailed tokens and deactivates
+   * their host assignments (they leave every event's host list). Null when
    * `userId` is not an active co-host of `ownerId`.
    */
   deactivateCoHost(ownerId: string, userId: string, at: Date): Promise<{ id: string } | null>;
@@ -229,6 +230,8 @@ export function createTeamRepository(prisma: Database): TeamRepository {
           where: { userId, usedAt: null },
           data: { usedAt: at },
         });
+        // Phase 13 M2: out of every event they host (kept, inactive, for history).
+        await tx.hostAssignment.updateMany({ where: { userId }, data: { active: false } });
         return row;
       }),
   };

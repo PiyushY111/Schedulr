@@ -10,8 +10,11 @@ export const DURATION_MAX = 720;
 export const DURATIONS_MAX_COUNT = 6;
 export const EVENT_VISIBILITIES = ['PUBLIC', 'SECRET'] as const;
 export const DEFAULT_EVENT_COLOR = '#2563eb';
-/** Phase 12: GROUP follows `settings.seats` (saving seats makes the event GROUP). */
-export const EVENT_KINDS = ['ONE_ON_ONE', 'GROUP'] as const;
+/**
+ * Phase 12: GROUP follows `settings.seats` (saving seats makes the event GROUP). Phase 13: the
+ * multi-host kinds are set through `PUT /event-types/:id/hosts`.
+ */
+export const EVENT_KINDS = ['ONE_ON_ONE', 'GROUP', 'COLLECTIVE', 'ROUND_ROBIN'] as const;
 /** Upper bound for a reorder request; far above any real owner's event count. */
 export const MAX_EVENT_TYPES = 500;
 

@@ -166,6 +166,8 @@ export function draftEventType(ownerId: string, durationMin: number): SlotEventT
     defaultDuration: durationMin,
     weekStart: 'MONDAY',
     secret: false,
+    kind: 'ONE_OFF',
+    hosts: [ownerId],
     settings: {
       bufferBeforeMin: 0,
       bufferAfterMin: 0,

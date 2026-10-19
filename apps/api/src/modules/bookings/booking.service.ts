@@ -44,6 +44,7 @@ import type {
 } from './booking.repository';
 import type { BotGuard } from './bot-guard';
 import { disabledBotGuard } from './bot-guard';
+import { hostPlanOf } from './collective/host-plan';
 import { confirmationOf, icsUrlOf, manageUrlOf } from './confirmation';
 import type { BookingLinks } from './confirmation';
 import {
@@ -249,10 +250,12 @@ export function createBookingService(deps: BookingServiceDeps) {
               },
             ],
     );
+    const plan = hostPlanOf(context.eventType);
     return {
       uid: ids.uid,
       eventTypeId: context.eventType.id,
-      hostId: context.eventType.ownerId,
+      hostId: plan.organizerId,
+      coHostIds: plan.coHostIds,
       start,
       end: start + request.durationMin * MINUTE_MS,
       durationMin: request.durationMin,
@@ -314,8 +317,17 @@ export function createBookingService(deps: BookingServiceDeps) {
     return linkGone(state === 'active' ? 'used' : state);
   }
 
-  async function afterCommit(hostId: string, request: BookingRequest, holdSession: string | null) {
-    await deps.onAvailabilityChange(hostId);
+  /** Every host's cached slots change (Phase 13 M2: all of a collective booking's hosts). */
+  async function invalidateAll(hostIds: readonly string[]) {
+    for (const hostId of hostIds) await deps.onAvailabilityChange(hostId);
+  }
+
+  async function afterCommit(
+    hostIds: readonly string[],
+    request: BookingRequest,
+    holdSession: string | null,
+  ) {
+    await invalidateAll(hostIds);
     if (request.holdId !== undefined && holdSession !== null)
       await deps.releaseHold(request.holdId, holdSession);
     await deps.afterCommit?.();
@@ -377,6 +389,7 @@ export function createBookingService(deps: BookingServiceDeps) {
     const approvalExpiresAt = approvalExpiryOf(eventType.settings, deps.clock.now());
     const approval = approvalExpiresAt === null ? null : newApprovalTokens(approvalExpiresAt);
     let requested: ApprovalTarget | null = null;
+    const plan = hostPlanOf(eventType);
     const google = await availability.busyAround(eventType, start, request.durationMin);
     // A snippet link turns its own hold (when the owner held the times) into the booking.
     const holdRef: HoldRef | undefined =
@@ -384,7 +397,7 @@ export function createBookingService(deps: BookingServiceDeps) {
         ? consumeHold
         : { source: 'SNIPPET', sourceId: snippet.id, optionRef: String(snippet.index) };
     try {
-      requested = await bookings.withHostLock(eventType.ownerId, async (tx) => {
+      requested = await bookings.withHostLock(plan.lockIds, async (tx) => {
         const now = deps.clock.now();
         const consumed =
           holdRef === undefined ? null : await tx.holds.findActive(eventType.ownerId, holdRef, now);
@@ -450,7 +463,7 @@ export function createBookingService(deps: BookingServiceDeps) {
         }
         await announceBooking(tx, deps.cipher, {
           bookingId: id,
-          hostId: eventType.ownerId,
+          hostId: plan.organizerId,
           joined,
           links: tokens.raw,
           request:
@@ -490,7 +503,7 @@ export function createBookingService(deps: BookingServiceDeps) {
       icsUrl: icsUrlOf(deps.links, uid, tokens.raw.ics),
     });
     await idempotency.remember(key.data, confirmation);
-    await afterCommit(eventType.ownerId, request, holdSession);
+    await afterCommit(plan.lockIds, request, holdSession);
     if (requested !== null && approvalExpiresAt !== null)
       await deps.approvalJobs?.schedule(requested, approvalExpiresAt);
     return confirmation;
@@ -527,12 +540,13 @@ export function createBookingService(deps: BookingServiceDeps) {
       const end = start + durationMin * MINUTE_MS;
       const tokens = newTokens(end);
       const uid = newBookingUid();
+      const plan = hostPlanOf(eventType);
       const google = await availability.busyAround(eventType, start, durationMin);
       const guestNames = Object.fromEntries(
         command.guests.map((guest) => [guest.email, guest.name] as const),
       );
       try {
-        await bookings.withHostLock(ownerId, async (tx) => {
+        await bookings.withHostLock(plan.lockIds, async (tx) => {
           const now = deps.clock.now();
           await command.before?.(tx);
           const consumed =
@@ -548,7 +562,8 @@ export function createBookingService(deps: BookingServiceDeps) {
           const { id } = await tx.insert({
             uid,
             eventTypeId: eventType.id,
-            hostId: ownerId,
+            hostId: plan.organizerId,
+            coHostIds: plan.coHostIds,
             start,
             end,
             durationMin,
@@ -569,7 +584,7 @@ export function createBookingService(deps: BookingServiceDeps) {
           await command.after?.(tx, id, now);
           await tx.outbox('booking.created', {
             bookingId: id,
-            hostId: ownerId,
+            hostId: plan.organizerId,
             version: 1,
             links: encryptLinks(deps.cipher, id, tokens.raw),
           });
@@ -587,7 +602,7 @@ export function createBookingService(deps: BookingServiceDeps) {
 
       const stored = await bookings.findByIdempotencyKey(command.idempotencyKey);
       if (stored === null) throw new Error('A committed booking was not found by its key');
-      await deps.onAvailabilityChange(ownerId);
+      await invalidateAll(plan.lockIds);
       await deps.afterCommit?.();
       return confirmationOf(stored, {
         manageUrl: manageUrlOf(deps.links, tokens.raw.manage),
@@ -673,9 +688,10 @@ export function createBookingService(deps: BookingServiceDeps) {
       const start = fromIsoUtc(request.startUtc);
       const tokens = newTokens(start + request.durationMin * MINUTE_MS);
       const uid = newBookingUid();
+      const plan = hostPlanOf(eventType);
       try {
         const google = await availability.busyAround(eventType, start, request.durationMin);
-        await bookings.withHostLock(ownerId, async (tx) => {
+        await bookings.withHostLock(plan.lockIds, async (tx) => {
           // "Book anyway" skips the checks; the database still refuses another booking's time.
           const checkSlot = async (): Promise<SlotCheck> => {
             if (override) return 'ok';
@@ -714,7 +730,7 @@ export function createBookingService(deps: BookingServiceDeps) {
           const { id } = await tx.insert(row);
           await tx.outbox('booking.created', {
             bookingId: id,
-            hostId: ownerId,
+            hostId: plan.organizerId,
             version: 1,
             links: encryptLinks(deps.cipher, id, tokens.raw),
           });
@@ -741,7 +757,7 @@ export function createBookingService(deps: BookingServiceDeps) {
         icsUrl: icsUrlOf(deps.links, uid, tokens.raw.ics),
       });
       await idempotency.remember(key.data, confirmation);
-      await afterCommit(ownerId, request, null);
+      await afterCommit(plan.lockIds, request, null);
       return confirmation;
     },
   };

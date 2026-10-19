@@ -1,5 +1,5 @@
 import { fromIsoDate, toIsoDate } from '@scheduler/db';
-import type { EventTypeSettings, Prisma } from '@scheduler/db';
+import type { EventKind, EventTypeSettings, Prisma } from '@scheduler/db';
 import type { SettingsRow } from '@scheduler/shared';
 
 import type { Database } from '../../lib/db';
@@ -78,6 +78,8 @@ export interface SettingsContext {
   ownerTimeZone: string;
   /** Phase 12: a group event offers exactly one. */
   durations: number[];
+  /** Phase 13: multi-host events cannot have seats. */
+  kind: EventKind;
 }
 
 /** Scoped by owner; a deleted event type has no settings to read or write. */
@@ -97,6 +99,7 @@ export function createEventSettingsRepository(
         where: { id: eventTypeId, ownerId, ...LIVE },
         select: {
           durations: true,
+          kind: true,
           settings: { select: SETTINGS_FIELDS },
           owner: { select: { timeZone: true } },
         },
@@ -107,6 +110,7 @@ export function createEventSettingsRepository(
         settings: settingsRowOf(settings),
         ownerTimeZone: found.owner.timeZone,
         durations: found.durations,
+        kind: found.kind,
       };
     },
 
@@ -119,8 +123,9 @@ export function createEventSettingsRepository(
             data: settingsColumnsOf(row),
           });
           if (count === 0) return null;
-          await tx.eventType.update({
-            where: { id: eventTypeId },
+          // Phase 13: multi-host kinds are set by the hosts endpoint, never by seats.
+          await tx.eventType.updateMany({
+            where: { id: eventTypeId, kind: { in: ['ONE_ON_ONE', 'GROUP'] } },
             data: { kind: row.seatLimit === null ? 'ONE_ON_ONE' : 'GROUP' },
           });
           const saved = await tx.eventTypeSettings.findUniqueOrThrow({

@@ -40,6 +40,8 @@ const EVENT: SlotEventType = {
   defaultDuration: 60,
   weekStart: 'MONDAY',
   secret: false,
+  kind: 'ONE_ON_ONE',
+  hosts: [OWNER],
   settings: {} as SlotEventType['settings'],
 };
 

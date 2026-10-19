@@ -53,9 +53,11 @@ export function calendarSnapshotOf(view: EffectsView, version: number): Calendar
       start: view.start,
       end: view.end,
       timeZone: view.hostTimeZone,
+      // Phase 13 M2 (D3): one event on the organizer's calendar; co-hosts are invited to it, so
+      // it reaches their own calendars through Google.
       attendees:
         group?.attendees ??
-        [invitee, ...others]
+        [invitee, ...others, ...view.coHosts]
           .filter((attendee) => attendee !== undefined)
           .map(({ name, email }) => ({ email, displayName: name.slice(0, 200) })),
       location: view.location.location?.kind === 'google_meet' ? null : where.text.slice(0, 1024),

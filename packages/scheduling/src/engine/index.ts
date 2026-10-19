@@ -1,6 +1,7 @@
 export * from './types';
 export * from './errors';
 export * from './compute-slots';
+export * from './multi-host/collective';
 export * from './group-by-local-date';
 export * from './schemas';
 export { expandWorkingHours } from './stages/expand-working-hours';

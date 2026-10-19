@@ -71,6 +71,12 @@ export function createBusyRepository(prisma: Database) {
         },
       }),
 
+    /** Phase 13: the user has a Google connection that needs reconnecting (busy time unknown). */
+    hasBrokenConnection: async (userId: string): Promise<boolean> =>
+      (await prisma.calendarConnection.count({
+        where: { userId, status: { not: 'ACTIVE' } },
+      })) > 0,
+
     /** Blocks overlapping `range` (see `blocksInQuery`). */
     blocksIn: (calendarIds: readonly string[], range: Interval): Promise<BusyBlockRow[]> =>
       calendarIds.length === 0

@@ -6,7 +6,7 @@ import type { BookingTab } from '@scheduler/shared';
 
 import type { Database } from '../../lib/db';
 
-import { hostedBy } from './booking-hosts.repository';
+import { managedBy } from './booking-hosts.repository';
 import { recordSelect, toRecord } from './booking.repository';
 import type { BookingRecord } from './booking.repository';
 import type { BookingCursor } from './cursor';
@@ -139,8 +139,9 @@ function filterWhere({
           ],
         };
   return {
-    // Phase 13 M1: every booking the user hosts, organizer or not.
-    ...hostedBy(hostId),
+    // Phase 13: every booking the user hosts, or of their own event types. Under AND: the
+    // search below has its own OR, which must never replace this one.
+    AND: [managedBy(hostId), search],
     ...(eventTypeId === undefined ? {} : { eventTypeId }),
     ...(range === undefined
       ? {}
@@ -148,7 +149,6 @@ function filterWhere({
     ...(needsAttention === undefined
       ? {}
       : { needsAttention: needsAttention ? { not: null } : null }),
-    ...search,
   };
 }
 
@@ -225,7 +225,7 @@ export function createOwnerBookingRepository(prisma: Database) {
 
     async findByUid(hostId: string, uid: string): Promise<OwnerBookingRow | null> {
       const row = await prisma.booking.findFirst({
-        where: { ...hostedBy(hostId), uid },
+        where: { ...managedBy(hostId), uid },
         select: ownerSelect,
       });
       return row === null ? null : toOwnerRow(row);
@@ -297,7 +297,7 @@ export function createOwnerBookingRepository(prisma: Database) {
     attentionCount: (hostId: string): Promise<number> =>
       prisma.booking.count({
         where: {
-          ...hostedBy(hostId),
+          ...managedBy(hostId),
           status: { in: ['PENDING', 'CONFIRMED'] },
           needsAttention: { not: null },
         },

@@ -27,6 +27,7 @@ import { forAttendee } from './booking.repository';
 import type { BookingRecord, NewBooking, StoredConfirmation } from './booking.repository';
 import { encryptLinks, newTokens } from './booking.service';
 import type { BookingServiceDeps } from './booking.service';
+import { hostPlanOf } from './collective/host-plan';
 import { confirmationOf, icsUrlOf, locationViewOf, manageUrlOf } from './confirmation';
 import {
   alreadyJoined,
@@ -199,8 +200,9 @@ export function createManageService(deps: ManageServiceDeps) {
     );
   }
 
-  async function changed(hostId: string) {
-    await deps.onAvailabilityChange(hostId);
+  /** Phase 13 M2: every host of the booking (and whoever else is named) sees new slots. */
+  async function changed(...hostIds: (string | readonly string[])[]) {
+    for (const hostId of new Set(hostIds.flat())) await deps.onAvailabilityChange(hostId);
     await deps.afterCommit?.();
   }
 
@@ -236,11 +238,11 @@ export function createManageService(deps: ManageServiceDeps) {
         version: current.version + 1,
         cancelledBy: by,
       });
-      return 'cancelled' as const;
+      return { hostIds: current.hostIds };
     });
-    if (outcome === 'cancelled') {
+    if (outcome !== 'unchanged') {
       await deps.approvalJobs?.cancel({ bookingId });
-      await changed(hostId);
+      await changed(hostId, outcome.hostIds);
     }
     const after = await bookings.findById(bookingId);
     if (after === null) throw notFound();
@@ -482,8 +484,10 @@ export function createManageService(deps: ManageServiceDeps) {
       const google = await availability.busyAround(eventType, start, durationMin);
       // Phase 11 M2/M3: a booking made through a single-use link keeps the link's dates (D3).
       const linkScope = await linkScopeOf(record);
+      // Phase 13 M2: the same organizer (one Google event per chain); the event's hosts now.
+      const plan = hostPlanOf(eventType, record.hostId);
       try {
-        await bookings.withHostLock(record.hostId, async (tx) => {
+        await bookings.withHostLock([...plan.lockIds, ...record.hostIds], async (tx) => {
           const current = await tx.lockBooking(record.id);
           if (current === null) throw notFound();
           if (current.status === 'RESCHEDULED') throw alreadyRescheduled();
@@ -498,13 +502,14 @@ export function createManageService(deps: ManageServiceDeps) {
           });
           if (outcome !== 'ok') throw refusalFor(outcome);
           await tx.revokeTokens(current.id, ['MANAGE', 'ICS'], now);
-          const { id } = await tx.insert(
-            rescheduledRow(
+          const { id } = await tx.insert({
+            ...rescheduledRow(
               current,
               { start, durationMin, timeZone: parsed.data.timeZone },
               { uid, key: key.data, hash, tokens: tokens.rows },
             ),
-          );
+            coHostIds: plan.coHostIds,
+          });
           await tx.outbox('booking.rescheduled', {
             bookingId: id,
             previousBookingId: current.id,
@@ -539,7 +544,7 @@ export function createManageService(deps: ManageServiceDeps) {
         icsUrl: icsUrlOf(deps.links, uid, tokens.raw.ics),
       });
       await idempotency.remember(key.data, confirmation);
-      await changed(record.hostId);
+      await changed(record.hostIds, plan.lockIds);
       return confirmation;
     },
   };

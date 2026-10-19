@@ -97,11 +97,13 @@ model User {
   createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  teamOwner    User?         @relation("TeamMembers", fields: [teamOwnerId], references: [id], onDelete: SetNull)
-  coHosts      User[]        @relation("TeamMembers")
-  teamInvites  TeamInvite[]
+  teamOwner       User?            @relation("TeamMembers", fields: [teamOwnerId], references: [id], onDelete: SetNull)
+  coHosts         User[]           @relation("TeamMembers")
+  teamInvites     TeamInvite[]
   /// Phase 13 M1: every booking this user hosts (organizer or not).
-  bookingHosts BookingHost[]
+  bookingHosts    BookingHost[]
+  /// Phase 13 M2: the multi-host events this user is assigned to.
+  hostAssignments HostAssignment[]
 
   sessions               Session[]
   verificationTokens     VerificationToken[]
@@ -192,11 +194,15 @@ model TeamInvite {
 // Wall-clock data (weekday + minutes, dates) is stored as-is with the schedule's IANA zone.
 
 enum EventKind {
-  ONE_ON_ONE // COLLECTIVE / ROUND_ROBIN (Phase 13)
+  ONE_ON_ONE
   /// Phase 11 (D1): the hidden event type behind a one-off meeting or a poll.
   ONE_OFF
   /// Phase 12: one session booking per slot, up to `seatLimit` attendees.
   GROUP
+  /// Phase 13 M2: every assigned host attends; slots are the intersection of their availability.
+  COLLECTIVE
+  /// Phase 13 M3: one assigned host per booking, picked by priority → weight → recency.
+  ROUND_ROBIN
 
   @@map("event_kind")
 }
@@ -255,6 +261,8 @@ model EventType {
   createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  /// Phase 13 M2: who hosts this event (COLLECTIVE / ROUND_ROBIN).
+  hostAssignments       HostAssignment[]
   owner                 User                   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   settings              EventTypeSettings?
   questions             Question[]
@@ -772,6 +780,28 @@ model VacationPeriod {
 
   @@index([ownerId, startDate, endDate])
   @@map("vacation_periods")
+}
+
+/// Phase 13 M2: a host of a COLLECTIVE or ROUND_ROBIN event (the owner or one of their
+/// co-hosts). `priority` and `weight` drive round-robin assignment (M3); collective ignores them.
+/// A removed co-host's assignments go inactive (M0 deactivation) rather than disappear.
+model HostAssignment {
+  eventTypeId    String    @map("event_type_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  /// 1 (high) … 3 (low); M3 tries higher priorities first.
+  priority       Int       @default(2)
+  /// Relative share of round-robin bookings (M3).
+  weight         Int       @default(100)
+  lastAssignedAt DateTime? @map("last_assigned_at") @db.Timestamptz(3)
+  active         Boolean   @default(true)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  eventType EventType @relation(fields: [eventTypeId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([eventTypeId, userId])
+  @@index([userId])
+  @@map("host_assignments")
 }
 
 /// Phase 13 M1.

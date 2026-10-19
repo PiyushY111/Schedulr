@@ -29,6 +29,7 @@ import {
 } from './form-model.ts';
 import type { DetailsInput, DetailsOutput, EditorTab } from './form-model.ts';
 import { DetailsTab } from './tabs/details-tab.tsx';
+import { HostsTab } from './tabs/hosts-tab.tsx';
 import { InviteeOptionsTab } from './tabs/invitee-options-tab.tsx';
 import { LimitsTab } from './tabs/limits-tab.tsx';
 import { NotificationsTab } from './tabs/notifications-tab.tsx';
@@ -48,6 +49,11 @@ interface EventEditorProps {
 
 /** Questions save on their own (PUT the list), outside the two editor forms. */
 const QUESTIONS_TAB = 'questions';
+/** Phase 13 M2: hosts save on their own too (PUT the hosts). */
+const HOSTS_TAB = 'hosts';
+type OwnTab = typeof QUESTIONS_TAB | typeof HOSTS_TAB;
+const isOwnTab = (value: string | null): value is OwnTab =>
+  value === QUESTIONS_TAB || value === HOSTS_TAB;
 
 const isTab = (value: string | null): value is EditorTab =>
   EDITOR_TABS.includes(value as EditorTab);
@@ -75,8 +81,11 @@ export function EventEditor({
 }: EventEditorProps) {
   const [params, setParams] = useSearchParams();
   const requested = params.get('tab');
-  const tab: EditorTab | typeof QUESTIONS_TAB =
-    requested === QUESTIONS_TAB ? QUESTIONS_TAB : isTab(requested) ? requested : 'details';
+  const tab: EditorTab | OwnTab = isOwnTab(requested)
+    ? requested
+    : isTab(requested)
+      ? requested
+      : 'details';
   // The builder loads its own data: mount it once it is first opened, then keep it (drafts).
   const [questionsOpened, setQuestionsOpened] = React.useState(tab === QUESTIONS_TAB);
   if (tab === QUESTIONS_TAB && !questionsOpened) setQuestionsOpened(true);
@@ -229,6 +238,7 @@ export function EventEditor({
             );
           })}
           <TabsTrigger value={QUESTIONS_TAB}>Questions</TabsTrigger>
+          <TabsTrigger value={HOSTS_TAB}>Hosts</TabsTrigger>
         </TabsList>
         <TabsContent value="details" forceMount hidden={tab !== 'details'} className={PANEL}>
           <DetailsTab form={details} username={username} meetReady={meetReady} />
@@ -257,6 +267,9 @@ export function EventEditor({
           className={PANEL}
         >
           {questionsOpened && <QuestionBuilder eventTypeId={eventType.id} />}
+        </TabsContent>
+        <TabsContent value={HOSTS_TAB} className={PANEL}>
+          <HostsTab eventTypeId={eventType.id} />
         </TabsContent>
       </Tabs>
       <div className="sticky bottom-0 -mx-4 flex items-center justify-end gap-3 border-t bg-background/95 px-4 py-3 backdrop-blur-xs sm:-mx-6 sm:px-6 lg:-mx-10 lg:px-10">
