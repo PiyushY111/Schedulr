@@ -267,6 +267,13 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
               }),
             },
             {
+              // Phase 12 M2: the owner's one-click approve / decline links (confirm, then act).
+              path: 'a/:token',
+              lazy: async () => ({
+                Component: (await import('../routes/public/approval.tsx')).ApprovalRoute,
+              }),
+            },
+            {
               // Phase 10 M3: the built-in feedback page behind the follow-up email.
               path: 'f/:token',
               lazy: async () => ({
@@ -324,6 +331,29 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
               path: 'unsubscribe/:token',
               lazy: async () => ({
                 Component: (await import('../routes/public/unsubscribe.tsx')).UnsubscribeRoute,
+              }),
+            },
+          ],
+        },
+        {
+          // Phase 12 M4: booking pages for embeds (framable only on the embed site).
+          path: 'embed',
+          lazy: async () => ({
+            Component: (await import('../routes/embed/embed-layout.tsx')).EmbedLayout,
+          }),
+          errorElement: <RouteError />,
+          children: [
+            {
+              path: 'booking/:uid/confirmed',
+              lazy: async () => ({
+                Component: (await import('../routes/public/confirmed.tsx')).ConfirmedRoute,
+              }),
+            },
+            { path: ':username/:eventSlug', element: <EventRoute /> },
+            {
+              path: ':username/:eventSlug/book',
+              lazy: async () => ({
+                Component: (await import('../routes/public/book.tsx')).BookRoute,
               }),
             },
           ],

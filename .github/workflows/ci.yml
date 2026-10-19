@@ -59,6 +59,10 @@ jobs:
       - name: Build packages and applications
         run: pnpm build
 
+      # Phase 12 M3 (D3): the embed script stays at or under 10 KB min+gzip.
+      - name: Check the embed script's size budget
+        run: pnpm --filter @scheduler/embed size
+
   test:
     name: Test Suite with Coverage (${{ matrix.shard.name }})
     runs-on: ubuntu-latest

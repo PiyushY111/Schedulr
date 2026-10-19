@@ -97,6 +97,7 @@ export {
   fromSettingsRow,
   REMINDER_LIMITS,
   SEAT_LIMITS,
+  APPROVAL_EXPIRY_LIMITS,
   SLOT_STEPS,
   toSettingsRow,
 } from './schemas/event-settings';
@@ -156,6 +157,7 @@ export type {
   PublicHost,
   PublicProfilePage,
   PublicSessionAttendees,
+  ShareMeta,
 } from './schemas/public';
 export {
   GLOBAL_RULE_TYPES,
@@ -321,3 +323,4 @@ export type {
   SnippetState,
   SnippetView,
 } from './snippets';
+export * from './embed';

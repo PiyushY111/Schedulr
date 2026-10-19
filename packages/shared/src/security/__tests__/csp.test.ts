@@ -8,6 +8,7 @@ import {
   CSP_REPORT_PATH,
   cspReportUri,
   directivesOf,
+  isFramablePath,
 } from '../csp';
 
 const NONCE = 'bm9uY2Utbm9uY2Utbm9uY2U=';
@@ -56,10 +57,49 @@ describe('buildWebCsp', () => {
     expect(directives.has('upgrade-insecure-requests')).toBe(true);
   });
 
-  it("allowFraming opens frame-ancestors (reserved for Phase 12's embeds)", () => {
+  it("allowFraming opens frame-ancestors to https pages (Phase 12's embeds)", () => {
     const directives = directivesOf(buildWebCsp({ ...OPTIONS, allowFraming: true }));
 
-    expect(directives.get('frame-ancestors')).toEqual(['*']);
+    expect(directives.get('frame-ancestors')).toEqual(['https:']);
+  });
+
+  it('frameOrigins lets the app frame the embed site (Phase 12 M5 preview)', () => {
+    const embed = 'https://embed.example.com';
+
+    expect(
+      directivesOf(buildWebCsp({ ...OPTIONS, frameOrigins: [embed] })).get('frame-src'),
+    ).toEqual(['https://challenges.cloudflare.com', embed]);
+    expect(
+      directivesOf(buildStaticWebCsp({ frameOrigins: [`${embed}/`] })).get('frame-src'),
+    ).toEqual(['https://challenges.cloudflare.com', embed]);
+  });
+
+  it.each(['', 'https://a.com; script-src *', "'self'", 'https://a.com b'])(
+    'refuses a frame origin that is not a plain origin: %j',
+    (origin) => {
+      expect(() => buildStaticWebCsp({ frameOrigins: [origin] })).toThrow(/origin/i);
+    },
+  );
+
+  it('the static policy opens framing only when asked (the embed site)', () => {
+    expect(directivesOf(buildStaticWebCsp()).get('frame-ancestors')).toEqual(["'none'"]);
+    expect(directivesOf(buildStaticWebCsp({ allowFraming: true })).get('frame-ancestors')).toEqual([
+      'https:',
+    ]);
+  });
+
+  it('only /embed/... paths are framable', () => {
+    expect(isFramablePath('/embed/priya/intro')).toBe(true);
+    for (const path of [
+      '/',
+      '/app',
+      '/auth/login',
+      '/priya',
+      '/priya/intro',
+      '/embedx/a',
+      '/Embed/a',
+    ])
+      expect(isFramablePath(path)).toBe(false);
   });
 
   it('reports to the API through report-uri and the Reporting API group', () => {

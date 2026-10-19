@@ -1,4 +1,7 @@
-import { buildWebCsp, reportingEndpoints } from '@scheduler/shared/security';
+import { buildWebCsp, isFramablePath, reportingEndpoints } from '@scheduler/shared/security';
+
+import { loadShareMeta, metaTags } from './og-meta';
+import type { MetaFetcher } from './og-meta';
 
 /**
  * Edge logic for the Cloudflare Pages Function in `functions/_middleware.ts` (Phase 8 M0,
@@ -23,19 +26,29 @@ export const STATIC_SECURITY_HEADERS: Readonly<Record<string, string>> = {
 const CONDITIONAL_REQUEST_HEADERS = ['If-None-Match', 'If-Modified-Since'];
 const VALIDATOR_RESPONSE_HEADERS = ['ETag', 'Last-Modified'];
 
-export interface NonceElement {
+export interface RewrittenElement {
   setAttribute(name: string, value: string): unknown;
+  append(content: string, options: { html: boolean }): unknown;
 }
 
 /** The slice of `HTMLRewriter` used here (Workers' and html-rewriter-wasm's share it). */
 export interface ElementRewriter<Result> {
-  on(selector: string, handlers: { element(element: NonceElement): void }): Result;
+  on(selector: string, handlers: { element(element: RewrittenElement): void }): Result;
 }
 
 export function addNonceHandlers<Result>(rewriter: ElementRewriter<Result>, nonce: string): Result {
   return rewriter.on(NONCE_SELECTOR, {
     element(element) {
       element.setAttribute('nonce', nonce);
+    },
+  });
+}
+
+/** Phase 12 M5: link-preview tags at the end of `<head>` (already escaped by `metaTags`). */
+export function addHeadHandlers<Result>(rewriter: ElementRewriter<Result>, html: string): Result {
+  return rewriter.on('head', {
+    element(element) {
+      element.append(html, { html: true });
     },
   });
 }
@@ -51,6 +64,8 @@ export interface CspEnv {
   API_ORIGIN?: string;
   /** `true` during the staging rollout: report violations without blocking them. */
   CSP_REPORT_ONLY?: string;
+  /** Phase 12 M5: the embed site, which the owner app frames for the share preview. */
+  EMBED_ORIGIN?: string;
 }
 
 export interface MiddlewareContext {
@@ -59,7 +74,14 @@ export interface MiddlewareContext {
   next: (input?: Request) => Promise<Response>;
 }
 
-export type HtmlRewrite = (response: Response, nonce: string) => Response | Promise<Response>;
+/** `head`: extra tags for `<head>`, or null for none. */
+export type HtmlRewrite = (
+  response: Response,
+  nonce: string,
+  head: string | null,
+) => Response | Promise<Response>;
+
+const plainFetch: MetaFetcher = (url, signal) => fetch(url, { signal });
 
 const isHtml = (response: Response) =>
   (response.headers.get('content-type') ?? '').toLowerCase().includes('text/html');
@@ -75,32 +97,53 @@ function unconditional(request: Request): Request {
  * HTML responses get a per-request nonce on every script/style tag and the matching CSP
  * (enforced, or Report-Only while rolling out), `Reporting-Endpoints`, `Cache-Control: no-store`
  * and the static security headers. Everything else (hashed assets) passes through untouched.
+ * Public profile and event pages also get link-preview tags (Phase 12 M5), fetched alongside.
  */
 export function createCspMiddleware({
   rewrite,
   nonce = generateNonce,
+  fetchMeta = plainFetch,
 }: {
   rewrite: HtmlRewrite;
   nonce?: () => string;
+  fetchMeta?: MetaFetcher;
 }) {
   return async ({ request, env, next }: MiddlewareContext): Promise<Response> => {
+    const url = new URL(request.url);
+    const apiOrigin = env.API_ORIGIN ?? url.origin;
+    const meta =
+      request.method === 'GET'
+        ? loadShareMeta({ apiOrigin, pathname: url.pathname, fetcher: fetchMeta })
+        : Promise.resolve(null);
     const response = await next(unconditional(request));
     if (!isHtml(response)) return response;
 
     const value = nonce();
-    const apiOrigin = env.API_ORIGIN ?? new URL(request.url).origin;
-    const rewritten = await rewrite(response, value);
+    const shareMeta = await meta;
+    // Phase 12 M4: booking pages under /embed/ may be framed by https pages; nothing else may.
+    const allowFraming = isFramablePath(url.pathname);
+    const rewritten = await rewrite(
+      response,
+      value,
+      shareMeta === null ? null : metaTags(shareMeta),
+    );
     const headers = new Headers(rewritten.headers);
     const cspHeader =
       env.CSP_REPORT_ONLY === 'true'
         ? 'Content-Security-Policy-Report-Only'
         : 'Content-Security-Policy';
-    headers.set(cspHeader, buildWebCsp({ nonce: value, apiOrigin }));
+    const frameOrigins = env.EMBED_ORIGIN === undefined ? [] : [env.EMBED_ORIGIN];
+    headers.set(cspHeader, buildWebCsp({ nonce: value, apiOrigin, allowFraming, frameOrigins }));
     headers.set('Reporting-Endpoints', reportingEndpoints(apiOrigin));
     headers.set('Cache-Control', 'no-store');
     for (const name of VALIDATOR_RESPONSE_HEADERS) headers.delete(name);
     for (const [name, headerValue] of Object.entries(STATIC_SECURITY_HEADERS)) {
       headers.set(name, headerValue);
+    }
+    if (allowFraming) {
+      // X-Frame-Options cannot allow other sites, and COOP would cut the embed off from its host.
+      headers.delete('X-Frame-Options');
+      headers.delete('Cross-Origin-Opener-Policy');
     }
     return new Response(rewritten.body, {
       status: rewritten.status,
