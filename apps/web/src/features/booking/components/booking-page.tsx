@@ -6,12 +6,14 @@ import { Card, CardContent, toast } from '@scheduler/ui';
 
 import { ApiError } from '../../../lib/api-client.ts';
 import { formErrorMessage } from '../../../lib/form-errors.ts';
+import { useBookingPaths, useEmbed } from '../../embed/embed-context.ts';
 import { SLOT_GONE_CODES, useCreateHold } from '../api/holds.ts';
 import { eventSlotsKey } from '../api/queries.ts';
 import { useBookingSearchParams } from '../hooks/use-booking-search-params.ts';
 import { rememberHold } from '../lib/hold-store.ts';
 import { firstDateAfter } from '../lib/vacation.ts';
 
+import { AttendeeList } from './attendee-list.tsx';
 import { BookingSteps } from './booking-steps.tsx';
 import { DurationPicker } from './duration-picker.tsx';
 import { EventSummary } from './event-summary.tsx';
@@ -40,6 +42,8 @@ export function BookingPage({ page, link }: BookingPageProps) {
   const { host, event, vacation } = page;
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const paths = useBookingPaths();
+  const embed = useEmbed();
   const hold = useCreateHold();
   const { search, params, update } = useBookingSearchParams(event.durations);
   const fixedZone = event.timeZone.mode === 'FIXED' ? event.timeZone.zone : undefined;
@@ -61,13 +65,18 @@ export function BookingPage({ page, link }: BookingPageProps) {
       void navigate(`/l/${encodeURIComponent(link.token)}/book?${formSearch(choice)}`);
       return;
     }
+    // Phase 12: a group time has many seats; nobody holds it (the booking takes the seat).
+    if (event.seats !== null) {
+      void navigate(`${paths.book(host.username, event.slug)}?${formSearch(choice)}`);
+      return;
+    }
     const { startUtc } = choice;
     hold.mutate(
       { username: host.username, eventSlug: event.slug, startUtc, durationMin: duration },
       {
         onSuccess: (view) => {
           rememberHold(host.username, event.slug, { ...view, startUtc });
-          void navigate(`/${host.username}/${event.slug}/book?${formSearch(choice)}`);
+          void navigate(`${paths.book(host.username, event.slug)}?${formSearch(choice)}`);
         },
         onError: (error) => {
           if (error instanceof ApiError && SLOT_GONE_CODES.has(error.code)) {
@@ -95,7 +104,7 @@ export function BookingPage({ page, link }: BookingPageProps) {
                 {link.label === null ? 'Private link' : `Private link for ${link.label}`}
               </p>
             )}
-            <EventSummary page={page} duration={duration} />
+            {embed?.hideDetails !== true && <EventSummary page={page} duration={duration} />}
             {vacation && <VacationBanner name={host.name} vacation={vacation} />}
             <DurationPicker
               durations={event.durations}
@@ -117,6 +126,13 @@ export function BookingPage({ page, link }: BookingPageProps) {
             pending={hold.isPending}
             onConfirm={confirm}
             columnClassName="p-5 sm:p-6"
+            selectedDetail={
+              event.seats?.showAttendees === true
+                ? (start) => (
+                    <AttendeeList username={host.username} slug={event.slug} startUtc={start} />
+                  )
+                : undefined
+            }
           />
         </CardContent>
       </Card>

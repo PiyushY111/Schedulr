@@ -159,9 +159,11 @@ model VerificationToken {
 // Wall-clock data (weekday + minutes, dates) is stored as-is with the schedule's IANA zone.
 
 enum EventKind {
-  ONE_ON_ONE // GROUP (Phase 12), COLLECTIVE / ROUND_ROBIN (Phase 13)
+  ONE_ON_ONE // COLLECTIVE / ROUND_ROBIN (Phase 13)
   /// Phase 11 (D1): the hidden event type behind a one-off meeting or a poll.
   ONE_OFF
+  /// Phase 12: one session booking per slot, up to `seatLimit` attendees.
+  GROUP
 
   @@map("event_kind")
 }
@@ -269,6 +271,14 @@ model EventTypeSettings {
   /// Phase 10 D3: the built-in feedback page, or an external https URL (raw check).
   feedbackMode           FeedbackMode @default(BUILTIN) @map("feedback_mode")
   feedbackUrl            String?      @map("feedback_url") @db.VarChar(2048)
+  /// Phase 12: seats per session; set exactly when the event is GROUP (2 … 500, raw check).
+  seatLimit              Int?         @map("seat_limit")
+  /// Phase 12: invitees see who else joined (first names only); private by default.
+  showAttendees          Boolean      @default(false) @map("show_attendees")
+  /// Phase 12 M2: bookings wait for the owner's approval.
+  requiresApproval       Boolean      @default(false) @map("requires_approval")
+  /// Phase 12 M2 (D7): an unanswered request expires after this many hours (1 … 168, raw check).
+  approvalExpiryHours    Int          @default(24) @map("approval_expiry_hours")
   updatedAt              DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   eventType EventType @relation(fields: [eventTypeId], references: [id], onDelete: Cascade)
@@ -479,8 +489,23 @@ enum BookingStatus {
   CONFIRMED
   CANCELLED
   RESCHEDULED
+  /// Phase 12 M2: the owner declined the request.
+  DECLINED
+  /// Phase 12 M2: nobody answered the request in time.
+  EXPIRED
 
   @@map("booking_status")
+}
+
+/// Phase 12: one person's place in a booking. Only CONFIRMED and PENDING hold a seat.
+enum AttendeeStatus {
+  CONFIRMED
+  PENDING
+  CANCELLED
+  DECLINED
+  EXPIRED
+
+  @@map("attendee_status")
 }
 
 enum QuestionType {
@@ -503,6 +528,9 @@ enum BookingTokenPurpose {
   FEEDBACK
   /// Phase 10 M3: the owner asked the invitee to pick a new time (expires after 14 days).
   RESCHEDULE_REQUEST
+  /// Phase 12 M2: the owner's one-click approve / decline links (single use, expire with the request).
+  APPROVE
+  DECLINE
 
   @@map("booking_token_purpose")
 }
@@ -522,6 +550,14 @@ enum BookingEventType {
   LOCATION_UPDATED
   EMAIL_RESENT
   FEEDBACK_RECEIVED
+  /// Phase 12: group sessions (detail: { attendeeId, email }).
+  ATTENDEE_ADDED
+  ATTENDEE_CANCELLED
+  ATTENDEE_MOVED
+  /// Phase 12 M2: a request was decided (detail: { attendeeId?, reason? }).
+  APPROVED
+  DECLINED
+  EXPIRED
 
   @@map("booking_event_type")
 }
@@ -602,6 +638,17 @@ model Booking {
   singleUseLinkId           String?               @map("single_use_link_id") @db.Uuid
   pollId                    String?               @map("poll_id") @db.Uuid
   shareSnippetId            String?               @map("share_snippet_id") @db.Uuid
+  /// Phase 12: set on a GROUP session — the event's seat limit when the session was created, so
+  /// later edits never break it. Null for every other booking.
+  seatLimit                 Int?                  @map("seat_limit")
+  /// Phase 12: active (CONFIRMED / PENDING) attendees of a session; attendees stay the source of
+  /// truth (raw check: 0 … seat_limit).
+  seatsTaken                Int                   @default(0) @map("seats_taken")
+  /// Phase 12 M2: a PENDING request expires at this instant.
+  approvalExpiresAt         DateTime?             @map("approval_expires_at") @db.Timestamptz(3)
+  decidedAt                 DateTime?             @map("decided_at") @db.Timestamptz(3)
+  /// 'owner' | 'system'
+  decidedBy                 String?               @map("decided_by")
   createdAt                 DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                 DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -692,19 +739,35 @@ model VacationPeriod {
 }
 
 model Attendee {
-  id        String  @id @default(uuid()) @db.Uuid
-  bookingId String  @map("booking_id") @db.Uuid
-  name      String  @db.VarChar(100)
-  email     String  @db.Citext
+  id                String         @id @default(uuid()) @db.Uuid
+  bookingId         String         @map("booking_id") @db.Uuid
+  name              String         @db.VarChar(100)
+  email             String         @db.Citext
   /// Guests get the confirmation and .ics, but no manage link (D7).
-  isGuest   Boolean @default(false) @map("is_guest")
-  timeZone  String? @map("time_zone")
+  isGuest           Boolean        @default(false) @map("is_guest")
+  timeZone          String?        @map("time_zone")
   /// Phase 10.
-  noShow    Boolean @default(false) @map("no_show")
+  noShow            Boolean        @default(false) @map("no_show")
+  /// Phase 12: per-attendee state in group sessions (one-on-one attendees stay CONFIRMED).
+  status            AttendeeStatus @default(CONFIRMED)
+  cancelledAt       DateTime?      @map("cancelled_at") @db.Timestamptz(3)
+  cancelReason      String?        @map("cancel_reason") @db.VarChar(1000)
+  /// Phase 12: a group joiner's own Idempotency-Key and request hash (the session row has none).
+  idempotencyKey    String?        @unique @map("idempotency_key")
+  requestHash       String?        @map("request_hash")
+  /// Phase 12 M2: a PENDING attendee's request expires at this instant.
+  approvalExpiresAt DateTime?      @map("approval_expires_at") @db.Timestamptz(3)
+  /// Phase 12: how often this attendee moved to another session (the event's max applies).
+  rescheduleCount   Int            @default(0) @map("reschedule_count")
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  booking Booking        @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  tokens  BookingToken[]
+  answers Answer[]
 
-  @@unique([bookingId, email])
+  /// One active place per email per booking: raw partial unique index
+  /// `attendees_booking_email_active` (a cancelled attendee may join again).
+  @@index([bookingId])
   @@index([email])
   /// Owner booking search (`ILIKE '%q%'`): raw migration 20260930060002_booking_search.
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "attendees_name_trgm")
@@ -712,34 +775,45 @@ model Attendee {
 }
 
 model Answer {
-  id            String @id @default(uuid()) @db.Uuid
-  bookingId     String @map("booking_id") @db.Uuid
-  questionId    String @map("question_id") @db.Uuid
+  id            String  @id @default(uuid()) @db.Uuid
+  bookingId     String  @map("booking_id") @db.Uuid
+  questionId    String  @map("question_id") @db.Uuid
   /// string | string[] | boolean | number
   value         Json
   /// The question label when the booking was made.
-  labelSnapshot String @map("label_snapshot") @db.VarChar(200)
+  labelSnapshot String  @map("label_snapshot") @db.VarChar(200)
+  /// Phase 12: whose answer in a group session (null: the booking's invitee).
+  attendeeId    String? @map("attendee_id") @db.Uuid
 
-  booking  Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
-  question Question @relation(fields: [questionId], references: [id])
+  booking  Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  question Question  @relation(fields: [questionId], references: [id])
+  attendee Attendee? @relation(fields: [attendeeId], references: [id], onDelete: Cascade)
 
-  @@unique([bookingId, questionId])
+  /// One answer per question per person. The migration creates it NULLS NOT DISTINCT, so
+  /// one-on-one bookings (attendee_id NULL) keep one answer per question.
+  @@unique([bookingId, questionId, attendeeId], map: "answers_booking_question_attendee")
+  @@index([bookingId])
+  @@index([attendeeId])
   @@map("answers")
 }
 
 /// Invitee links (manage, .ics). Only the sha256 of the token is stored.
 model BookingToken {
-  id        String              @id @default(uuid()) @db.Uuid
-  bookingId String              @map("booking_id") @db.Uuid
-  purpose   BookingTokenPurpose
-  tokenHash String              @unique @map("token_hash")
-  expiresAt DateTime            @map("expires_at") @db.Timestamptz(3)
-  revokedAt DateTime?           @map("revoked_at") @db.Timestamptz(3)
-  createdAt DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  id         String              @id @default(uuid()) @db.Uuid
+  bookingId  String              @map("booking_id") @db.Uuid
+  purpose    BookingTokenPurpose
+  tokenHash  String              @unique @map("token_hash")
+  expiresAt  DateTime            @map("expires_at") @db.Timestamptz(3)
+  revokedAt  DateTime?           @map("revoked_at") @db.Timestamptz(3)
+  /// Phase 12: a group attendee's own manage / .ics link (null: the booking's invitee).
+  attendeeId String?             @map("attendee_id") @db.Uuid
+  createdAt  DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  booking  Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  attendee Attendee? @relation(fields: [attendeeId], references: [id], onDelete: Cascade)
 
   @@index([bookingId, purpose])
+  @@index([attendeeId])
   @@map("booking_tokens")
 }
 

@@ -231,3 +231,25 @@ describe('testEnvSchema', () => {
     expect(error.issues.map((issue) => issue.key)).toEqual(['TEST_REDIS_URL']);
   });
 });
+
+describe('EMBED_PUBLIC_URL (Phase 12: the embed site, whose bot checks the API accepts)', () => {
+  it('is optional, and read when set', () => {
+    expect(loadEnv(apiEnvSchema, validApiSource).EMBED_PUBLIC_URL).toBeUndefined();
+    expect(
+      loadEnv(apiEnvSchema, { ...validApiSource, EMBED_PUBLIC_URL: 'http://localhost:5174' })
+        .EMBED_PUBLIC_URL,
+    ).toBe('http://localhost:5174');
+  });
+
+  it('must use https in production', () => {
+    const error = captureError(() =>
+      loadEnv(apiEnvSchema, { ...productionSource, EMBED_PUBLIC_URL: 'http://embed.example.com' }),
+    );
+
+    expect(error.message).toContain('EMBED_PUBLIC_URL');
+    expect(
+      loadEnv(apiEnvSchema, { ...productionSource, EMBED_PUBLIC_URL: 'https://embed.example.com' })
+        .EMBED_PUBLIC_URL,
+    ).toBe('https://embed.example.com');
+  });
+});

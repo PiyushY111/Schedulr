@@ -257,7 +257,13 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
         ? []
         : repo.findActiveHolds(eventType.ownerId, around, now),
     ]);
-    const bookings = allBookings.filter((b) => b.id !== ignore.bookingId);
+    const kept = allBookings.filter((b) => b.id !== ignore.bookingId);
+    // Phase 12: a GROUP event's own sessions go to the engine apart (joinable while seats last).
+    const seatLimit = eventType.settings.seatLimit;
+    const isSession = (b: SlotBooking) =>
+      seatLimit !== null && b.eventTypeId === eventType.id && b.seatLimit !== null;
+    const sessions = ignore.busy === true ? [] : kept.filter(isSession);
+    const bookings = kept.filter((b) => !isSession(b));
     const skipped = new Set(ignore.holdIds ?? []);
     const held = holds
       .filter((hold) => !skipped.has(hold.id))
@@ -280,7 +286,21 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
     });
     const globalRules = rulesContext(ruleSettings, input, eventType, bookings, ignore);
     const withWindows = windows === null ? input : { ...input, workingIntervalsOverride: windows };
-    const full = globalRules === undefined ? withWindows : { ...withWindows, globalRules };
+    const withRules = globalRules === undefined ? withWindows : { ...withWindows, globalRules };
+    const full =
+      seatLimit === null
+        ? withRules
+        : {
+            ...withRules,
+            seats: {
+              seatLimit,
+              sessions: sessions.map((b) => ({
+                start: b.start,
+                end: b.end,
+                seatsLeft: (b.seatLimit ?? 0) - b.seatsTaken,
+              })),
+            },
+          };
     if (deps.assertInput) engineInputSchema.parse(full);
     return full;
   }
@@ -298,7 +318,11 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
   const toDays = (slots: readonly Slot[], tz: SlotsQuery['tz']) =>
     groupByLocalDate(slots, tz).map((day) => ({
       date: day.date,
-      slots: day.slots.map((slot) => ({ start: toIsoUtc(slot.start), end: toIsoUtc(slot.end) })),
+      slots: day.slots.map((slot) => ({
+        start: toIsoUtc(slot.start),
+        end: toIsoUtc(slot.end),
+        ...(slot.seatsLeft === undefined ? {} : { seatsLeft: slot.seatsLeft }),
+      })),
     }));
 
   const queryRange = ({ from, to, tz }: SlotsQuery): Interval => ({

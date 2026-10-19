@@ -1,5 +1,5 @@
-import type { EncryptedLinks } from '@scheduler/jobs';
-import { DAY_MS, fromIsoUtc, MINUTE_MS, toIsoUtc } from '@scheduler/scheduling';
+import type { ApprovalTarget } from '@scheduler/jobs';
+import { fromIsoUtc, MINUTE_MS, toIsoUtc } from '@scheduler/scheduling';
 import type { EpochMs } from '@scheduler/scheduling';
 import {
   bookingRequestSchemaFor,
@@ -14,20 +14,24 @@ import type { TokenCipher } from '@scheduler/shared/crypto';
 
 import type { Clock } from '../../lib/clock';
 import { AppError, fieldError, NotFoundError, ValidationError } from '../../lib/errors';
-import { generateToken, hashToken } from '../../lib/tokens';
+import { hashToken } from '../../lib/tokens';
 import { validationDetails } from '../../middleware/validate';
 import type { AvailabilityInvalidator } from '../availability/invalidation';
 import type { SlotEventType } from '../availability/repository';
-import type { AvailabilityService } from '../availability/service';
+import type { AvailabilityService, SlotCheck } from '../availability/service';
 import type { HoldRef } from '../holds/durable.repository';
 import { snippetGone } from '../share-snippets/service';
 import type { ResolvedSnippet, ShareSnippetService } from '../share-snippets/service';
 import { linkGone } from '../single-use-links/service';
 import type { ResolvedLink, SingleUseLinkService } from '../single-use-links/service';
 
+import { announceBooking } from './announce';
+import { approvalExpiryOf, newApprovalTokens } from './approval/request';
 import {
+  AlreadyJoinedError,
   GlobalRuleError,
   IdempotencyConflictError,
+  SeatsFullError,
   SlotHeldError,
   SlotTakenError,
 } from './booking-db-errors';
@@ -43,21 +47,22 @@ import { disabledBotGuard } from './bot-guard';
 import { confirmationOf, icsUrlOf, manageUrlOf } from './confirmation';
 import type { BookingLinks } from './confirmation';
 import {
+  alreadyJoined,
   keyReused,
   ownerOverridable,
   refusalFor,
   requestInProgress,
   ruleRefused,
+  seatsFull,
   slotHeld,
   slotTaken,
   slotUnavailable,
 } from './errors';
+import { groupJoinOf, joinGroupSession } from './group/join-session.service';
 import type { IdempotencyStore } from './idempotency';
 import { requestHashOf } from './idempotency';
+import { encryptLinks, newTokens } from './links';
 import { newBookingUid } from './uid';
-
-/** Manage and .ics links stay valid until 30 days after the meeting (decision D3). */
-export const TOKEN_GRACE_MS = 30 * DAY_MS;
 
 export interface BookingServiceDeps {
   bookings: BookingRepository;
@@ -87,6 +92,14 @@ export interface BookingServiceDeps {
   singleUseLinks?: Pick<SingleUseLinkService, 'resolveForBooking' | 'scopeForBooking'>;
   /** Phase 11 M6: shared-availability snippet links (resolved by their signed token). */
   shareSnippets?: Pick<ShareSnippetService, 'resolveForBooking'>;
+  /**
+   * Phase 12 M2: a request's expiry job (scheduled after commit; dropped when it is decided).
+   * Never fails the request: the worker's sweep expires it anyway.
+   */
+  approvalJobs?: {
+    schedule: (target: ApprovalTarget, expiresAt: EpochMs) => Promise<void>;
+    cancel: (target: ApprovalTarget) => Promise<void>;
+  };
 }
 
 /** Phase 9 M9: the owner books someone from the calendar. */
@@ -157,31 +170,7 @@ interface BookingTarget {
   snippet?: ResolvedSnippet | null;
 }
 
-/** Tokens for a booking: raw values go to the invitee once, hashes to the database. */
-export function newTokens(end: EpochMs) {
-  const manage = generateToken();
-  const ics = generateToken();
-  return {
-    raw: { manage, ics },
-    rows: [
-      { purpose: 'MANAGE' as const, tokenHash: hashToken(manage), expiresAt: end + TOKEN_GRACE_MS },
-      { purpose: 'ICS' as const, tokenHash: hashToken(ics), expiresAt: end + TOKEN_GRACE_MS },
-    ],
-  };
-}
-
-/** AAD binds each ciphertext to its booking and purpose. */
-export const linkAad = (bookingId: string, purpose: 'manage' | 'ics') =>
-  `booking:${bookingId}:${purpose}`;
-
-export const encryptLinks = (
-  cipher: Pick<TokenCipher, 'encrypt'>,
-  bookingId: string,
-  raw: { manage: string; ics: string },
-): EncryptedLinks => ({
-  manage: cipher.encrypt(raw.manage, linkAad(bookingId, 'manage')),
-  ics: cipher.encrypt(raw.ics, linkAad(bookingId, 'ics')),
-});
+export { encryptLinks, linkAad, newTokens, TOKEN_GRACE_MS } from './links';
 
 export function createBookingService(deps: BookingServiceDeps) {
   const { bookings, availability, idempotency } = deps;
@@ -383,6 +372,11 @@ export function createBookingService(deps: BookingServiceDeps) {
     const start = fromIsoUtc(request.startUtc);
     const tokens = newTokens(start + request.durationMin * MINUTE_MS);
     const uid = newBookingUid();
+    const seatLimit = eventType.settings.seatLimit;
+    // Phase 12 M2: on an approval event the booking is a request until the owner says yes.
+    const approvalExpiresAt = approvalExpiryOf(eventType.settings, deps.clock.now());
+    const approval = approvalExpiresAt === null ? null : newApprovalTokens(approvalExpiresAt);
+    let requested: ApprovalTarget | null = null;
     const google = await availability.busyAround(eventType, start, request.durationMin);
     // A snippet link turns its own hold (when the owner held the times) into the booking.
     const holdRef: HoldRef | undefined =
@@ -390,36 +384,59 @@ export function createBookingService(deps: BookingServiceDeps) {
         ? consumeHold
         : { source: 'SNIPPET', sourceId: snippet.id, optionRef: String(snippet.index) };
     try {
-      await bookings.withHostLock(eventType.ownerId, async (tx) => {
+      requested = await bookings.withHostLock(eventType.ownerId, async (tx) => {
         const now = deps.clock.now();
         const consumed =
           holdRef === undefined ? null : await tx.holds.findActive(eventType.ownerId, holdRef, now);
-        const outcome = await availability.check(eventType, start, request.durationMin, {
-          repository: tx.slots,
-          google,
-          ...(consumed === null ? {} : { excludeHoldId: consumed.id }),
-          ...(link === null ? {} : { link: link.scope }),
-        });
-        if (outcome !== 'ok') throw refusalFor(outcome);
-        // Phase 10 M3 (D2): a used or stale link still books, just without the link back.
-        const requestedFrom =
-          request.rescheduleRequestToken === undefined
-            ? null
-            : await tx.consumeRescheduleRequest(
-                hashToken(request.rescheduleRequestToken),
-                eventType.id,
-                now,
-              );
-        const { id } = await tx.insert({
+        const checkSlot = () =>
+          availability.check(eventType, start, request.durationMin, {
+            repository: tx.slots,
+            google,
+            ...(consumed === null ? {} : { excludeHoldId: consumed.id }),
+            ...(link === null ? {} : { link: link.scope }),
+          });
+        const row = {
           ...newBooking(
             request,
             { eventType, event, questions, location },
-            { uid, key: key.data, hash, tokens: tokens.rows },
+            { uid, key: key.data, hash, tokens: [...tokens.rows, ...(approval?.rows ?? [])] },
           ),
-          rescheduleRequestedFromId: requestedFrom,
-          singleUseLinkId: link?.id ?? null,
-          shareSnippetId: snippet?.id ?? null,
-        });
+          approvalExpiresAt,
+        };
+        // Phase 12: a group event adds an attendee to the slot's session (opening it if needed).
+        const joined =
+          seatLimit === null
+            ? null
+            : await joinGroupSession(
+                tx,
+                {
+                  eventTypeId: eventType.id,
+                  start,
+                  ...groupJoinOf(row, seatLimit),
+                  actor: 'invitee',
+                },
+                checkSlot,
+              );
+        let id = joined?.bookingId ?? '';
+        if (joined === null) {
+          const outcome = await checkSlot();
+          if (outcome !== 'ok') throw refusalFor(outcome);
+          // Phase 10 M3 (D2): a used or stale link still books, just without the link back.
+          const requestedFrom =
+            request.rescheduleRequestToken === undefined
+              ? null
+              : await tx.consumeRescheduleRequest(
+                  hashToken(request.rescheduleRequestToken),
+                  eventType.id,
+                  now,
+                );
+          ({ id } = await tx.insert({
+            ...row,
+            rescheduleRequestedFromId: requestedFrom,
+            singleUseLinkId: link?.id ?? null,
+            shareSnippetId: snippet?.id ?? null,
+          }));
+        }
         // Inserted first: the link's booking_id must reference an existing row. Losing the
         // race here rolls the whole booking back.
         if (link !== null && !(await tx.consumeLink(link.id, id, now)))
@@ -431,14 +448,23 @@ export function createBookingService(deps: BookingServiceDeps) {
             throw snippetGoneAfterRace(await tx.snippetTimestamps(snippet.id), now);
           await tx.holds.releaseBySource(eventType.ownerId, 'SNIPPET', snippet.id, now);
         }
-        await tx.outbox('booking.created', {
+        await announceBooking(tx, deps.cipher, {
           bookingId: id,
           hostId: eventType.ownerId,
-          version: 1,
-          links: encryptLinks(deps.cipher, id, tokens.raw),
+          joined,
+          links: tokens.raw,
+          request:
+            approval === null || approvalExpiresAt === null
+              ? null
+              : { expiresAt: approvalExpiresAt, tokens: approval.raw },
         });
+        if (approvalExpiresAt === null) return null;
+        return { bookingId: id, ...(joined === null ? {} : { attendeeId: joined.attendeeId }) };
       });
     } catch (error) {
+      if (error instanceof SeatsFullError)
+        throw seatsFull(await alternatives(eventType, start, request.durationMin, link));
+      if (error instanceof AlreadyJoinedError) throw alreadyJoined();
       if (error instanceof SlotTakenError)
         throw slotTaken(await alternatives(eventType, start, request.durationMin, link));
       if (error instanceof SlotHeldError)
@@ -465,6 +491,8 @@ export function createBookingService(deps: BookingServiceDeps) {
     });
     await idempotency.remember(key.data, confirmation);
     await afterCommit(eventType.ownerId, request, holdSession);
+    if (requested !== null && approvalExpiresAt !== null)
+      await deps.approvalJobs?.schedule(requested, approvalExpiresAt);
     return confirmation;
   }
 
@@ -648,20 +676,42 @@ export function createBookingService(deps: BookingServiceDeps) {
       try {
         const google = await availability.busyAround(eventType, start, request.durationMin);
         await bookings.withHostLock(ownerId, async (tx) => {
-          if (!override) {
+          // "Book anyway" skips the checks; the database still refuses another booking's time.
+          const checkSlot = async (): Promise<SlotCheck> => {
+            if (override) return 'ok';
             const outcome = await availability.check(eventType, start, request.durationMin, {
               repository: tx.slots,
               google,
             });
             if (outcome !== 'ok') throw ownerOverridable(outcome);
-          }
-          const { id } = await tx.insert(
-            newBooking(
-              request,
-              { eventType, event, questions, location },
-              { uid, key: key.data, hash, tokens: tokens.rows },
-            ),
+            return outcome;
+          };
+          const row = newBooking(
+            request,
+            { eventType, event, questions, location },
+            { uid, key: key.data, hash, tokens: tokens.rows },
           );
+          const seatLimit = eventType.settings.seatLimit;
+          if (seatLimit !== null) {
+            // Phase 12: the owner adds someone to the group session at that time.
+            const joined = await joinGroupSession(
+              tx,
+              { eventTypeId: eventType.id, start, ...groupJoinOf(row, seatLimit), actor: 'owner' },
+              checkSlot,
+            );
+            const links = encryptLinks(deps.cipher, joined.bookingId, tokens.raw);
+            const base = { bookingId: joined.bookingId, hostId: ownerId, version: joined.version };
+            await (joined.opened
+              ? tx.outbox('booking.created', { ...base, links })
+              : tx.outbox('booking.attendee-added', {
+                  ...base,
+                  attendeeId: joined.attendeeId,
+                  links,
+                }));
+            return;
+          }
+          await checkSlot();
+          const { id } = await tx.insert(row);
           await tx.outbox('booking.created', {
             bookingId: id,
             hostId: ownerId,
@@ -670,6 +720,9 @@ export function createBookingService(deps: BookingServiceDeps) {
           });
         });
       } catch (error) {
+        if (error instanceof SeatsFullError)
+          throw seatsFull(await alternatives(eventType, start, request.durationMin));
+        if (error instanceof AlreadyJoinedError) throw alreadyJoined();
         if (error instanceof SlotTakenError)
           throw slotTaken(await alternatives(eventType, start, request.durationMin));
         if (error instanceof IdempotencyConflictError) {

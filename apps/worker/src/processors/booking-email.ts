@@ -8,7 +8,7 @@ import { resolveLocation } from '@scheduler/shared';
 import type { TokenCipher } from '@scheduler/shared/crypto';
 
 import type { Clock } from '../lib/clock';
-import { bookingEmailInput, STALE_ON_CANCEL } from '../mail/booking-email';
+import { bookingEmailInput, STALE_ON_CANCEL, viewForAttendee } from '../mail/booking-email';
 import type { WorkerContext } from '../worker-factory';
 
 import type { BookingEffectsRepository, EffectsView } from './booking-effects/repository';
@@ -48,10 +48,31 @@ function waitingForMeet(view: EffectsView, now: number): boolean {
 }
 
 function manageUrlOf(deps: BookingEmailDeps, payload: BookingEmailPayload): string | null {
-  if (payload.audience !== 'invitee' || payload.links?.manage === undefined) return null;
+  const invitee = payload.audience === 'invitee' || payload.audience === 'attendee';
+  if (!invitee || payload.links?.manage === undefined) return null;
   const token = deps.cipher.decrypt(payload.links.manage, `booking:${payload.bookingId}:manage`);
   return `${deps.settings.webUrl}/manage/${token}`;
 }
+
+/** Phase 12 M2: the owner's approve / decline pages, from the tokens encrypted in the outbox. */
+function decisionUrlsOf(deps: BookingEmailDeps, payload: BookingEmailPayload) {
+  const approve = payload.links?.approve;
+  const decline = payload.links?.decline;
+  if (payload.kind !== 'approval-requested' || approve === undefined || decline === undefined)
+    return null;
+  const url = (token: string) => `${deps.settings.webUrl}/a/${token}`;
+  return {
+    approveUrl: url(deps.cipher.decrypt(approve, `booking:${payload.bookingId}:approve`)),
+    declineUrl: url(deps.cipher.decrypt(decline, `booking:${payload.bookingId}:decline`)),
+  };
+}
+
+/** Requests are not meetings yet: no calendar invite, nothing to wait for or make stale. */
+const REQUEST_KINDS: ReadonlySet<string> = new Set([
+  'request-received',
+  'approval-requested',
+  'request-declined',
+]);
 
 /** Phase 10 M3: the RESCHEDULE_REQUEST token, encrypted in the outbox like the manage link. */
 function rescheduleTokenOf(deps: BookingEmailDeps, payload: BookingEmailPayload): string | null {
@@ -98,26 +119,51 @@ function calendarFor(deps: BookingEmailDeps, view: EffectsView, manageUrl: strin
 }
 
 /**
+ * Phase 12: an email about one group attendee shows the session as theirs (an owner email about
+ * them keeps the session's own status: one seat leaving cancels nothing for the owner). A move
+ * shows the session they left as the previous time.
+ */
+async function personalisedWith(
+  repository: BookingEmailDeps['repository'],
+  session: EffectsView,
+  payload: BookingEmailPayload,
+): Promise<EffectsView> {
+  if (payload.attendeeId === undefined) return session;
+  const view = viewForAttendee(session, payload.attendeeId, {
+    ownStatus: payload.audience === 'attendee',
+  });
+  if (payload.previousBookingId === undefined) return view;
+  const left = await repository.load(payload.previousBookingId);
+  return left === null ? view : { ...view, previous: { start: left.start, end: left.end } };
+}
+
+/**
  * `email` / `booking-email`: one booking email, stored through the engine with its invite
  * (Phase 7 M6). The dedupe key (booking, kind, audience) makes it idempotent. Meet bookings wait
  * (by retrying) until the link exists, the write failed, or a minute passed; then the email says
  * the link will follow. A cancellation also cancels the booking's pending stale mail.
  */
 export function createBookingEmailHandler(deps: BookingEmailDeps) {
+  const personalised = (session: EffectsView, payload: BookingEmailPayload) =>
+    personalisedWith(deps.repository, session, payload);
   return async (job: Job, context: WorkerContext) => {
     const payload = job.data as BookingEmailPayload;
-    const view = await deps.repository.load(payload.bookingId);
-    if (view === null) throw new UnrecoverableError('booking_missing');
+    const session = await deps.repository.load(payload.bookingId);
+    if (session === null) throw new UnrecoverableError('booking_missing');
+    const view = await personalised(session, payload);
     const now = deps.clock.now();
     if (
       payload.kind !== 'cancelled' &&
       payload.kind !== 'reschedule-requested' &&
+      !REQUEST_KINDS.has(payload.kind) &&
       waitingForMeet(view, now)
     ) {
       throw new WaitingForMeetLinkError('Meet link not ready');
     }
     const cancelling = payload.kind === 'cancelled' || payload.kind === 'reschedule-requested';
-    if (cancelling) await deps.cancelPending(view.id, STALE_ON_CANCEL, now);
+    // One group attendee leaving makes nobody else's mail stale; a cancelled session does.
+    if (cancelling && (session.seatLimit === null || session.status === 'CANCELLED'))
+      await deps.cancelPending(view.id, STALE_ON_CANCEL, now);
 
     const manageUrl = manageUrlOf(deps, payload);
     const history = { kind: payload.kind, audience: payload.audience, version: payload.version };
@@ -127,8 +173,11 @@ export function createBookingEmailHandler(deps: BookingEmailDeps) {
           payload,
           view,
           manageUrl,
+          decisionUrls: decisionUrlsOf(deps, payload),
           rescheduleToken: rescheduleTokenOf(deps, payload),
-          calendar: calendarFor(deps, view, manageUrl),
+          calendar: REQUEST_KINDS.has(payload.kind)
+            ? undefined
+            : calendarFor(deps, view, manageUrl),
           settings: { webUrl: deps.settings.webUrl, senderName: deps.settings.senderName },
         }),
       );

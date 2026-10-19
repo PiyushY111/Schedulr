@@ -37,6 +37,7 @@ const view = (overrides: Partial<ManageView> = {}): ManageView => ({
 
 const rescheduled: BookingConfirmation = {
   uid: 'bk_new456',
+  status: 'CONFIRMED',
   startUtc: '2026-10-12T13:00:00Z',
   endUtc: '2026-10-12T13:30:00Z',
   timeZone: 'Asia/Kolkata',

@@ -11,6 +11,8 @@ const envSchema = z.object({
   /** Phase 8 M10: who runs this site and how to reach them (privacy policy and terms). */
   VITE_OPERATOR_NAME: optionalText,
   VITE_CONTACT_EMAIL: optionalText.pipe(z.email().optional()),
+  /** Phase 12 M5: the embed site (framable booking pages) for the share preview; default: this site. */
+  VITE_EMBED_ORIGIN: optionalText.pipe(z.url().optional()),
 });
 
 function parseEnv() {

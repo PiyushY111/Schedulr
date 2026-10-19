@@ -25,14 +25,16 @@ import { BookedViaLink } from '../../links/components/booked-via-link.tsx';
 import { CancelDialog } from '../../manage/components/cancel-dialog.tsx';
 import { bookingQuery, useCancelOwnerBooking } from '../api/queries.ts';
 import { EMAIL_ISSUE_EXPLANATIONS } from '../email-issue.ts';
-import { isActive, STATUS_LABELS } from '../lib.ts';
+import { answerText, isActive, STATUS_LABELS } from '../lib.ts';
 
 import { AttentionBadge, AttentionBanner } from './attention.tsx';
 import { Attendance, BookingActionsMenu } from './booking-actions.tsx';
 import { BookingEmails } from './booking-emails.tsx';
 import { BookingHistory } from './booking-history.tsx';
 import { EmailIssueBadge } from './email-issue-badge.tsx';
+import { GroupAttendees } from './group-attendees.tsx';
 import { PrivateNotes } from './private-notes.tsx';
+import { RequestDecision } from './request-decision.tsx';
 
 interface DrawerProps {
   uid: string | undefined;
@@ -43,13 +45,6 @@ interface DrawerProps {
   /** After the close animation: where focus should go (the sheet was opened from the URL). */
   onClosed?: () => void;
 }
-
-const answerText = (value: unknown): string => {
-  if (Array.isArray(value)) return value.map(String).join(', ');
-  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
-  if (typeof value === 'string' || typeof value === 'number') return String(value);
-  return '—';
-};
 
 function Details({
   booking,
@@ -62,11 +57,13 @@ function Details({
   const when = describeWhen(booking.startUtc, booking.endUtc, zone, hour12, locale);
   const join = safeHttpUrl(booking.meetingUrl ?? booking.location.href);
   const guests = booking.attendees.filter((attendee) => attendee.isGuest);
+  // Phase 12: a group session is about the event; its people are listed apart.
+  const group = booking.seats !== null;
 
   return (
     <div className="space-y-6">
       <SheetHeader>
-        <SheetTitle>{booking.invitee.name}</SheetTitle>
+        <SheetTitle>{group ? booking.title : booking.invitee.name}</SheetTitle>
         <SheetDescription>
           {booking.title} · {when.day}, {when.time}
         </SheetDescription>
@@ -81,6 +78,13 @@ function Details({
           <BookingActionsMenu booking={booking} />
         </div>
       </div>
+      {booking.status === 'PENDING' && !group && (
+        <RequestDecision
+          uid={booking.uid}
+          name={booking.invitee.name}
+          expiresAt={booking.approvalExpiresAt}
+        />
+      )}
       <AttentionBanner
         booking={booking}
         zone={zone}
@@ -99,10 +103,14 @@ function Details({
         <p className="whitespace-pre-line text-sm">Cancellation reason: {booking.cancelReason}</p>
       )}
       <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 gap-y-2.5 rounded-lg border bg-background p-4 text-sm">
-        <dt className="text-muted-foreground">Email</dt>
-        <dd className="break-all">{booking.invitee.email}</dd>
-        <dt className="text-muted-foreground">Their zone</dt>
-        <dd>{booking.invitee.timeZone}</dd>
+        {!group && (
+          <>
+            <dt className="text-muted-foreground">Email</dt>
+            <dd className="break-all">{booking.invitee.email}</dd>
+            <dt className="text-muted-foreground">Their zone</dt>
+            <dd>{booking.invitee.timeZone}</dd>
+          </>
+        )}
         {guests.length > 0 && (
           <>
             <dt className="text-muted-foreground">Guests</dt>
@@ -135,7 +143,7 @@ function Details({
             </a>
           )}
         </dd>
-        {booking.answers.map((answer) => (
+        {(group ? [] : booking.answers).map((answer) => (
           <React.Fragment key={answer.label}>
             <dt className="text-muted-foreground">{answer.label}</dt>
             <dd className="whitespace-pre-line break-words">{answerText(answer.value)}</dd>
@@ -160,6 +168,7 @@ function Details({
           </ol>
         </section>
       )}
+      <GroupAttendees booking={booking} />
       {booking.singleUseLinkId !== null && <BookedViaLink linkId={booking.singleUseLinkId} />}
       <Attendance booking={booking} />
       <PrivateNotes uid={booking.uid} initial={booking.ownerNotes} />
@@ -174,13 +183,21 @@ function Details({
             setCancelOpen(true);
           }}
         >
-          Cancel booking
+          {group ? 'Cancel the whole session' : 'Cancel booking'}
         </Button>
       )}
       <CancelDialog
         open={cancelOpen}
-        title={`Cancel the booking with ${booking.invitee.name}?`}
-        description="They get an email with your reason, and the time opens up again."
+        title={
+          group
+            ? `Cancel ${booking.title} for everyone?`
+            : `Cancel the booking with ${booking.invitee.name}?`
+        }
+        description={
+          group
+            ? 'Everyone with a seat gets an email with your reason, and the time opens up again.'
+            : 'They get an email with your reason, and the time opens up again.'
+        }
         pending={cancel.isPending}
         error={cancel.error ? formErrorMessage(cancel.error) : undefined}
         onOpenChange={(open) => {

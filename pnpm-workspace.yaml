@@ -2,3 +2,7 @@ packages:
   - 'apps/*'
   - 'packages/*'
   - 'e2e'
+
+overrides:
+  # Phase 12 M5: satori pins fflate 0.7.3 (GHSA-rgwj-5xj2-c3m3, ZIP64 infinite loop; fixed in 0.7.5).
+  'satori>fflate': 0.7.5

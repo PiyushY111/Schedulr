@@ -18,7 +18,17 @@ interface SlotListProps {
   pending: boolean;
   onSelect: (start: string) => void;
   onConfirm: () => void;
+  /** Phase 12: shown under the chosen time (who already joined a group session). */
+  selectedDetail?: ((start: string) => React.ReactNode) | undefined;
 }
+
+/** Phase 12: a group time says how many seats are left; one-on-one times say nothing. */
+const seatsText = (seatsLeft: number | undefined) =>
+  seatsLeft === undefined
+    ? null
+    : seatsLeft === 1
+      ? '1 seat left'
+      : `${String(seatsLeft)} seats left`;
 
 /**
  * The day's times as buttons (↑/↓ move between them). Picking one reveals "Next" beside it: a
@@ -35,6 +45,7 @@ export function SlotList({
   pending,
   onSelect,
   onConfirm,
+  selectedDetail,
 }: SlotListProps) {
   const headingId = React.useId();
 
@@ -65,9 +76,10 @@ export function SlotList({
       >
         {slots.map((slot) => {
           const label = formatSlotTime(slot.start, zone, hour12, locale);
+          const seats = seatsText(slot.seatsLeft);
           const isSelected = slot.start === selected;
           return (
-            <li key={slot.start} className="flex gap-2">
+            <li key={slot.start} className="flex flex-wrap gap-2">
               <button
                 type="button"
                 data-slot={slot.start}
@@ -85,6 +97,9 @@ export function SlotList({
                 }}
               >
                 {label}
+                {seats !== null && (
+                  <span className="ml-2 text-xs font-normal text-muted-foreground">· {seats}</span>
+                )}
               </button>
               {isSelected && (
                 <Button
@@ -95,6 +110,9 @@ export function SlotList({
                 >
                   Next
                 </Button>
+              )}
+              {isSelected && selectedDetail !== undefined && (
+                <div className="basis-full">{selectedDetail(slot.start)}</div>
               )}
             </li>
           );

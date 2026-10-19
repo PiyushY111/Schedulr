@@ -1,6 +1,7 @@
 import { DAY_MS } from '@scheduler/scheduling';
 import type { RequestReschedule } from '@scheduler/shared';
 
+import { ConflictError } from '../../../lib/errors';
 import { generateToken, hashToken } from '../../../lib/tokens';
 
 import { notUpcoming, stillThere } from './context';
@@ -20,6 +21,9 @@ export function createRequestReschedule(deps: BookingActionDeps) {
     const booking = await deps.owned(hostId, uid);
     const now = deps.clock.now();
     if (booking.status !== 'CONFIRMED' || booking.start <= now) throw notUpcoming();
+    // Phase 12: one link cannot ask a whole group to move; each attendee reschedules their seat.
+    if (booking.seatLimit !== null)
+      throw new ConflictError('A group session cannot be moved for everyone; cancel it instead');
     const token = generateToken();
     await deps.bookings.withHostLock(hostId, async (tx) => {
       const current = stillThere(await tx.lockBooking(booking.id));

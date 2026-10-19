@@ -56,7 +56,10 @@ export function RescheduleFlow({ token, view, onCancel }: RescheduleFlowProps) {
         onError: (error) => {
           const answered = error instanceof ApiError && error.status > 0 && error.status < 500;
           if (answered) attempt.current.settle();
-          if (error instanceof ApiError && error.code === 'SLOT_TAKEN') {
+          if (
+            error instanceof ApiError &&
+            (error.code === 'SLOT_TAKEN' || error.code === 'SEATS_FULL')
+          ) {
             toast.error('That time was just taken. Please pick another.');
             update({ slot: undefined });
             void queryClient.invalidateQueries({

@@ -18,9 +18,28 @@ export interface WebCspOptions {
   apiOrigin: string;
   /** Phase 12 embeds open this for booking pages only; everything else stays unframeable. */
   allowFraming?: boolean;
+  /** Phase 12 M5: origins the app itself may frame (the embed site, for the share preview). */
+  frameOrigins?: readonly string[];
 }
 
 const withoutTrailingSlash = (origin: string) => origin.replace(/\/+$/, '');
+
+/** Phase 12 M4: booking pages for embeds live here; nothing else of the web app may be framed. */
+export const EMBED_PATH_PREFIX = '/embed/';
+
+/** True only for `/embed/...` (case-sensitive, like the router). */
+export const isFramablePath = (pathname: string): boolean => pathname.startsWith(EMBED_PATH_PREFIX);
+
+/** `https://host[:port]` only: an origin is pasted into the policy, so nothing else may get in. */
+const ORIGIN_PATTERN = /^https?:\/\/[a-z0-9.-]+(?::\d+)?$/i;
+
+function frameSources(frameOrigins: readonly string[]): string[] {
+  return frameOrigins.map((raw) => {
+    const origin = withoutTrailingSlash(raw);
+    if (!ORIGIN_PATTERN.test(origin)) throw new Error(`Not a plain origin for frame-src: ${raw}`);
+    return origin;
+  });
+}
 
 export const cspReportUri = (apiOrigin: string): string =>
   `${withoutTrailingSlash(apiOrigin)}${CSP_REPORT_PATH}`;
@@ -37,7 +56,12 @@ const serialize = (directives: readonly (readonly string[])[]) =>
  * the Turnstile loader inject its script); browsers that support it ignore host sources there,
  * which is intended. Inline and eval script execution is never allowed.
  */
-export function buildWebCsp({ nonce, apiOrigin, allowFraming = false }: WebCspOptions): string {
+export function buildWebCsp({
+  nonce,
+  apiOrigin,
+  allowFraming = false,
+  frameOrigins = [],
+}: WebCspOptions): string {
   if (!NONCE_PATTERN.test(nonce)) throw new Error('CSP nonce must be base64');
   const api = withoutTrailingSlash(apiOrigin);
   const nonceSource = `'nonce-${nonce}'`;
@@ -49,10 +73,10 @@ export function buildWebCsp({ nonce, apiOrigin, allowFraming = false }: WebCspOp
     ['img-src', "'self'", 'data:', 'blob:', api],
     ['font-src', "'self'"],
     ['connect-src', "'self'", api],
-    ['frame-src', TURNSTILE_ORIGIN],
+    ['frame-src', TURNSTILE_ORIGIN, ...frameSources(frameOrigins)],
     // Phase 10 M4: the push service worker; `'strict-dynamic'` would otherwise block it.
     ['worker-src', "'self'"],
-    ['frame-ancestors', allowFraming ? '*' : "'none'"],
+    ['frame-ancestors', allowFraming ? 'https:' : "'none'"],
     ['form-action', "'self'"],
     ['base-uri', "'none'"],
     ['object-src', "'none'"],
@@ -69,7 +93,10 @@ export function buildWebCsp({ nonce, apiOrigin, allowFraming = false }: WebCspOp
  * Inline styles are allowed (never inline scripts): toasts (sonner) and the dialog scroll lock
  * (react-remove-scroll) insert `<style>` tags at runtime, and without a nonce nothing else lets them.
  */
-export function buildStaticWebCsp(): string {
+export function buildStaticWebCsp({
+  allowFraming = false,
+  frameOrigins = [],
+}: Pick<WebCspOptions, 'allowFraming' | 'frameOrigins'> = {}): string {
   return serialize([
     ['default-src', "'self'"],
     ['script-src', "'self'", TURNSTILE_ORIGIN],
@@ -77,9 +104,10 @@ export function buildStaticWebCsp(): string {
     ['img-src', "'self'", 'data:', 'blob:'],
     ['font-src', "'self'"],
     ['connect-src', "'self'"],
-    ['frame-src', TURNSTILE_ORIGIN],
+    ['frame-src', TURNSTILE_ORIGIN, ...frameSources(frameOrigins)],
     ['worker-src', "'self'"],
-    ['frame-ancestors', "'none'"],
+    // Phase 12 M4: the embed site (booking pages only) may be framed by any https page.
+    ['frame-ancestors', allowFraming ? 'https:' : "'none'"],
     ['form-action', "'self'"],
     ['base-uri', "'none'"],
     ['object-src', "'none'"],

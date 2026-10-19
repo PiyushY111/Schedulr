@@ -21,6 +21,10 @@ interface CancelDialogProps {
   error: string | undefined;
   onOpenChange: (open: boolean) => void;
   onConfirm: (reason: string | undefined) => void;
+  /** Phase 12 M2: the same dialog declines a request ("Decline" / "Keep it waiting"). */
+  confirmLabel?: string;
+  busyLabel?: string;
+  keepLabel?: string;
 }
 
 const REASON_MAX = 1000;
@@ -34,6 +38,9 @@ export function CancelDialog({
   error,
   onOpenChange,
   onConfirm,
+  confirmLabel = 'Cancel booking',
+  busyLabel = 'Cancelling…',
+  keepLabel = 'Keep booking',
 }: CancelDialogProps) {
   const [reason, setReason] = React.useState('');
   return (
@@ -63,7 +70,7 @@ export function CancelDialog({
           </p>
         )}
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending}>Keep booking</AlertDialogCancel>
+          <AlertDialogCancel disabled={pending}>{keepLabel}</AlertDialogCancel>
           <Button
             type="button"
             variant="destructive"
@@ -72,7 +79,7 @@ export function CancelDialog({
               onConfirm(reason.trim() === '' ? undefined : reason.trim());
             }}
           >
-            {pending ? 'Cancelling…' : 'Cancel booking'}
+            {pending ? busyLabel : confirmLabel}
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>

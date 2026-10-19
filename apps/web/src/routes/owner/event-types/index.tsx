@@ -18,6 +18,7 @@ import { CreateEventDialog } from '../../../features/event-types/components/crea
 import { DeleteEventDialog } from '../../../features/event-types/components/delete-event-dialog.tsx';
 import { EventTypeList } from '../../../features/event-types/components/event-type-list.tsx';
 import { CreateLinkDialog } from '../../../features/links/components/create-link-dialog.tsx';
+import { ShareEmbedPanel } from '../../../features/share/components/share-embed-panel.tsx';
 import { QuickShareDialog } from '../../../features/share-snippets/components/quick-share-dialog.tsx';
 import { formErrorMessage } from '../../../lib/form-errors.ts';
 
@@ -48,6 +49,7 @@ export function EventTypesPage() {
   const [deleting, setDeleting] = React.useState<EventTypeView | undefined>();
   const [linkFor, setLinkFor] = React.useState<string | undefined>();
   const [shareFor, setShareFor] = React.useState<string | undefined>();
+  const [embedFor, setEmbedFor] = React.useState<EventTypeView | undefined>();
 
   const actionsFor = (eventType: EventTypeView) => ({
     onToggle: (active: boolean) => {
@@ -70,6 +72,9 @@ export function EventTypesPage() {
     },
     onShareTimes: () => {
       setShareFor(eventType.id);
+    },
+    onShareEmbed: () => {
+      setEmbedFor(eventType);
     },
   });
 
@@ -131,6 +136,14 @@ export function EventTypesPage() {
         eventTypeId={shareFor}
         onOpenChange={(open) => {
           if (!open) setShareFor(undefined);
+        }}
+      />
+      <ShareEmbedPanel
+        key={`embed-${embedFor?.id ?? 'none'}`}
+        target={embedFor}
+        open={embedFor !== undefined}
+        onOpenChange={(open) => {
+          if (!open) setEmbedFor(undefined);
         }}
       />
       <DeleteEventDialog

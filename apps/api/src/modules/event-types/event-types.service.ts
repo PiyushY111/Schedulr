@@ -122,7 +122,10 @@ export function createEventTypeService(
     }
   }
 
-  /** Durations or default sent alone must still agree with the stored other half. */
+  /**
+   * Durations or default sent alone must still agree with the stored other half; a group event
+   * (Phase 12) keeps exactly one duration.
+   */
   async function checkDurations(ownerId: string, id: string, patch: EventTypeUpdate) {
     if (patch.durations === undefined && patch.defaultDuration === undefined) return;
     const current = found(await eventTypes.findById(ownerId, id));
@@ -130,6 +133,9 @@ export function createEventTypeService(
     const defaultDuration = patch.defaultDuration ?? current.defaultDuration;
     if (!durations.includes(defaultDuration)) {
       throw fieldError(['defaultDuration'], 'The default duration must be one of the durations');
+    }
+    if (current.kind === 'GROUP' && durations.length > 1) {
+      throw fieldError(['durations'], 'A group event offers one duration');
     }
   }
 

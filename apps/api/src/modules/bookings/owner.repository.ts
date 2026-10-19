@@ -90,6 +90,7 @@ const TAB_ORDER: Record<BookingTab, { field: 'startUtc' | 'cancelledAt'; dir: 'a
   upcoming: { field: 'startUtc', dir: 'asc' },
   past: { field: 'startUtc', dir: 'desc' },
   cancelled: { field: 'cancelledAt', dir: 'desc' },
+  pending: { field: 'startUtc', dir: 'asc' },
 };
 
 function tabWhere(tab: BookingTab, now: EpochMs): Prisma.BookingWhereInput {
@@ -100,6 +101,14 @@ function tabWhere(tab: BookingTab, now: EpochMs): Prisma.BookingWhereInput {
       return { status: 'CONFIRMED', endUtc: { lt: toDbInstant(now) } };
     case 'cancelled':
       return { status: 'CANCELLED' };
+    // Phase 12 M2: one-on-one requests, and group sessions with an attendee waiting.
+    case 'pending':
+      return {
+        OR: [
+          { status: 'PENDING', seatLimit: null },
+          { seatLimit: { not: null }, attendees: { some: { status: 'PENDING' } } },
+        ],
+      };
   }
 }
 
@@ -203,12 +212,13 @@ export function createOwnerBookingRepository(prisma: Database) {
     async counts(filter: OwnerListFilter): Promise<Record<BookingTab, number>> {
       const count = (tab: BookingTab) =>
         prisma.booking.count({ where: { AND: [filterWhere(filter), tabWhere(tab, filter.now)] } });
-      const [upcoming, past, cancelled] = await Promise.all([
+      const [upcoming, past, cancelled, pending] = await Promise.all([
         count('upcoming'),
         count('past'),
         count('cancelled'),
+        count('pending'),
       ]);
-      return { upcoming, past, cancelled };
+      return { upcoming, past, cancelled, pending };
     },
 
     async findByUid(hostId: string, uid: string): Promise<OwnerBookingRow | null> {

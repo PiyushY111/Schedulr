@@ -58,6 +58,27 @@ export const fixtures = {
     rescheduleUrl: 'https://scheduler.example.com/asha/intro?rescheduleRequest=preview-token',
     ownerMessage: 'Something came up on my side, sorry! Could you pick another time?',
   } satisfies Input<typeof schemas.bookingRescheduleRequestedSchema>,
+  'booking.request-received': {
+    ...meeting,
+    manageUrl,
+    expiresAt: '2026-10-05T04:30:00Z',
+  } satisfies Input<typeof schemas.bookingRequestReceivedSchema>,
+  'booking.approval-requested': {
+    ...meeting,
+    recipientTimeZone: 'Europe/London',
+    inviteeEmail: 'sam.lee@example.com',
+    approveUrl: 'https://scheduler.example.com/a/approve-preview-token',
+    declineUrl: 'https://scheduler.example.com/a/decline-preview-token',
+    bookingUrl,
+    expiresAt: '2026-10-05T04:30:00Z',
+    answers: [{ label: 'What should we talk about?', value: 'Pricing and the rollout plan.' }],
+  } satisfies Input<typeof schemas.bookingApprovalRequestedSchema>,
+  'booking.request-declined': {
+    ...meeting,
+    expired: false,
+    ownerMessage: 'That week is full for me; could you try the week after?',
+    rebookUrl: 'https://scheduler.example.com/asha/intro',
+  } satisfies Input<typeof schemas.bookingRequestDeclinedSchema>,
   'booking.needs-attention': {
     ...meeting,
     recipientTimeZone: 'Asia/Kolkata',

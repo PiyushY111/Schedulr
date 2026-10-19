@@ -16,23 +16,30 @@ import type { SlotsQuery } from '../availability/schemas';
 import type { AvailabilityService } from '../availability/service';
 
 import {
+  AlreadyJoinedError,
   GlobalRuleError,
   IdempotencyConflictError,
+  SeatsFullError,
   SlotHeldError,
   SlotTakenError,
 } from './booking-db-errors';
+import { forAttendee } from './booking.repository';
 import type { BookingRecord, NewBooking, StoredConfirmation } from './booking.repository';
 import { encryptLinks, newTokens } from './booking.service';
 import type { BookingServiceDeps } from './booking.service';
 import { confirmationOf, icsUrlOf, locationViewOf, manageUrlOf } from './confirmation';
 import {
+  alreadyJoined,
   keyReused,
   refusalFor,
   requestInProgress,
   ruleRefused,
+  seatsFull,
   slotHeld,
   slotTaken,
 } from './errors';
+import { cancelSeat } from './group/leave-session.service';
+import { moveSeat } from './group/move-attendee.service';
 import { requestHashOf } from './idempotency';
 import { cancelBlockedBy, rescheduleBlockedBy } from './policy';
 import type { PolicySettings } from './policy';
@@ -48,6 +55,7 @@ export interface ManageServiceDeps extends Pick<
   | 'links'
   | 'cipher'
   | 'singleUseLinks'
+  | 'approvalJobs'
 > {
   availability: Pick<
     AvailabilityService,
@@ -70,9 +78,16 @@ const alreadyRescheduled = () =>
 
 const notFound = () => new NotFoundError('Not found');
 
+/** Phase 12 M2: a request can be withdrawn until its start, whatever the cancel policy says. */
+const withdrawRule = (record: BookingRecord, now: EpochMs) =>
+  now >= record.start ? ('started' as const) : null;
+
 export function viewOf(record: BookingRecord, eventType: SlotEventType, now: EpochMs): ManageView {
   const rescheduleRule = rescheduleBlockedBy(record, eventType.settings, now);
-  const cancelRule = cancelBlockedBy(record, eventType.settings, now);
+  const cancelRule =
+    record.status === 'PENDING'
+      ? withdrawRule(record, now)
+      : cancelBlockedBy(record, eventType.settings, now);
   return {
     uid: record.uid,
     status: record.status,
@@ -138,13 +153,31 @@ function rescheduledRow(
 export function createManageService(deps: ManageServiceDeps) {
   const { bookings, availability, idempotency } = deps;
 
-  /** A live manage token and its event type; anything else is the same 404. */
+  /**
+   * A live manage token and its event type; anything else is the same 404. Phase 12: a group
+   * attendee's own link sees the session as theirs alone (`seat` is their attendee id).
+   */
   async function load(token: string) {
-    const record = await bookings.findByToken(hashToken(token), 'MANAGE', deps.clock.now());
-    if (record === null) throw notFound();
-    const eventType = await availability.eventTypeFor(record.hostId, record.eventTypeId);
+    const found = await bookings.findByToken(hashToken(token), 'MANAGE', deps.clock.now());
+    if (found === null) throw notFound();
+    const eventType = await availability.eventTypeFor(found.hostId, found.eventTypeId);
     if (eventType === null) throw notFound();
-    return { record, eventType };
+    const seat = found.attendeeId;
+    const record = seat === null ? found : forAttendee(found, seat);
+    if (record === null) throw notFound();
+    return { record, eventType, seat };
+  }
+
+  /** What the alternatives of a refused change are (the next free times of the event). */
+  async function nextOf(
+    eventType: SlotEventType,
+    start: EpochMs,
+    durationMin: number,
+    link?: Awaited<ReturnType<typeof linkScopeOf>>,
+  ) {
+    return (await availability.nextSlots(eventType, start, durationMin, 3, link ?? undefined)).map(
+      (slot) => ({ startUtc: toIsoUtc(slot.start), endUtc: toIsoUtc(slot.end) }),
+    );
   }
 
   async function replayOrRefuse(
@@ -189,9 +222,11 @@ export function createManageService(deps: ManageServiceDeps) {
       const current = await tx.lockBooking(bookingId);
       if (current === null) throw notFound();
       if (current.status === 'CANCELLED') return 'unchanged' as const;
-      if (current.status !== 'CONFIRMED') throw policyViolation('not_active');
+      // Phase 12 M2: a PENDING request may be withdrawn (or cancelled by the owner) too.
+      const pending = current.status === 'PENDING';
+      if (current.status !== 'CONFIRMED' && !pending) throw policyViolation('not_active');
       if (policy !== undefined) {
-        const rule = cancelBlockedBy(current, policy, now);
+        const rule = pending ? withdrawRule(current, now) : cancelBlockedBy(current, policy, now);
         if (rule !== null) throw policyViolation(rule);
       }
       await tx.cancel(current.id, { reason, by, now });
@@ -203,14 +238,156 @@ export function createManageService(deps: ManageServiceDeps) {
       });
       return 'cancelled' as const;
     });
-    if (outcome === 'cancelled') await changed(hostId);
+    if (outcome === 'cancelled') {
+      await deps.approvalJobs?.cancel({ bookingId });
+      await changed(hostId);
+    }
     const after = await bookings.findById(bookingId);
     if (after === null) throw notFound();
     return after;
   }
 
+  /**
+   * Phase 12: gives one group attendee's seat back (invitee through their link, or the owner).
+   * Idempotent; the last seat cancels the session. Returns the session as it is now.
+   */
+  async function cancelAttendee(
+    hostId: string,
+    attendeeId: string,
+    {
+      by,
+      reason,
+      policy,
+    }: { by: 'owner' | 'invitee'; reason: string | null; policy?: PolicySettings },
+  ): Promise<BookingRecord> {
+    const now = deps.clock.now();
+    const outcome = await bookings.withHostLock(hostId, (tx) =>
+      cancelSeat(tx, {
+        attendeeId,
+        hostId,
+        by,
+        reason,
+        now,
+        refuse: policyViolation,
+        ...(policy === undefined ? {} : { policy }),
+      }),
+    );
+    if (outcome === 'cancelled') {
+      const session = await bookings.findAttendeeBooking(attendeeId);
+      if (session !== null) await deps.approvalJobs?.cancel({ bookingId: session.id, attendeeId });
+      await changed(hostId);
+    }
+    const attendeeBooking = await bookings.findAttendeeBooking(attendeeId);
+    if (attendeeBooking === null) throw notFound();
+    return attendeeBooking;
+  }
+
+  /**
+   * Phase 12: an attendee's reschedule moves their seat to the session at the new time (opening
+   * it when needed). Idempotent through the key store: a retry after the old link was rotated
+   * gets the stored answer while it lasts.
+   */
+  async function moveAttendee(
+    loaded: { record: BookingRecord; eventType: SlotEventType; seat: string },
+    body: unknown,
+    key: string,
+  ): Promise<BookingConfirmation> {
+    const { record, eventType, seat } = loaded;
+    const parsed = rescheduleRequestSchemaFor({ durations: eventType.durations }).safeParse(body);
+    if (!parsed.success)
+      throw new ValidationError('Invalid request', {
+        details: { body: validationDetails(parsed.error) },
+      });
+    const remembered = await idempotency.recall(key);
+    if (remembered !== null) return remembered;
+    if (!(await idempotency.acquire(key))) {
+      const settled = await idempotency.waitFor(() => idempotency.recall(key));
+      if (settled === null) throw requestInProgress();
+      return settled;
+    }
+    const start = fromIsoUtc(parsed.data.startUtc);
+    const durationMin = record.durationMin;
+    const tokens = newTokens(start + durationMin * MINUTE_MS);
+    const now = deps.clock.now();
+    const seatLimit = eventType.settings.seatLimit ?? record.seatLimit ?? 1;
+    const google = await availability.busyAround(eventType, start, durationMin);
+    let moved: Awaited<ReturnType<typeof moveSeat>>;
+    try {
+      moved = await bookings.withHostLock(record.hostId, async (tx) => {
+        const result = await moveSeat(
+          tx,
+          {
+            attendeeId: seat,
+            eventTypeId: eventType.id,
+            start,
+            session: {
+              uid: newBookingUid(),
+              eventTypeId: eventType.id,
+              hostId: record.hostId,
+              start,
+              end: start + durationMin * MINUTE_MS,
+              durationMin,
+              inviteeTimeZone: parsed.data.timeZone,
+              title: record.title,
+              location: record.location,
+              seatLimit,
+            },
+            tokens: tokens.rows,
+            now,
+            policy: eventType.settings,
+            refuse: policyViolation,
+          },
+          (excludeBookingId) =>
+            availability.check(eventType, start, durationMin, {
+              ...(excludeBookingId === undefined ? {} : { excludeBookingId }),
+              repository: tx.slots,
+              google,
+            }),
+        );
+        await tx.outbox('booking.attendee-moved', {
+          bookingId: result.bookingId,
+          hostId: record.hostId,
+          version: result.version,
+          attendeeId: seat,
+          previousBookingId: result.previousBookingId,
+          previousVersion: result.previousVersion,
+          previousSessionCancelled: result.previousSessionCancelled,
+          links: encryptLinks(deps.cipher, result.bookingId, tokens.raw),
+        });
+        return result;
+      });
+    } catch (error) {
+      if (error instanceof SeatsFullError)
+        throw seatsFull(await nextOf(eventType, start, durationMin));
+      if (error instanceof AlreadyJoinedError) throw alreadyJoined();
+      if (error instanceof SlotTakenError || error instanceof SlotHeldError)
+        throw (error instanceof SlotHeldError ? slotHeld : slotTaken)(
+          await nextOf(eventType, start, durationMin),
+        );
+      if (error instanceof GlobalRuleError)
+        throw ruleRefused(error.rule, await nextOf(eventType, start, durationMin));
+      throw error;
+    } finally {
+      await idempotency.release(key);
+    }
+
+    const stored = await bookings.findConfirmationById(moved.bookingId);
+    if (stored === null) throw new Error('A committed move was not found');
+    const confirmation = confirmationOf(
+      { ...stored, inviteeTimeZone: parsed.data.timeZone },
+      {
+        manageUrl: manageUrlOf(deps.links, tokens.raw.manage),
+        icsUrl: icsUrlOf(deps.links, stored.uid, tokens.raw.ics),
+      },
+    );
+    await idempotency.remember(key, confirmation);
+    await changed(record.hostId);
+    return confirmation;
+  }
+
   return {
     cancelBooking,
+    cancelAttendee,
 
     async view(token: string): Promise<ManageView> {
       const { record, eventType } = await load(token);
@@ -233,7 +410,17 @@ export function createManageService(deps: ManageServiceDeps) {
         throw new ValidationError('Invalid request', {
           details: { body: validationDetails(parsed.error) },
         });
-      const { record, eventType } = await load(token);
+      const { record, eventType, seat } = await load(token);
+      if (seat !== null) {
+        const after = await cancelAttendee(record.hostId, seat, {
+          by: 'invitee',
+          reason: parsed.data.reason ?? null,
+          policy: eventType.settings,
+        });
+        const mine = forAttendee(after, seat);
+        if (mine === null) throw notFound();
+        return viewOf(mine, eventType, deps.clock.now());
+      }
       const after = await cancelBooking(record.id, {
         by: 'invitee',
         reason: parsed.data.reason ?? null,
@@ -261,10 +448,17 @@ export function createManageService(deps: ManageServiceDeps) {
       try {
         loaded = await load(token);
       } catch (error) {
-        // A retry after the old link was rotated still answers with the committed result.
-        if (existing === null) throw error;
+        // A retry after the old link was rotated still answers with the committed result
+        // (Phase 12: an attendee's move is remembered by the key store only).
+        if (existing === null) {
+          const remembered = await idempotency.recall(key.data);
+          if (remembered !== null) return remembered;
+          throw error;
+        }
         return await replayOrRefuse(key.data, existing.requestHash ?? '', existing);
       }
+      if (loaded.seat !== null)
+        return moveAttendee({ ...loaded, seat: loaded.seat }, body, key.data);
       const { record, eventType } = loaded;
       const hash = requestHashOf({ bookingId: record.id, body });
       if (existing !== null) return replayOrRefuse(key.data, hash, existing);
@@ -325,9 +519,7 @@ export function createManageService(deps: ManageServiceDeps) {
           error instanceof SlotHeldError ||
           error instanceof GlobalRuleError
         ) {
-          const next = (
-            await availability.nextSlots(eventType, start, durationMin, 3, linkScope ?? undefined)
-          ).map((slot) => ({ startUtc: toIsoUtc(slot.start), endUtc: toIsoUtc(slot.end) }));
+          const next = await nextOf(eventType, start, durationMin, linkScope);
           if (error instanceof GlobalRuleError) throw ruleRefused(error.rule, next);
           throw error instanceof SlotHeldError ? slotHeld(next) : slotTaken(next);
         }

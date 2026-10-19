@@ -120,7 +120,7 @@ describe('GET /bookings', () => {
     expect(uids(gone)).toEqual([cancelled.uid]);
     expect(upcoming.body.meta).toEqual({
       nextCursor: null,
-      counts: { upcoming: 2, past: 1, cancelled: 1, needsAttention: 0 },
+      counts: { upcoming: 2, past: 1, cancelled: 1, pending: 0, needsAttention: 0 },
     });
     expect(upcoming.body.data[0]).toMatchObject({
       status: 'CONFIRMED',

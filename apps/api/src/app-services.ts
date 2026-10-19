@@ -8,6 +8,8 @@ import {
   enqueuePollEmail,
   cancelPollJobs,
   schedulePollJobs,
+  scheduleApprovalExpiry,
+  cancelApprovalExpiry,
   enqueuePush,
   enqueueResend,
   enqueueTestSend,
@@ -21,6 +23,7 @@ import type {
   EmailDomainQueueLike,
   HoldQueueLike,
   PollJobsQueueLike,
+  ApprovalJobsQueueLike,
   NotificationsQueueLike,
 } from '@scheduler/jobs';
 import { toIsoUtc } from '@scheduler/scheduling';
@@ -41,7 +44,7 @@ import type { MediaPort } from './lib/media/media-port';
 import { createS3Media } from './lib/media/s3-media';
 import { createPasswordHasher } from './lib/password';
 import { createLimiter } from './lib/rate-limit/limiter';
-import { createTurnstileVerifier } from './lib/turnstile';
+import { bookingPageHostnames, createTurnstileVerifier } from './lib/turnstile';
 import type { Csrf } from './middleware/csrf';
 import { createCsrf, resolveCsrfSecret } from './middleware/csrf';
 import { createRateLimits, enforce } from './middleware/rate-limit';
@@ -51,6 +54,8 @@ import { createAccountDeletionService } from './modules/account/account-deletion
 import type { AccountDeletionService } from './modules/account/account-deletion.service';
 import type { AccountService } from './modules/account/account.service';
 import { createAccountService } from './modules/account/account.service';
+import { createApprovalService } from './modules/approvals/approvals.service';
+import type { ApprovalService } from './modules/approvals/approvals.service';
 import { createAuthEmails } from './modules/auth/auth-emails';
 import type { UserViews } from './modules/auth/auth.mapper';
 import { createUserViews } from './modules/auth/auth.mapper';
@@ -184,6 +189,10 @@ import { createSessionCache } from './modules/sessions/session.cache';
 import { createSessionRepository } from './modules/sessions/session.repository';
 import { createSessionService } from './modules/sessions/session.service';
 import type { SessionService } from './modules/sessions/session.service';
+import { createOgImageService } from './modules/share/og-image.service';
+import { createShareRepository } from './modules/share/share.repository';
+import type { ShareService } from './modules/share/share.service';
+import { createShareService } from './modules/share/share.service';
 import { createShareSnippetRepository } from './modules/share-snippets/repository';
 import type { ShareSnippetService } from './modules/share-snippets/service';
 import { createShareSnippetService } from './modules/share-snippets/service';
@@ -228,6 +237,8 @@ export interface AppServices {
   ownerCalendar: OwnerCalendarService;
   questions: QuestionService;
   publicPages: PublicService;
+  /** Phase 12 M5: QR codes, link-preview images and meta for events and profiles. */
+  share: ShareService;
   /** Phase 11 M2. */
   singleUseLinks: SingleUseLinkService;
   holds: HoldService;
@@ -241,6 +252,8 @@ export interface AppServices {
   ics: IcsService;
   manage: ManageService;
   ownerBookings: OwnerBookingService;
+  /** Phase 12 M2: approve / decline requests (owner app, bulk, one-click links). */
+  approvals: ApprovalService;
   /** Phase 10 M3: request reschedule, no-show, edit location, resend; CSV export. */
   bookingActions: BookingActions;
   bookingExport: BookingExport;
@@ -353,6 +366,17 @@ function pollJobsQueueFrom(deps: AppDeps): PollJobsQueueLike {
   };
 }
 
+/** Phase 12 M2: request-expiry jobs go to the maintenance queue; a stub without one. */
+function approvalJobsQueueFrom(deps: AppDeps): ApprovalJobsQueueLike {
+  const queue = deps.queues.find((q) => q.name === QueueName.MAINTENANCE);
+  if (queue !== undefined) return queue as unknown as ApprovalJobsQueueLike;
+  return {
+    name: QueueName.MAINTENANCE,
+    add: () => Promise.resolve(undefined),
+    remove: () => Promise.resolve(0),
+  };
+}
+
 /** Phase 11 M1: hold-expiry jobs go to the maintenance queue; a stub without one. */
 function holdQueueFrom(deps: AppDeps): HoldQueueLike {
   const queue = deps.queues.find((q) => q.name === QueueName.MAINTENANCE);
@@ -383,11 +407,6 @@ function googleIdentityFrom(deps: AppDeps): GoogleIdentityClient | undefined {
   });
 }
 
-/** Hostnames a booking page is served from: Turnstile tokens solved elsewhere are refused. */
-const webHostnames = (env: ApiEnv) => [
-  ...new Set([env.WEB_PUBLIC_URL, ...env.CORS_ORIGINS].map((url) => new URL(url).hostname)),
-];
-
 /**
  * Phase 8 M2. Off unless BOT_PROTECTION_ENABLED (on by default in production); without
  * Turnstile keys (development only: the env schema requires them in production) the guard
@@ -403,7 +422,10 @@ function botGuardFrom(env: ApiEnv, logger: Logger, clock: Clock): BotGuard {
         ? null
         : {
             siteKey,
-            verify: createTurnstileVerifier({ secret, allowedHostnames: webHostnames(env) }),
+            verify: createTurnstileVerifier({
+              secret,
+              allowedHostnames: bookingPageHostnames(env),
+            }),
           },
     clock,
     logger,
@@ -632,6 +654,7 @@ export function buildServices(deps: AppDeps): AppServices {
     webUrl: env.WEB_PUBLIC_URL,
   });
 
+  const approvalJobsQueue = approvalJobsQueueFrom(deps);
   const bookingDeps: BookingServiceDeps & ManageServiceDeps = {
     bookings: bookingRepository,
     availability,
@@ -655,6 +678,19 @@ export function buildServices(deps: AppDeps): AppServices {
     botGuard,
     eventLimit: (username, slug) =>
       enforce(rateLimits.publicBookingCreateEvent, `${username}/${slug}`.toLowerCase()),
+    // A lost job only delays the expiry until the worker's 10-minute sweep.
+    approvalJobs: {
+      schedule: (target, expiresAt) =>
+        scheduleApprovalExpiry(approvalJobsQueue, target, expiresAt, clock.now()).catch(
+          (error: unknown) => {
+            logger.warn({ err: error, ...target }, 'Could not schedule a request expiry');
+          },
+        ),
+      cancel: (target) =>
+        cancelApprovalExpiry(approvalJobsQueue, target).catch((error: unknown) => {
+          logger.warn({ err: error, ...target }, 'Could not remove a request expiry');
+        }),
+    },
   };
 
   const bookingService = createBookingService(bookingDeps);
@@ -765,6 +801,15 @@ export function buildServices(deps: AppDeps): AppServices {
       repository: createRescheduleRequestRepository(prisma),
       clock,
     }),
+    approvals: createApprovalService({
+      bookings: bookingRepository,
+      owned: actionDeps.owned,
+      cipher,
+      clock,
+      onAvailabilityChange,
+      afterCommit: bookingDeps.afterCommit,
+      approvalJobs: bookingDeps.approvalJobs,
+    }),
     ownerBookings: createOwnerBookingService({
       repository: ownerBookingRepository,
       manage,
@@ -807,6 +852,12 @@ export function buildServices(deps: AppDeps): AppServices {
     }),
     questions: createQuestionService(questionRepository),
     publicPages,
+    share: createShareService({
+      repository: createShareRepository(prisma),
+      og: createOgImageService({ media }),
+      webUrl: env.WEB_PUBLIC_URL,
+      apiUrl: env.API_PUBLIC_URL,
+    }),
     singleUseLinks,
     questionRepository,
     calendarOAuth,

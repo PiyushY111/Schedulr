@@ -16,9 +16,12 @@ export interface BookingEmailContext {
   payload: BookingEmailPayload;
   view: EffectsView;
   manageUrl: string | null;
+  /** Phase 12 M2: the owner's one-click links (approval-requested only). */
+  decisionUrls?: { approveUrl: string; declineUrl: string } | null;
   /** Phase 10 M3: the decrypted RESCHEDULE_REQUEST token (reschedule-requested only). */
   rescheduleToken: string | null;
-  calendar: { method: 'REQUEST' | 'CANCEL'; ics: string };
+  /** Undefined: no invite (a request is not a meeting yet). */
+  calendar: { method: 'REQUEST' | 'CANCEL'; ics: string } | undefined;
   settings: BookingEmailSettings;
 }
 
@@ -32,6 +35,33 @@ export const STALE_ON_CANCEL = [
 ] as const;
 
 const isWebLink = (href: string | null) => href !== null && /^https?:\/\//.test(href);
+
+/**
+ * Phase 12: a group session as one attendee's email shows it — only them and their answers, in
+ * their zone; `ownStatus` reads a seat they gave up as a cancelled booking (their invite).
+ */
+export function viewForAttendee(
+  view: EffectsView,
+  attendeeId: string,
+  { ownStatus }: { ownStatus: boolean },
+): EffectsView {
+  const active = view.attendees.find((attendee) => attendee.id === attendeeId);
+  const waiting = view.pending.find((candidate) => candidate.id === attendeeId);
+  const attendee =
+    active ?? waiting ?? view.departed.find((candidate) => candidate.id === attendeeId);
+  if (attendee === undefined) return view;
+  const own = waiting === undefined ? 'CANCELLED' : 'PENDING';
+  return {
+    ...view,
+    status: ownStatus && active === undefined ? own : view.status,
+    inviteeTimeZone: attendee.timeZone ?? view.inviteeTimeZone,
+    attendees: [attendee],
+    departed: [],
+    pending: [],
+    approvalExpiresAt: attendee.approvalExpiresAt ?? view.approvalExpiresAt,
+    answers: view.answers.filter((answer) => answer.attendeeId === attendeeId),
+  };
+}
 
 export const inviteeOf = (view: EffectsView) =>
   view.attendees.find((attendee) => !attendee.isGuest) ?? view.attendees[0];
@@ -77,11 +107,20 @@ export function senderOf(view: EffectsView, forOwner: boolean, senderName: strin
     : { fromName: `${view.hostName} via ${senderName}`, replyTo: view.hostEmail };
 }
 
+/** Each recipient's emails dedupe apart; Phase 12 group emails are keyed by the attendee. */
+function audienceKeyOf({ audience, to, attendeeId }: BookingEmailPayload): DedupeAudience {
+  if (audience === 'guest') return `guest:${to.toLowerCase()}`;
+  if (audience === 'attendee') return `attendee:${attendeeId ?? to.toLowerCase()}`;
+  if (audience === 'owner' && attendeeId !== undefined) return `owner:${attendeeId}`;
+  return audience;
+}
+
 /** The template, data and envelope for one booking email (all values resolved for the reader). */
 export function bookingEmailInput({
   payload,
   view,
   manageUrl,
+  decisionUrls = null,
   rescheduleToken,
   calendar,
   settings,
@@ -95,8 +134,7 @@ export function bookingEmailInput({
     inviteeEmail: invitee?.email ?? payload.to,
   } as const;
   const inviteeLinks = manageUrl === null ? {} : { manageUrl };
-  const audienceKey: DedupeAudience =
-    payload.audience === 'guest' ? `guest:${payload.to.toLowerCase()}` : payload.audience;
+  const audienceKey = audienceKeyOf(payload);
   const envelope = {
     ...senderOf(view, forOwner, settings.senderName),
     to: { email: payload.to, ...(forOwner ? { name: view.hostName } : {}) },
@@ -105,6 +143,8 @@ export function bookingEmailInput({
     calendar,
   } as const;
   const previous = view.previous ?? { start: view.start, end: view.end };
+  // Phase 12: a group session's sequence stays put while attendees come and go; its version moves.
+  const sequence = payload.attendeeId === undefined ? view.icsSequence : view.version;
   const cancel = {
     cancelledBy: view.cancelledBy ?? 'owner',
     ...(view.cancelReason === null ? {} : { cancelReason: view.cancelReason }),
@@ -141,7 +181,7 @@ export function bookingEmailInput({
       return {
         ...envelope,
         template: 'booking.rescheduled',
-        dedupeKey: bookingDedupeKey.rescheduled(view.id, view.icsSequence, audienceKey),
+        dedupeKey: bookingDedupeKey.rescheduled(view.id, sequence, audienceKey),
         data: {
           ...meeting,
           ...(forOwner ? owner : { audience: 'invitee', ...inviteeLinks }),
@@ -174,11 +214,52 @@ export function bookingEmailInput({
           ...(payload.message === undefined ? {} : { ownerMessage: payload.message }),
         },
       };
+    case 'request-received':
+      return {
+        ...envelope,
+        calendar: undefined,
+        template: 'booking.request-received',
+        dedupeKey: bookingDedupeKey.requestReceived(view.id, audienceKey),
+        data: {
+          ...meeting,
+          ...inviteeLinks,
+          expiresAt: toIsoUtc(view.approvalExpiresAt ?? view.start),
+        },
+      };
+    case 'approval-requested':
+      return {
+        ...envelope,
+        calendar: undefined,
+        template: 'booking.approval-requested',
+        dedupeKey: bookingDedupeKey.approvalRequested(view.id, audienceKey),
+        data: {
+          ...meeting,
+          inviteeEmail: owner.inviteeEmail,
+          bookingUrl: owner.bookingUrl,
+          approveUrl: decisionUrls?.approveUrl ?? owner.bookingUrl,
+          declineUrl: decisionUrls?.declineUrl ?? owner.bookingUrl,
+          expiresAt: toIsoUtc(view.approvalExpiresAt ?? view.start),
+          answers: answersOf(view),
+        },
+      };
+    case 'request-declined':
+      return {
+        ...envelope,
+        calendar: undefined,
+        template: 'booking.request-declined',
+        dedupeKey: bookingDedupeKey.requestDeclined(view.id, audienceKey),
+        data: {
+          ...meeting,
+          expired: payload.expired === true,
+          ...(payload.message === undefined ? {} : { ownerMessage: payload.message }),
+          rebookUrl: `${settings.webUrl}/${view.hostUsername}/${view.eventSlug}`,
+        },
+      };
     case 'details-updated':
       return {
         ...envelope,
         template: 'booking.rescheduled',
-        dedupeKey: bookingDedupeKey.detailsUpdated(view.id, view.icsSequence, audienceKey),
+        dedupeKey: bookingDedupeKey.detailsUpdated(view.id, sequence, audienceKey),
         data: {
           ...meeting,
           ...(forOwner ? owner : { audience: 'invitee', ...inviteeLinks }),

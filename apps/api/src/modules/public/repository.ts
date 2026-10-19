@@ -1,4 +1,6 @@
 import type { Prisma } from '@scheduler/db';
+import { toDbInstant } from '@scheduler/scheduling';
+import type { EpochMs } from '@scheduler/scheduling';
 
 import type { Database } from '../../lib/db';
 import { SETTINGS_FIELDS } from '../event-types/event-settings.repository';
@@ -47,6 +49,24 @@ export function createPublicRepository(prisma: Database) {
         where: { ownerId, id: eventTypeId, ...LIVE },
         select: { ...EVENT_FIELDS, settings: { select: SETTINGS_FIELDS } },
       }),
+
+    /** Phase 12: names of the active attendees of the event's session at `start`, oldest first. */
+    sessionAttendeeNames: async (eventTypeId: string, start: EpochMs) =>
+      (
+        await prisma.attendee.findMany({
+          where: {
+            status: { in: ['CONFIRMED', 'PENDING'] },
+            booking: {
+              eventTypeId,
+              startUtc: toDbInstant(start),
+              seatLimit: { not: null },
+              status: { in: ['CONFIRMED', 'PENDING'] },
+            },
+          },
+          select: { name: true },
+          orderBy: { createdAt: 'asc' },
+        })
+      ).map((attendee) => attendee.name),
   };
 }
 

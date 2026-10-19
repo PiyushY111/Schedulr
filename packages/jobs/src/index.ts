@@ -125,3 +125,9 @@ export {
   schedulePollJobs,
 } from './producers/poll-lifecycle';
 export type { PollJobsQueueLike } from './producers/poll-lifecycle';
+export {
+  approvalExpireJobId,
+  cancelApprovalExpiry,
+  scheduleApprovalExpiry,
+} from './producers/approvals';
+export type { ApprovalJobsQueueLike, ApprovalTarget } from './producers/approvals';

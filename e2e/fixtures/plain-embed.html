@@ -1,0 +1,39 @@
+<!doctype html>
+<!-- Phase 12 M3/M4/M6: a plain page (no framework) that embeds a booking page in all three modes.
+     Served by fixtures/embed-host.ts, which fills in __APP_ORIGIN__ and __EVENT_PATH__ and serves
+     /embed.js; the embed journeys (embed.spec.ts) load it from another origin than the app. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Plain embed test page</title>
+    <script>
+      window.Schedulr =
+        window.Schedulr ||
+        function () {
+          (Schedulr.q = Schedulr.q || []).push(arguments);
+        };
+      Schedulr('debug', true);
+      Schedulr('on', 'booking.completed', function (event) {
+        document.getElementById('log').textContent =
+          'booking.completed ' + event.status + ' ' + event.startUtc;
+      });
+    </script>
+    <script async src="/embed.js"></script>
+  </head>
+  <body>
+    <h1>Plain embed test page</h1>
+    <p id="log" role="status"></p>
+    <button id="book" type="button">Book (popup)</button>
+    <div
+      id="inline"
+      data-scheduler-inline
+      data-url="__APP_ORIGIN__/__EVENT_PATH__"
+      data-prefill-name="Embed Tester"
+    ></div>
+    <script>
+      Schedulr('popup', { url: '__APP_ORIGIN__/__EVENT_PATH__', trigger: '#book' });
+      Schedulr('badge', { url: '__APP_ORIGIN__/__EVENT_PATH__', text: 'Book a call' });
+    </script>
+  </body>
+</html>

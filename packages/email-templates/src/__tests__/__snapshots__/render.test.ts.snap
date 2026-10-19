@@ -125,6 +125,35 @@ Sent by Schedulr.",
 }
 `;
 
+exports[`every registry key > booking.approval-requested matches its reviewed snapshot 1`] = `
+{
+  "subject": "Approve? Sam Lee — 30-minute intro",
+  "text": "SAM LEE ASKS TO BOOK 30-MINUTE INTRO
+
+Sam Lee (sam.lee@example.com) is waiting for your answer. The time is held until Mon, 5 Oct 2026, 05:30 (British Summer Time); after that the request expires.
+
+30-minute intro
+
+When
+
+Tue, 6 Oct 2026, 05:30–06:00 (British Summer Time)
+
+About
+
+A first chat about the project: goals, timeline and next steps.
+
+What should we talk about?: Pricing and the rollout plan.
+
+Approve https://scheduler.example.com/a/approve-preview-token
+
+Decline https://scheduler.example.com/a/decline-preview-token
+
+Open it in your bookings https://scheduler.example.com/bookings/0b8f3c3e-7a52-4f6e-9a1d-2f6c1d5e8a90
+
+Sent by Schedulr.",
+}
+`;
+
 exports[`every registry key > booking.cancelled matches its reviewed snapshot 1`] = `
 {
   "subject": "Cancelled: 30-minute intro with Asha Rao",
@@ -298,6 +327,54 @@ View booking https://scheduler.example.com/bookings/0b8f3c3e-7a52-4f6e-9a1d-2f6c
 Sent by Schedulr.
 
 Don't want meeting reminders? Unsubscribe from reminders https://api.scheduler.example.com/email/unsubscribe/preview-token",
+}
+`;
+
+exports[`every registry key > booking.request-declined matches its reviewed snapshot 1`] = `
+{
+  "subject": "Declined: 30-minute intro with Asha Rao",
+  "text": "REQUEST DECLINED
+
+Hi Sam Lee, Asha Rao declined your request.
+
+“That week is full for me; could you try the week after?” — Asha Rao
+
+30-minute intro
+
+When
+
+Tue, 6 Oct 2026, 10:00–10:30 (India Standard Time)
+
+About
+
+A first chat about the project: goals, timeline and next steps.
+
+Ask for another time https://scheduler.example.com/asha/intro
+
+Sent by Schedulr.",
+}
+`;
+
+exports[`every registry key > booking.request-received matches its reviewed snapshot 1`] = `
+{
+  "subject": "Request sent: 30-minute intro with Asha Rao",
+  "text": "REQUEST SENT
+
+Hi Sam Lee, Asha Rao confirms each booking. The time is held for you until Mon, 5 Oct 2026, 10:00 (India Standard Time); you will get an email either way.
+
+30-minute intro
+
+When
+
+Tue, 6 Oct 2026, 10:00–10:30 (India Standard Time)
+
+About
+
+A first chat about the project: goals, timeline and next steps.
+
+Withdraw the request https://scheduler.example.com/manage/7Fq2kLm9Xp4Rt8Vw1Yz3Ab
+
+Sent by Schedulr.",
 }
 `;
 

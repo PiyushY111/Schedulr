@@ -85,7 +85,7 @@ describe('bookings_no_overlap_per_host', () => {
   });
 
   it('counts PENDING bookings as blocking (Phase 12 approvals)', async () => {
-    await book('10:00', { status: 'PENDING' });
+    await book('10:00', { status: 'PENDING', approvalExpiresAt: at('09:00') });
 
     expect(await sqlState(book('10:15'))).toBe(EXCLUSION);
   });

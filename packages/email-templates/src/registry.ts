@@ -12,12 +12,15 @@ import { AccountPasswordChanged } from './templates/account-password-changed';
 import { AccountResetPassword } from './templates/account-reset-password';
 import { AccountVerifyEmail } from './templates/account-verify-email';
 import { AlertDelivery } from './templates/alert-delivery';
+import { BookingApprovalRequested } from './templates/booking-approval-requested';
 import { BookingCancelled } from './templates/booking-cancelled';
 import { BookingConfirmedInvitee } from './templates/booking-confirmed-invitee';
 import { BookingConfirmedOwner } from './templates/booking-confirmed-owner';
 import { BookingFollowUp } from './templates/booking-follow-up';
 import { BookingNeedsAttention } from './templates/booking-needs-attention';
 import { BookingReminder } from './templates/booking-reminder';
+import { BookingRequestDeclined } from './templates/booking-request-declined';
+import { BookingRequestReceived } from './templates/booking-request-received';
 import { BookingRescheduleRequested } from './templates/booking-reschedule-requested';
 import { BookingRescheduled } from './templates/booking-rescheduled';
 import { DigestAgenda } from './templates/digest-agenda';
@@ -125,6 +128,27 @@ export const registry = {
     schemas.bookingRescheduleRequestedSchema,
     'TRANSACTIONAL',
     (d) => `${d.hostName} asked to reschedule ${d.eventTitle}`,
+  ),
+  'booking.request-received': def(
+    BookingRequestReceived,
+    schemas.bookingRequestReceivedSchema,
+    'TRANSACTIONAL',
+    (d) => `Request sent: ${d.eventTitle} with ${d.hostName}`,
+  ),
+  'booking.approval-requested': def(
+    BookingApprovalRequested,
+    schemas.bookingApprovalRequestedSchema,
+    'TRANSACTIONAL',
+    (d) => `Approve? ${d.inviteeName} — ${d.eventTitle}`,
+  ),
+  'booking.request-declined': def(
+    BookingRequestDeclined,
+    schemas.bookingRequestDeclinedSchema,
+    'TRANSACTIONAL',
+    (d) =>
+      d.expired
+        ? `Not confirmed in time: ${d.eventTitle} with ${d.hostName}`
+        : `Declined: ${d.eventTitle} with ${d.hostName}`,
   ),
   'account.verify-email': def(
     AccountVerifyEmail,

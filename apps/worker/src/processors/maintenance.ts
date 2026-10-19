@@ -5,6 +5,7 @@ import { invalidateAvailability } from '@scheduler/cache';
 
 import type { JobProcessor, WorkerContext } from '../worker-factory';
 
+import type { ApprovalJobs } from './approvals/approvals';
 import type { HoldJobs } from './holds/holds';
 import type { PollLifecycle } from './polls/poll-lifecycle';
 
@@ -31,6 +32,8 @@ export interface MaintenanceJobs {
   oneOffs?: { run: () => Promise<unknown> };
   /** Phase 11 M5: poll reminders, closes and their reconcile. */
   polls?: Pick<PollLifecycle, 'remind' | 'close' | 'reconcile'>;
+  /** Phase 12 M2: a request's expiry job and the 10-minute sweep. */
+  approvals?: ApprovalJobs;
 }
 
 export function createMaintenanceProcessor(redis: Redis, jobs: MaintenanceJobs = {}): JobProcessor {
@@ -128,6 +131,13 @@ export function createMaintenanceProcessor(redis: Redis, jobs: MaintenanceJobs =
       if (job.name === 'poll-reminder' && pollId !== undefined) return jobs.polls.remind(pollId);
       if (job.name === 'poll-close' && pollId !== undefined) return jobs.polls.close(pollId);
       if (job.name === 'poll-reconcile') return jobs.polls.reconcile();
+    }
+
+    if (jobs.approvals !== undefined) {
+      if (job.name === 'approval-expire') {
+        return jobs.approvals.expire(job.data as { bookingId: string; attendeeId?: string });
+      }
+      if (job.name === 'approval-sweep') return jobs.approvals.sweep();
     }
 
     if (job.name === 'retire-one-offs' && jobs.oneOffs !== undefined) {

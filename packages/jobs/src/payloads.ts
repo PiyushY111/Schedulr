@@ -140,6 +140,13 @@ export const jobPayloadSchemas = {
     'poll-close': z.strictObject({ pollId: z.uuid() }),
     /** Phase 11 M5, every 15 min and on boot: open polls get their jobs back (Redis loss). */
     'poll-reconcile': z.strictObject({}),
+    /**
+     * Phase 12 M2: a request's expiry (job id `approval-expire_<bookingId|attendeeId>`); a no-op
+     * once the owner decided.
+     */
+    'approval-expire': z.strictObject({ bookingId: z.uuid(), attendeeId: z.uuid().optional() }),
+    /** Phase 12 M2, every 10 min: expire overdue requests whose job was lost (Redis flush). */
+    'approval-sweep': z.strictObject({}),
     /** Phase 11 M1, daily: delete holds released or expired more than `olderThanDays` ago. */
     'purge-slot-holds': z.strictObject({ olderThanDays: z.int().min(1).max(365) }),
   },

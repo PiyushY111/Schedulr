@@ -36,6 +36,9 @@ services:
         value: https://schedulr.piyushydv.com
       - key: CORS_ORIGINS
         value: https://schedulr.piyushydv.com
+      # Phase 12: booking forms in embeds solve the bot check on the embed site.
+      - key: EMBED_PUBLIC_URL
+        value: https://embed.schedulr.piyushydv.com
       # Render's proxy, plus the static site's rewrite in front of it.
       - key: TRUST_PROXY
         value: '2'
@@ -116,8 +119,10 @@ services:
     runtime: static
     buildCommand: >-
       corepack enable &&
-      pnpm install --frozen-lockfile --filter "@scheduler/web..." &&
-      pnpm --filter @scheduler/web build
+      pnpm install --frozen-lockfile --filter "@scheduler/web..." --filter "@scheduler/embed..." &&
+      pnpm --filter @scheduler/web build &&
+      pnpm --filter @scheduler/embed build &&
+      mkdir -p apps/web/dist/embed && cp -R apps/embed/dist/. apps/web/dist/embed/
     staticPublishPath: ./apps/web/dist
     autoDeploy: false
     domains:
@@ -125,6 +130,15 @@ services:
     envVars:
       - key: VITE_API_URL
         value: /api/v1
+      # Phase 12 M3/M4: the embed script checks booking links against the main site and frames
+      # the embed site.
+      - key: EMBED_APP_ORIGIN
+        value: https://schedulr.piyushydv.com
+      - key: EMBED_FRAME_ORIGIN
+        value: https://embed.schedulr.piyushydv.com
+      # Phase 12 M5: the Share & embed panel previews the embed site (CSP frame-src allows it).
+      - key: VITE_EMBED_ORIGIN
+        value: https://embed.schedulr.piyushydv.com
       - key: VITE_OPERATOR_NAME
         sync: false
       - key: VITE_CONTACT_EMAIL
@@ -141,7 +155,7 @@ services:
       # buildStaticWebCsp() in packages/shared/src/security/csp.ts; render-yaml.test.ts keeps them equal.
       - path: /*
         name: Content-Security-Policy
-        value: "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src https://challenges.cloudflare.com; worker-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; object-src 'none'; upgrade-insecure-requests; report-uri /api/v1/csp-reports"
+        value: "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src https://challenges.cloudflare.com https://embed.schedulr.piyushydv.com; worker-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; object-src 'none'; upgrade-insecure-requests; report-uri /api/v1/csp-reports"
       - path: /*
         name: Strict-Transport-Security
         value: max-age=31536000; includeSubDomains
@@ -163,6 +177,69 @@ services:
       - path: /push-sw.js
         name: Cache-Control
         value: no-cache
+      # Phase 12 M3: the embed script host pages load. The versioned path is cached for a year;
+      # the plain one for five minutes, so a fix reaches every host page soon.
+      - path: /embed/v1/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      - path: /embed/embed.js
+        name: Cache-Control
+        value: public, max-age=300
+
+  # Phase 12 M4: booking pages for embeds. The same build as scheduler-web, on its own subdomain
+  # with its own headers: framable by https pages, no X-Frame-Options. Render's header rules do
+  # not say which of two overlapping rules wins, so framing is never decided by path on the main
+  # site; this site serves /embed/* only and sends every other path to the main site.
+  - type: web
+    name: scheduler-embed
+    runtime: static
+    buildCommand: >-
+      corepack enable &&
+      pnpm install --frozen-lockfile --filter "@scheduler/web..." --filter "@scheduler/embed..." &&
+      pnpm --filter @scheduler/web build &&
+      pnpm --filter @scheduler/embed build &&
+      mkdir -p apps/web/dist/embed && cp -R apps/embed/dist/. apps/web/dist/embed/
+    staticPublishPath: ./apps/web/dist
+    autoDeploy: false
+    domains:
+      - embed.schedulr.piyushydv.com
+    envVars:
+      - key: VITE_API_URL
+        value: /api/v1
+      - key: EMBED_APP_ORIGIN
+        value: https://schedulr.piyushydv.com
+      - key: EMBED_FRAME_ORIGIN
+        value: https://embed.schedulr.piyushydv.com
+    routes:
+      - type: rewrite
+        source: /api/*
+        destination: https://scheduler-api-3a1p.onrender.com/api/*
+      - type: rewrite
+        source: /embed/*
+        destination: /index.html
+      - type: redirect
+        source: /*
+        destination: https://schedulr.piyushydv.com/*
+    headers:
+      # buildStaticWebCsp({ allowFraming: true }); render-yaml.test.ts keeps them equal.
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src https://challenges.cloudflare.com; worker-src 'self'; frame-ancestors https:; form-action 'self'; base-uri 'none'; object-src 'none'; upgrade-insecure-requests; report-uri /api/v1/csp-reports"
+      - path: /*
+        name: Strict-Transport-Security
+        value: max-age=31536000; includeSubDomains
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /*
+        name: Permissions-Policy
+        value: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
 
   - type: keyvalue
     name: scheduler-redis

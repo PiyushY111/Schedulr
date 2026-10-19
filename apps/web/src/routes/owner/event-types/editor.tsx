@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Share2 } from 'lucide-react';
+import * as React from 'react';
 import { Link, useParams } from 'react-router-dom';
 
-import { Skeleton } from '@scheduler/ui';
+import { Button, Skeleton } from '@scheduler/ui';
 
 import { FormAlert } from '../../../components/form-field.tsx';
 import { PageHeader } from '../../../components/page-header.tsx';
@@ -12,6 +13,7 @@ import { eventTypeQueryOptions } from '../../../features/event-types/api/event-t
 import { CopyLinkButton } from '../../../features/event-types/components/copy-link-button.tsx';
 import { EventEditor } from '../../../features/event-types/editor/event-editor.tsx';
 import { integrationsQueryOptions } from '../../../features/integrations/api.ts';
+import { ShareEmbedPanel } from '../../../features/share/components/share-embed-panel.tsx';
 import { ApiError } from '../../../lib/api-client.ts';
 import { formErrorMessage } from '../../../lib/form-errors.ts';
 
@@ -22,6 +24,7 @@ export function EventTypeEditorPage() {
   // Only decides whether Google Meet can be added; the editor works without it.
   const integrations = useQuery(integrationsQueryOptions);
   const { data: me } = useQuery(meQueryOptions);
+  const [sharing, setSharing] = React.useState(false);
 
   const back = (
     <Link
@@ -64,8 +67,24 @@ export function EventTypeEditorPage() {
         kicker={back}
         title={eventType.data.title}
         description="Changes apply to new bookings once you save."
-        actions={<CopyLinkButton url={eventType.data.bookingUrl} title={eventType.data.title} />}
+        actions={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              className="min-h-11 sm:min-h-8"
+              onClick={() => {
+                setSharing(true);
+              }}
+            >
+              <Share2 className="h-4 w-4" aria-hidden="true" />
+              Share &amp; embed
+            </Button>
+            <CopyLinkButton url={eventType.data.bookingUrl} title={eventType.data.title} />
+          </>
+        }
       />
+      <ShareEmbedPanel target={eventType.data} open={sharing} onOpenChange={setSharing} />
       <EventEditor
         key={eventType.data.id}
         eventType={eventType.data}

@@ -23,7 +23,7 @@ import type { EventTypeCardProps } from './event-type-card.tsx';
 
 type Actions = Pick<
   EventTypeCardProps,
-  'onToggle' | 'onDuplicate' | 'onDelete' | 'onCreateLink' | 'onShareTimes'
+  'onToggle' | 'onDuplicate' | 'onDelete' | 'onCreateLink' | 'onShareTimes' | 'onShareEmbed'
 >;
 
 interface EventTypeListProps {

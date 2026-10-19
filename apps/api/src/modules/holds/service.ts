@@ -61,6 +61,10 @@ export function createHoldService({
       const start = fromIsoUtc(input.startUtc);
       const now = clock.now();
       const holdId = randomUUID();
+      // Phase 12: a group slot has many seats; hiding it from everyone for one visitor would be
+      // wrong, so nothing is held (the join transaction's seat check decides).
+      if (eventType.settings.seatLimit !== null)
+        return { holdId, expiresAt: toIsoUtc(now + ttlMs) };
       const outcome = await holds.create(
         {
           holdId,

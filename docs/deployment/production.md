@@ -69,6 +69,7 @@ Repository → Settings → Environments → **production**. Add these secrets:
 | --------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | `RENDER_DEPLOY_HOOK_API`                                                    | `scheduler-api` → Settings → Deploy Hook                   |
 | `RENDER_DEPLOY_HOOK_WEB`                                                    | `scheduler-web` → Settings → Deploy Hook                   |
+| `RENDER_DEPLOY_HOOK_EMBED`                                                  | `scheduler-embed` → Settings → Deploy Hook (Phase 12)      |
 | `BACKUP_DATABASE_URL`                                                       | Neon direct URL                                            |
 | `BACKUP_PASSPHRASE`                                                         | a long random passphrase; keep it in your password manager |
 | `BACKUP_STORAGE_ENDPOINT`, `BACKUP_STORAGE_REGION`, `BACKUP_STORAGE_BUCKET` | the backup bucket (same shape as `STORAGE_*`)              |

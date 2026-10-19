@@ -4,7 +4,8 @@ import { isoDate } from '../schemas/common';
 
 import type { BookingLocationView } from './create-request';
 
-export const BOOKING_TABS = ['upcoming', 'past', 'cancelled'] as const;
+/** `pending`: Phase 12 M2 requests waiting for the owner's approval. */
+export const BOOKING_TABS = ['upcoming', 'past', 'cancelled', 'pending'] as const;
 export type BookingTab = (typeof BOOKING_TABS)[number];
 
 export const MAX_BOOKINGS_PAGE = 100;
@@ -57,7 +58,7 @@ export interface BookingAttention {
 
 export interface BookingListItem {
   uid: string;
-  status: 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'RESCHEDULED';
+  status: 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'RESCHEDULED' | 'DECLINED' | 'EXPIRED';
   title: string;
   eventTypeId: string;
   startUtc: string;
@@ -72,7 +73,22 @@ export interface BookingListItem {
   emailIssue: { kind: BookingEmailIssue; at: string } | null;
   /** Phase 9 M3: set when the owner must decide about a change made in Google. */
   needsAttention: BookingAttention | null;
+  /**
+   * Phase 12: a group session's seats (`invitee` is then its first active attendee); null for
+   * any other booking.
+   */
+  seats: { limit: number; taken: number } | null;
+  /**
+   * Phase 12 M2: when the request expires — a PENDING booking, or the earliest pending attendee of
+   * a group session; null when nothing waits for the owner.
+   */
+  approvalExpiresAt: string | null;
+  /** Phase 12 M2: group attendees waiting for approval (0 for any other booking). */
+  pendingCount: number;
 }
+
+/** Phase 12: one person's place; only CONFIRMED and PENDING hold a seat. */
+export type AttendeeStatus = 'CONFIRMED' | 'PENDING' | 'CANCELLED' | 'DECLINED' | 'EXPIRED';
 
 export type BookingEmailIssue = 'BOUNCED' | 'COMPLAINED' | 'SUPPRESSED' | 'FAILED';
 
@@ -98,9 +114,20 @@ export interface BookingEmailView {
 }
 
 export interface BookingDetail extends BookingListItem {
-  /** `id`, `noShow`: Phase 10 M3 (mark no-show per attendee after the start). */
-  attendees: { id: string; name: string; email: string; isGuest: boolean; noShow: boolean }[];
-  answers: { label: string; value: unknown }[];
+  /**
+   * `id`, `noShow`: Phase 10 M3 (mark no-show per attendee after the start). `status`: Phase 12
+   * (a group attendee who gave up their seat stays listed as CANCELLED).
+   */
+  attendees: {
+    id: string;
+    name: string;
+    email: string;
+    isGuest: boolean;
+    noShow: boolean;
+    status: AttendeeStatus;
+  }[];
+  /** `attendeeId`: Phase 12, whose answer in a group session (null otherwise). */
+  answers: { label: string; value: unknown; attendeeId: string | null }[];
   meetingUrl: string | null;
   ownerNotes: string | null;
   cancelReason: string | null;

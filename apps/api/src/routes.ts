@@ -13,6 +13,8 @@ import { requireRecentAuth } from './middleware/require-recent-auth';
 import { createAccountDeletionController } from './modules/account/account-deletion.controller';
 import { createAccountController } from './modules/account/account.controller';
 import { accountRoutes } from './modules/account/account.routes';
+import { createApprovalsController } from './modules/approvals/approvals.controller';
+import { ownerApprovalRoutes, publicApprovalRoutes } from './modules/approvals/approvals.routes';
 import { createAuthController } from './modules/auth/auth.controller';
 import { authRoutes } from './modules/auth/auth.routes';
 import { createEmailVerificationController } from './modules/auth/email-verification.controller';
@@ -63,6 +65,7 @@ import { rescheduleRequestRoutes } from './modules/reschedule-requests/reschedul
 import { createOverridesController } from './modules/schedules/overrides.controller';
 import { createSchedulesController } from './modules/schedules/schedules.controller';
 import { schedulesRoutes } from './modules/schedules/schedules.routes';
+import { shareRoutes } from './modules/share/share.routes';
 import {
   createPublicSnippetsController,
   createShareSnippetsController,
@@ -100,6 +103,7 @@ const userKey = (req: { auth?: { userId: string } }) => req.auth?.userId ?? 'ano
 export function apiRoutes(deps: AppDeps, services: AppServices): Router {
   const router = Router();
   const limits = services.rateLimits;
+  const approvalsController = createApprovalsController(services.approvals, services.ownerBookings);
   const clock = deps.clock ?? systemClock;
   // Phase 8 M3: one guard instance for every sensitive owner route (rate-limit-audit style test).
   const recentAuth = requireRecentAuth({ clock });
@@ -189,7 +193,19 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
   // Phase 10 M3: the follow-up's feedback page and the "pick a new time" prefill.
   const feedbackLimiters = { token: limits.publicFeedbackToken, ip: limits.publicFeedbackIp };
   mount(router, '/public', feedbackRoutes(services.feedback, feedbackLimiters));
+  // Phase 12 M2: the owner's one-click approve/decline links (confirm page, then POST).
+  mount(
+    router,
+    '/public',
+    publicApprovalRoutes(
+      approvalsController,
+      { token: limits.publicApprovalToken, ip: limits.publicApprovalIp },
+      deps.env.WEB_PUBLIC_URL,
+    ),
+  );
   mount(router, '/public', rescheduleRequestRoutes(services.rescheduleRequests, manageLimiters));
+  // Phase 12 M5: before the profile/event pages (`qr.svg`, `og.png`, `meta.json` have dots).
+  mount(router, '/public', shareRoutes(services.share, limits.publicShareIp));
   mount(
     router,
     '/public',
@@ -309,6 +325,7 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
     '/calendar',
     ownerCalendarRoutes(createOwnerCalendarController(services.ownerCalendar)),
   );
+  mount(owner, '/bookings', ownerApprovalRoutes(approvalsController));
   mount(
     owner,
     '/bookings',

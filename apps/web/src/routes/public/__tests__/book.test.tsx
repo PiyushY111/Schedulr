@@ -47,6 +47,7 @@ const BOOK = `/jane/intro/book?slot=${SLOT}&tz=Asia/Kolkata&duration=30&fmt=24`;
 
 const confirmation = (overrides: Partial<BookingConfirmation> = {}): BookingConfirmation => ({
   uid: 'bk_abc123',
+  status: 'CONFIRMED',
   startUtc: SLOT,
   endUtc: '2026-10-09T05:30:00Z',
   timeZone: 'Asia/Kolkata',
@@ -349,6 +350,20 @@ describe('confirmation /booking/:uid/confirmed', () => {
     await screen.findByRole('heading', { name: 'You are scheduled' });
     return view;
   }
+
+  it('says "Request sent" for an approval event, with no calendar links yet (Phase 12 M2)', async () => {
+    serve(publicEventFixture({ requiresApproval: true }), () =>
+      HttpResponse.json(ok(confirmation({ status: 'PENDING' })), { status: 201 }),
+    );
+    const view = renderRoute(BOOK);
+    await fillRequired(view.user);
+    await view.user.click(screen.getByRole('button', { name: 'Book' }));
+
+    expect(await screen.findByRole('heading', { name: 'Request sent' })).toBeInTheDocument();
+    expect(screen.getByText(/Jane Doe confirms each booking/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Google Calendar' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Withdraw the request' })).toBeInTheDocument();
+  });
 
   it('shows the time in both zones, the place and add-to-calendar links', async () => {
     await bookAndConfirm(confirmation({ timeZone: 'America/New_York' }));

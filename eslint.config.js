@@ -6,12 +6,16 @@ import { react, serviceWorker } from '@scheduler/config/eslint/react';
 
 const REACT_FILES = [
   'apps/web/**/*.{ts,tsx}',
+  // Phase 12 M3: the embed script is browser code too (plain DOM, no React).
+  'apps/embed/src/**/*.ts',
   'packages/ui/**/*.{ts,tsx}',
   'packages/email-templates/**/*.{ts,tsx}',
 ];
 
 const NODE_FILES = [
   'apps/{api,worker,mailer}/**/*.{ts,js}',
+  'apps/embed/*.ts',
+  'apps/embed/scripts/*.mjs',
   'packages/**/*.{ts,js}',
   'e2e/**/*.ts',
   '*.{js,mjs,cjs}',

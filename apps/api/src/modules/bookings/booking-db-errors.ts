@@ -5,7 +5,13 @@ import type { Logger } from '../../lib/logger';
 
 /** The exclusion constraint that makes double-booking impossible (raw migration). */
 export const BOOKING_OVERLAP_CONSTRAINT = 'bookings_no_overlap_per_host';
-const IDEMPOTENCY_INDEXES = new Set(['bookings_idempotency_key_key', 'idempotency_key']);
+const IDEMPOTENCY_INDEXES = new Set([
+  'bookings_idempotency_key_key',
+  'attendees_idempotency_key_key',
+  'idempotency_key',
+]);
+/** Phase 12: one active place per email per session (raw partial unique index). */
+const ATTENDEE_EMAIL_INDEXES = new Set(['attendees_booking_email_active', 'booking_id,email']);
 
 /** Another active booking of the host overlaps: the service answers 409 SLOT_TAKEN. */
 export class SlotTakenError extends Error {
@@ -37,6 +43,22 @@ export class GlobalRuleError extends Error {
   }
 }
 
+/** Phase 12: this email already has a seat in the session. */
+export class AlreadyJoinedError extends Error {
+  constructor(options?: ErrorOptions) {
+    super('This email already has a seat in the session', options);
+    this.name = 'AlreadyJoinedError';
+  }
+}
+
+/** Phase 12: every seat of the session is taken (checked on the locked session row). */
+export class SeatsFullError extends Error {
+  constructor() {
+    super('The session is full');
+    this.name = 'SeatsFullError';
+  }
+}
+
 /** The Idempotency-Key was used by a concurrent request that committed first (internal). */
 export class IdempotencyConflictError extends Error {
   constructor(options?: ErrorOptions) {
@@ -56,5 +78,7 @@ export function translateBookingWriteError(error: unknown, logger?: Logger): unk
   if (constraint === BOOKING_OVERLAP_CONSTRAINT) return new SlotTakenError({ cause: error });
   if (constraint !== undefined && IDEMPOTENCY_INDEXES.has(constraint))
     return new IdempotencyConflictError({ cause: error });
+  if (constraint !== undefined && ATTENDEE_EMAIL_INDEXES.has(constraint))
+    return new AlreadyJoinedError({ cause: error });
   return translated;
 }

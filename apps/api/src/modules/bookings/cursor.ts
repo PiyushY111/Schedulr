@@ -7,7 +7,7 @@ import { fieldError } from '../../lib/errors';
 const cursorSchema = z.strictObject({
   k: z.iso.datetime(),
   id: z.uuid(),
-  t: z.enum(['upcoming', 'past', 'cancelled']),
+  t: z.enum(['upcoming', 'past', 'cancelled', 'pending']),
 });
 
 export interface BookingCursor {

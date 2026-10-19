@@ -1,4 +1,4 @@
-import { Clock, MapPin } from 'lucide-react';
+import { Clock, Hourglass, MapPin, Users } from 'lucide-react';
 
 import type { PublicEventPage } from '@scheduler/shared';
 import { Avatar } from '@scheduler/ui';
@@ -24,6 +24,18 @@ export function EventSummary({ page, duration }: EventSummaryProps) {
           <Clock className="h-4 w-4" aria-hidden="true" />
           {duration} min
         </li>
+        {event.seats !== null && (
+          <li className="flex items-center gap-2">
+            <Users className="h-4 w-4" aria-hidden="true" />
+            Group session · up to {event.seats.limit} people
+          </li>
+        )}
+        {event.requiresApproval && (
+          <li className="flex items-center gap-2">
+            <Hourglass className="h-4 w-4" aria-hidden="true" />
+            Your request will be confirmed by {host.name}
+          </li>
+        )}
         {locationLabels(event.locationKinds).map((label) => (
           <li key={label} className="flex items-center gap-2">
             <MapPin className="h-4 w-4" aria-hidden="true" />

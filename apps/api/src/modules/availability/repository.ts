@@ -51,6 +51,9 @@ export interface SlotBooking {
   eventTypeId: string;
   bufferBeforeMin: number;
   bufferAfterMin: number;
+  /** Phase 12: set on a GROUP session (its snapshot limit); null for every other booking. */
+  seatLimit: number | null;
+  seatsTaken: number;
 }
 
 /** A live durable hold (Phase 11 M1): exact time, no buffers of its own. */
@@ -172,6 +175,8 @@ export function createSlotsRepository(
           startUtc: true,
           endUtc: true,
           eventTypeId: true,
+          seatLimit: true,
+          seatsTaken: true,
           eventType: {
             select: { settings: { select: { bufferBeforeMin: true, bufferAfterMin: true } } },
           },
@@ -184,6 +189,8 @@ export function createSlotsRepository(
         eventTypeId: row.eventTypeId,
         bufferBeforeMin: row.eventType.settings?.bufferBeforeMin ?? 0,
         bufferAfterMin: row.eventType.settings?.bufferAfterMin ?? 0,
+        seatLimit: row.seatLimit,
+        seatsTaken: row.seatsTaken,
       }));
     },
 

@@ -8,6 +8,8 @@ import { describedBy } from '../fields/described-by.ts';
 import { FieldMessage } from '../fields/field-message.tsx';
 import { NumberInput } from '../fields/number-input.tsx';
 
+import { ApprovalField } from './approval-field.tsx';
+import { SeatsField } from './seats-field.tsx';
 import { settingsMessage } from './settings-form.ts';
 import type { SettingsForm } from './settings-form.ts';
 
@@ -19,13 +21,16 @@ const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 export function InviteeOptionsTab({ form }: { form: SettingsForm }) {
   const { control, register } = form;
   const message = (path: string) => settingsMessage(form, path);
+  const isGroup = form.watch('seats') !== null;
   return (
     <div className="space-y-6">
+      <SeatsField form={form} />
+      <ApprovalField form={form} />
       <Controller
         control={control}
         name="guests"
         render={({ field }) => (
-          <div className="space-y-3">
+          <div className="space-y-3" hidden={isGroup}>
             <div className="flex items-center gap-3">
               <Switch
                 id="field-guests"

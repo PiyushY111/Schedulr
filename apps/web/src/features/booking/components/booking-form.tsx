@@ -19,6 +19,7 @@ import { now } from '../../../lib/clock.ts';
 import { formErrorMessage, serverFieldErrors } from '../../../lib/form-errors.ts';
 import type { IanaZone } from '../../../lib/time.ts';
 import { useSecondsUntil } from '../../../lib/use-seconds-until.ts';
+import { useBookingPaths, useEmbed } from '../../embed/embed-context.ts';
 import { nextSlotsOf, useCreateBooking } from '../api/bookings.ts';
 import type { NextSlot } from '../api/bookings.ts';
 import { publicEventQuery, publicLinkQuery, publicSnippetQuery } from '../api/queries.ts';
@@ -38,7 +39,7 @@ import { locationChoiceLabels } from '../lib/format.ts';
 import { forgetHold } from '../lib/hold-store.ts';
 import type { StoredHold } from '../lib/hold-store.ts';
 import { AttemptKey } from '../lib/idempotency.ts';
-import { leavePage } from '../lib/leave-page.ts';
+import { leavePage, leaveTopPage } from '../lib/leave-page.ts';
 
 import { GuestEmailsField } from './guest-emails-field.tsx';
 import { HoneypotField } from './honeypot-field.tsx';
@@ -118,6 +119,8 @@ export function BookingForm({
   const { host, event } = page;
   const botCheck = page.botCheck ?? null;
   const navigate = useNavigate();
+  const embed = useEmbed();
+  const paths = useBookingPaths();
   const queryClient = useQueryClient();
   const create = useCreateBooking();
   const attempt = React.useRef(new AttemptKey());
@@ -152,11 +155,20 @@ export function BookingForm({
 
   const succeed = (confirmation: BookingConfirmation, inviteeName: string) => {
     forgetHold(host.username, event.slug);
+    // Phase 12 M4: an embed tells its host page (no PII) and stays in the frame unless the host
+    // asked to follow the event's redirect in the top window.
+    embed?.completed({
+      bookingUid: confirmation.uid,
+      eventSlug: event.slug,
+      startUtc: confirmation.startUtc,
+      status: confirmation.status,
+    });
     const external = redirectTarget(event.redirectUrl, confirmation, inviteeName);
-    if (external !== undefined) {
+    if (external !== undefined && embed === null) {
       leavePage(external);
       return;
     }
+    if (external !== undefined && embed?.redirectTop === true && leaveTopPage(external)) return;
     const state: ConfirmedBooking = {
       confirmation,
       hostName: host.name,
@@ -165,7 +177,7 @@ export function BookingForm({
       hour12,
     };
     saveConfirmation(state);
-    void navigate(`/booking/${encodeURIComponent(confirmation.uid)}/confirmed`, { state });
+    void navigate(paths.confirmed(confirmation.uid), { state });
   };
 
   const applyServerIssues = (error: ApiError) => {
@@ -250,7 +262,8 @@ export function BookingForm({
       const startError = serverFieldErrors(error).startUtc;
       if (LINK_GONE.has(error.code)) setFormError(`${error.message}.`);
       else if (startError !== undefined) setFormError(`${startError}.`);
-      else if (error.code === 'SLOT_TAKEN') setTaken(nextSlotsOf(error.details));
+      else if (error.code === 'SLOT_TAKEN' || error.code === 'SEATS_FULL')
+        setTaken(nextSlotsOf(error.details));
       else if (GONE.has(error.code)) setFormError(`${error.message} Please pick another time.`);
       else if (error.code === 'RATE_LIMITED') {
         const seconds = error.retryAfterSec ?? DEFAULT_RETRY_SEC;

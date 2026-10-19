@@ -56,6 +56,8 @@ import {
   createMaintenanceProcessor,
   createRemindersProcessor,
 } from './processors';
+import { createApprovalJobs } from './processors/approvals/approvals';
+import { createApprovalsRepository } from './processors/approvals/approvals.repository';
 import { createBookingEffectsRepository } from './processors/booking-effects/repository';
 import { createBookingWriteSink } from './processors/booking-effects/sink';
 import { createBookingEmailHandler } from './processors/booking-email';
@@ -324,6 +326,7 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
       clock,
     }),
     [QueueName.MAINTENANCE]: createMaintenanceProcessor(redisProducer, {
+      approvals: createApprovalJobs({ repository: createApprovalsRepository(prisma), clock }),
       holidaysYearly: createHolidaysYearly({
         ...holidaysRepository,
         provider: createDateHolidaysProvider(),
