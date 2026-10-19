@@ -48,5 +48,16 @@ export function confirmationOf(
     location: locationViewOf(stored.location, stored.hostName),
     ...links,
     redirectUrl: stored.redirectUrl,
+    ...(stored.series === null
+      ? {}
+      : {
+          series: {
+            freq: stored.series.freq,
+            occurrences: stored.series.occurrences.map(({ start, end }) => ({
+              startUtc: toIsoUtc(start),
+              endUtc: toIsoUtc(end),
+            })),
+          },
+        }),
   };
 }

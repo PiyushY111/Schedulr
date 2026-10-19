@@ -61,10 +61,34 @@ export function useCancelOwnerBooking(uid: string) {
   const queryClient = useQueryClient();
   const store = useStoreDetail();
   return useMutation({
-    mutationFn: (reason: string | undefined) =>
+    /** Phase 13 M5: `future` also cancels every later date of the booking's series. */
+    mutationFn: ({
+      reason,
+      scope = 'one',
+    }: {
+      reason?: string | undefined;
+      scope?: 'one' | 'future';
+    }) =>
+      apiClient.post<BookingDetail>(`/bookings/${encodeURIComponent(uid)}/cancel`, {
+        ...(reason === undefined ? {} : { reason }),
+        ...(scope === 'one' ? {} : { scope }),
+      }),
+    onSuccess: (detail) => {
+      store(detail);
+      void queryClient.invalidateQueries({ queryKey: BOOKINGS_KEY });
+    },
+  });
+}
+
+/** Phase 13 M3: move a round-robin booking to another host (`userId` omitted: the next fair one). */
+export function useReassignBooking(uid: string) {
+  const queryClient = useQueryClient();
+  const store = useStoreDetail();
+  return useMutation({
+    mutationFn: (userId: string | undefined) =>
       apiClient.post<BookingDetail>(
-        `/bookings/${encodeURIComponent(uid)}/cancel`,
-        reason === undefined ? {} : { reason },
+        `/bookings/${encodeURIComponent(uid)}/reassign`,
+        userId === undefined ? {} : { userId },
       ),
     onSuccess: (detail) => {
       store(detail);

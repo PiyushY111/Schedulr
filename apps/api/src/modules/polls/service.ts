@@ -166,6 +166,8 @@ export function draftEventType(ownerId: string, durationMin: number): SlotEventT
     defaultDuration: durationMin,
     weekStart: 'MONDAY',
     secret: false,
+    kind: 'ONE_OFF',
+    hosts: [ownerId],
     settings: {
       bufferBeforeMin: 0,
       bufferAfterMin: 0,
@@ -198,6 +200,11 @@ export function draftEventType(ownerId: string, durationMin: number): SlotEventT
       showAttendees: false,
       requiresApproval: false,
       approvalExpiryHours: 24,
+      recurringEnabled: false,
+      recurringFreqs: ['WEEKLY'],
+      recurringMaxCount: 6,
+      waitlistEnabled: false,
+      waitlistMaxEntries: 20,
     },
   };
 }

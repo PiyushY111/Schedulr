@@ -46,6 +46,12 @@ export {
   PollChoice,
   PollStatus,
   SingleUseLinkKind,
+  RoutingMatch,
+  RoutingTargetType,
+  RecurrenceFreq,
+  SeriesStatus,
+  WaitlistStatus,
+  WaitlistTarget,
 } from './generated/prisma/client';
 export type {
   AvailabilityRule,

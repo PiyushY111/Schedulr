@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { Prisma } from '@scheduler/db';
 import { fromDbInstant, toDbInstant } from '@scheduler/scheduling';
 import type { EpochMs } from '@scheduler/scheduling';
-import { locationSchema, parseStoredChannels } from '@scheduler/shared';
+import { locationSchema, parseStoredChannels, seriesDatesOf } from '@scheduler/shared';
 import type { Location, NotificationChannels } from '@scheduler/shared';
 
 import { systemClock } from '../../lib/clock';
@@ -83,6 +83,59 @@ export interface EffectsView {
   calendarFailed: boolean;
   /** Phase 10 M3 (D3): where the follow-up's feedback link goes. */
   feedback: { mode: 'BUILTIN' | 'EXTERNAL'; url: string | null };
+  /**
+   * Phase 13 M2: a collective booking's other hosts (the organizer is `host*`). They are invited
+   * to the organizer's Google event and get the owner-side emails and reminders themselves.
+   */
+  coHosts: EffectsHost[];
+  /** Phase 13 M5: the rule date this booking is (null: detached, or not in a series). */
+  occurrenceIndex: number | null;
+  /** Phase 13 M5: the series the booking belongs to. */
+  series: EffectsSeries | null;
+  /** Phase 13 M6: the event, and whether a freed time of it goes to its waitlist. */
+  eventTypeId: string;
+  waitlistEnabled: boolean;
+}
+
+/** Phase 13 M5: one date of a series' rule, and the booking that holds it now. */
+export interface EffectsSeriesDate {
+  index: number;
+  ruleStart: EpochMs;
+  ruleEnd: EpochMs;
+  holderId: string;
+  holderStart: EpochMs;
+  holderEnd: EpochMs;
+  holderStatus: EffectsView['status'];
+  /** Rescheduled away from the rule's date (detached). */
+  moved: boolean;
+}
+
+/** Phase 13 M5: a recurring series as its calendar event and emails need it. */
+export interface EffectsSeries {
+  id: string;
+  freq: 'WEEKLY' | 'BIWEEKLY';
+  count: number;
+  timeZone: string;
+  status: 'ACTIVE' | 'CANCELLED';
+  until: EpochMs | null;
+  icsUid: string;
+  icsSequence: number;
+  /** The series' calendar writes are versioned by this. */
+  version: number;
+  meetingUrl: string | null;
+  /** The rule's first date: the series' Google event carries its id (`schedulerBookingId`). */
+  anchorBookingId: string;
+  dates: EffectsSeriesDate[];
+}
+
+/** Phase 13 M2: one non-organizer host, as their own emails need them. */
+export interface EffectsHost {
+  userId: string;
+  name: string;
+  email: string;
+  timeZone: string;
+  timeFormat: 'H12' | 'H24';
+  channels: NotificationChannels;
 }
 
 export interface EffectsAttendee {
@@ -127,7 +180,6 @@ const viewSelect = {
       name: true,
       email: true,
       timeZone: true,
-      username: true,
       timeFormat: true,
       notificationPreference: { select: { channels: true } },
     },
@@ -138,8 +190,33 @@ const viewSelect = {
   eventType: {
     select: {
       slug: true,
-      settings: { select: { feedbackMode: true, feedbackUrl: true, showAttendees: true } },
+      // The public page (rebook, reschedule links) is the event owner's, never a co-host's.
+      owner: { select: { username: true } },
+      settings: {
+        select: {
+          feedbackMode: true,
+          feedbackUrl: true,
+          showAttendees: true,
+          waitlistEnabled: true,
+        },
+      },
     },
+  },
+  hosts: {
+    where: { role: 'HOST' },
+    select: {
+      user: {
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          timeZone: true,
+          timeFormat: true,
+          notificationPreference: { select: { channels: true } },
+        },
+      },
+    },
+    orderBy: { createdAt: 'asc' },
   },
   rescheduledFrom: { select: { startUtc: true, endUtc: true } },
   attendees: {
@@ -157,7 +234,72 @@ const viewSelect = {
   },
   answers: { select: { labelSnapshot: true, value: true, attendeeId: true } },
   events: { where: { type: 'CALENDAR_FAILED' }, select: { detail: true } },
+  occurrenceIndex: true,
+  eventTypeId: true,
+  series: {
+    select: {
+      id: true,
+      freq: true,
+      count: true,
+      timeZone: true,
+      status: true,
+      untilUtc: true,
+      icsUid: true,
+      icsSequence: true,
+      version: true,
+      meetingUrl: true,
+      bookings: {
+        select: {
+          id: true,
+          occurrenceIndex: true,
+          recurrenceIdUtc: true,
+          startUtc: true,
+          endUtc: true,
+          status: true,
+        },
+      },
+    },
+  },
 } as const satisfies Prisma.BookingSelect;
+
+type SeriesRow = NonNullable<Prisma.BookingGetPayload<{ select: typeof viewSelect }>['series']>;
+
+/** Phase 13 M5: the series with each rule date's holder (the same rule as the API's). */
+function seriesOf(row: SeriesRow): EffectsSeries {
+  const members = row.bookings.map((booking) => ({
+    id: booking.id,
+    occurrenceIndex: booking.occurrenceIndex,
+    recurrenceId: booking.recurrenceIdUtc === null ? null : fromDbInstant(booking.recurrenceIdUtc),
+    start: fromDbInstant(booking.startUtc),
+    end: fromDbInstant(booking.endUtc),
+    status: booking.status,
+  }));
+  const dates = seriesDatesOf(members).map(({ rule, holder }) => ({
+    index: rule.occurrenceIndex ?? 0,
+    ruleStart: rule.start,
+    ruleEnd: rule.end,
+    holderId: holder.id,
+    holderStart: holder.start,
+    holderEnd: holder.end,
+    holderStatus: holder.status,
+    moved: holder !== rule,
+  }));
+  const anchor = members.find((member) => member.occurrenceIndex === 0);
+  return {
+    id: row.id,
+    freq: row.freq,
+    count: row.count,
+    timeZone: row.timeZone,
+    status: row.status,
+    until: row.untilUtc === null ? null : fromDbInstant(row.untilUtc),
+    icsUid: row.icsUid,
+    icsSequence: row.icsSequence,
+    version: row.version,
+    meetingUrl: row.meetingUrl,
+    anchorBookingId: anchor?.id ?? row.bookings[0]?.id ?? row.id,
+    dates,
+  };
+}
 
 const isActive = ({ status }: { status: string }) => status === 'CONFIRMED' || status === 'PENDING';
 const attendeeOf = ({
@@ -178,10 +320,13 @@ const FEEDBACK_TOKEN_BYTES = 32;
 
 /** The worker's only Prisma caller for bookings and the outbox. */
 export function createBookingEffectsRepository(prisma: Database, clock: Clock = systemClock) {
+  // The chain's first row. Phase 13 M5: a detached series date starts a chain of its own (a new
+  // calendar UID) while still pointing at the date it replaced, so "first" is by creation.
   const rootOf = async (icsUid: string): Promise<string | null> =>
     (
       await prisma.booking.findFirst({
-        where: { icsUid, rescheduledFromId: null },
+        where: { icsUid },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         select: { id: true },
       })
     )?.id ?? null;
@@ -240,7 +385,7 @@ export function createBookingEffectsRepository(prisma: Database, clock: Clock = 
         cancelReason: row.cancelReason,
         cancelledBy:
           row.cancelledBy === 'owner' || row.cancelledBy === 'invitee' ? row.cancelledBy : null,
-        hostUsername: row.host.username,
+        hostUsername: row.eventType.owner.username,
         hostTimeFormat: row.host.timeFormat,
         ownerChannels: parseStoredChannels(row.host.notificationPreference?.channels ?? null),
         eventSlug: row.eventType.slug,
@@ -269,6 +414,18 @@ export function createBookingEffectsRepository(prisma: Database, clock: Clock = 
           mode: row.eventType.settings?.feedbackMode ?? 'BUILTIN',
           url: row.eventType.settings?.feedbackUrl ?? null,
         },
+        coHosts: row.hosts.map(({ user }) => ({
+          userId: user.id,
+          name: user.name,
+          email: user.email,
+          timeZone: user.timeZone,
+          timeFormat: user.timeFormat,
+          channels: parseStoredChannels(user.notificationPreference?.channels ?? null),
+        })),
+        occurrenceIndex: row.occurrenceIndex,
+        series: row.series === null ? null : seriesOf(row.series),
+        eventTypeId: row.eventTypeId,
+        waitlistEnabled: row.eventType.settings?.waitlistEnabled ?? false,
       };
     },
 
@@ -337,6 +494,56 @@ export function createBookingEffectsRepository(prisma: Database, clock: Clock = 
         version: result.version,
         conferenceStatus: result.conferenceStatus,
       });
+    },
+
+    /**
+     * Phase 13 M5: a series' Google event. Its id and Meet link go onto the series (versions only
+     * move forward); the link reaches every live date of the rule that has none yet, for their
+     * emails and pages. The history is on the series' first date.
+     */
+    async recordSeriesWrite(seriesId: string, result: WriteResult): Promise<void> {
+      const { count } = await prisma.recurringSeries.updateMany({
+        where: { id: seriesId, version: { lte: result.version } },
+        data: {
+          externalEventId: result.externalEventId,
+          ...(result.meetingUrl === null ? {} : { meetingUrl: result.meetingUrl }),
+        },
+      });
+      if (count === 0) return;
+      if (result.meetingUrl !== null) {
+        await prisma.booking.updateMany({
+          where: {
+            seriesId,
+            occurrenceIndex: { not: null },
+            status: { in: ['CONFIRMED', 'PENDING'] },
+            meetingUrl: null,
+          },
+          data: { meetingUrl: result.meetingUrl },
+        });
+      }
+      await addHistory(result.bookingId, 'CALENDAR_SYNCED', {
+        version: result.version,
+        seriesId,
+        conferenceStatus: result.conferenceStatus,
+      });
+    },
+
+    /** Phase 13 M5: recorded on the series' first date, at its own version (Meet emails stop waiting). */
+    async recordSeriesWriteFailure(failure: {
+      bookingId: string;
+      seriesId: string;
+      error: string;
+    }): Promise<void> {
+      const anchor = await prisma.booking.findUnique({
+        where: { id: failure.bookingId },
+        select: { id: true, version: true },
+      });
+      if (anchor !== null)
+        await addHistory(anchor.id, 'CALENDAR_FAILED', {
+          version: anchor.version,
+          seriesId: failure.seriesId,
+          error: failure.error,
+        });
     },
 
     async recordWriteFailure(failure: {

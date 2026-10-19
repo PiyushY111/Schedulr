@@ -1,13 +1,14 @@
 import { z } from 'zod';
 
 import { fromIsoDate, toIsoDate } from '@scheduler/db';
-import type { EventVisibility, Prisma, WeekStart } from '@scheduler/db';
+import type { EventKind, EventVisibility, Prisma, WeekStart } from '@scheduler/db';
 import { fromDbInstant, toDbInstant } from '@scheduler/scheduling';
 import type { Interval } from '@scheduler/scheduling';
 import { parseStoredRule } from '@scheduler/shared';
 import type { GlobalRule, SettingsRow } from '@scheduler/shared';
 
 import type { Database } from '../../lib/db';
+import { hostedBy } from '../bookings/booking-hosts.repository';
 import { SETTINGS_FIELDS, settingsRowOf } from '../event-types/event-settings.repository';
 
 export interface SlotEventType {
@@ -19,6 +20,14 @@ export interface SlotEventType {
   /** Secret events may be booked inside focus blocks (Phase 9 M5). */
   secret: boolean;
   settings: SettingsRow;
+  /** Phase 13 M2. */
+  kind: EventKind;
+  /**
+   * Phase 13: the event's hosts, the owner first when listed. `[ownerId]` for one-host events; for
+   * a COLLECTIVE (all must be free) or ROUND_ROBIN (any may take it) event its active hosts
+   * (removed co-hosts left out). Empty: a multi-host event without hosts offers nothing.
+   */
+  hosts: readonly string[];
 }
 
 /** What the owner-wide rules stage needs (Phase 9 M5); dates are owner-local and inclusive. */
@@ -83,6 +92,16 @@ export interface SlotsRepository {
    * (`released_at IS NULL AND expires_at > now`): expiry never waits for a job.
    */
   findActiveHolds: (ownerId: string, range: Interval, now: number) => Promise<SlotHoldInterval[]>;
+  /**
+   * Phase 13 M6: seats of the event's group sessions held for live waitlist offers, by start
+   * (`except`: the claimer's own entry, whose seat is theirs).
+   */
+  findOfferedSeats: (
+    eventTypeId: string,
+    range: Interval,
+    now: number,
+    except?: string,
+  ) => Promise<{ start: number; count: number }[]>;
 }
 
 const EVENT_SELECT = {
@@ -91,8 +110,17 @@ const EVENT_SELECT = {
   durations: true,
   defaultDuration: true,
   visibility: true,
+  kind: true,
   owner: { select: { weekStart: true } },
   settings: { select: SETTINGS_FIELDS },
+  hostAssignments: {
+    where: { active: true, user: { deactivatedAt: null } },
+    select: { userId: true },
+    orderBy: [
+      { createdAt: 'asc' },
+      { userId: 'asc' },
+    ] as Prisma.HostAssignmentOrderByWithRelationInput[],
+  },
 } as const;
 
 interface EventRow {
@@ -101,8 +129,20 @@ interface EventRow {
   durations: number[];
   defaultDuration: number;
   visibility: EventVisibility;
+  kind: EventKind;
   owner: { weekStart: WeekStart };
   settings: Parameters<typeof settingsRowOf>[0] | null;
+  hostAssignments: { userId: string }[];
+}
+
+/**
+ * Phase 13: the active assigned hosts of a multi-host event, the owner first when listed (the
+ * collective organizer; round robin's event zone). `[ownerId]` for every other kind.
+ */
+function hostsOf(row: EventRow): string[] {
+  if (row.kind !== 'COLLECTIVE' && row.kind !== 'ROUND_ROBIN') return [row.ownerId];
+  const ids = row.hostAssignments.map((host) => host.userId);
+  return ids.includes(row.ownerId) ? [row.ownerId, ...ids.filter((id) => id !== row.ownerId)] : ids;
 }
 
 /** The API always creates the settings row with the event; without it nothing is bookable. */
@@ -116,6 +156,8 @@ const toSlotEventType = (row: EventRow | null): SlotEventType | null =>
         weekStart: row.owner.weekStart,
         secret: row.visibility === 'SECRET',
         settings: settingsRowOf(row.settings),
+        kind: row.kind,
+        hosts: hostsOf(row),
       }
     : null;
 
@@ -163,9 +205,10 @@ export function createSlotsRepository(
       }),
 
     async findActiveBookings(hostId, range) {
+      // Phase 13 M1: every booking the user hosts, organizer or not.
       const rows = await prisma.booking.findMany({
         where: {
-          hostId,
+          ...hostedBy(hostId),
           status: { in: ['PENDING', 'CONFIRMED'] },
           startUtc: { lt: toDbInstant(range.end) },
           endUtc: { gt: toDbInstant(range.start) },
@@ -234,6 +277,25 @@ export function createSlotsRepository(
           endDate: toIsoDate(row.endDate),
         })),
       };
+    },
+
+    async findOfferedSeats(eventTypeId, range, now, except) {
+      const rows = await prisma.waitlistEntry.groupBy({
+        by: ['offeredSlotUtc'],
+        where: {
+          eventTypeId,
+          status: 'OFFERED',
+          offerExpiresAt: { gt: toDbInstant(now) },
+          offeredSlotUtc: { gte: toDbInstant(range.start), lt: toDbInstant(range.end) },
+          ...(except === undefined ? {} : { id: { not: except } }),
+        },
+        _count: { _all: true },
+      });
+      return rows.flatMap((row) =>
+        row.offeredSlotUtc === null
+          ? []
+          : [{ start: fromDbInstant(row.offeredSlotUtc), count: row._count._all }],
+      );
     },
 
     async findActiveHolds(ownerId, range, now) {

@@ -2,6 +2,8 @@ import type { PrismaClient } from '@scheduler/db';
 import { toDbInstant } from '@scheduler/scheduling';
 import type { EpochMs } from '@scheduler/scheduling';
 
+import { hostedBy } from '../bookings/booking-hosts.repository';
+
 /** Bookings that still need the host: live and not over yet. */
 const LIVE_STATUSES = ['PENDING', 'CONFIRMED'] as const;
 
@@ -15,8 +17,9 @@ export function createAccountDeletionRepository(prisma: PrismaClient) {
   return {
     countUpcomingBookings: (userId: string, nowMs: EpochMs): Promise<number> =>
       prisma.booking.count({
+        // Phase 13 M1: hosting someone else's booking counts too (its host row would vanish).
         where: {
-          hostId: userId,
+          ...hostedBy(userId),
           status: { in: [...LIVE_STATUSES] },
           endUtc: { gt: toDbInstant(nowMs) },
         },

@@ -44,6 +44,7 @@
     "@scheduler/email-templates": "workspace:*",
     "@scheduler/integrations": "workspace:*",
     "@scheduler/jobs": "workspace:*",
+    "@scheduler/routing": "workspace:*",
     "@scheduler/scheduling": "workspace:*",
     "@scheduler/shared": "workspace:*",
     "argon2": "0.45.1",

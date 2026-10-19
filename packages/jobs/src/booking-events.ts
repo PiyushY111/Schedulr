@@ -24,6 +24,12 @@ export const BOOKING_EVENT_TYPES = [
   'booking.requested',
   /** Phase 12 M2: the owner declined a request, or nobody answered in time. */
   'booking.declined',
+  /** Phase 13 M3: a round-robin booking moved to another host (same time). */
+  'booking.reassigned',
+  /** Phase 13 M5: a recurring series was booked (every date at once; `bookingId`: the first). */
+  'booking.series-created',
+  /** Phase 13 M5: several dates of a series were cancelled at once ("all future"). */
+  'booking.series-cancelled',
 ] as const;
 export type BookingEventType = (typeof BOOKING_EVENT_TYPES)[number];
 
@@ -111,6 +117,35 @@ export const bookingEventPayloadSchemas = {
     previousSessionCancelled: z.boolean(),
     links: encryptedLinksSchema.optional(),
   }),
+  /**
+   * Phase 13 M3: `hostId` is the new host. The old host's Google event is cancelled (when they
+   * had a destination calendar) and they hear about it; the new host gets the event and a
+   * confirmation; the invitee is told the details changed.
+   */
+  'booking.reassigned': z.strictObject({
+    ...base,
+    previousHostId: z.uuid(),
+    previousHostEmail: z.email(),
+    previousHostName: z.string().min(1).max(80),
+    previousHasDestination: z.boolean(),
+  }),
+  /**
+   * Phase 13 M5: `bookingId` is the first date (its links go to the invitee); `bookingIds` every
+   * date in order. One recurring calendar event, one confirmation, reminders per date.
+   */
+  'booking.series-created': z.strictObject({
+    ...base,
+    seriesId: z.uuid(),
+    bookingIds: z.array(z.uuid()).min(2).max(24),
+    links: encryptedLinksSchema.optional(),
+  }),
+  /** Phase 13 M5: `bookingId` is the first date cancelled; `bookingIds` all of them, in order. */
+  'booking.series-cancelled': z.strictObject({
+    ...base,
+    seriesId: z.uuid(),
+    bookingIds: z.array(z.uuid()).min(1).max(24),
+    cancelledBy: z.enum(['owner', 'invitee']),
+  }),
 } as const satisfies Record<BookingEventType, z.ZodType>;
 
 export type BookingEventPayload<T extends BookingEventType> = z.infer<
@@ -130,6 +165,11 @@ export const BOOKING_EMAIL_KINDS = [
   'reschedule-requested',
   /** Phase 10 M3: the location changed, the time did not. */
   'details-updated',
+  /**
+   * Phase 13 M3: owner audience, a round-robin booking changed hosts — the new host gets the
+   * confirmation, the old one "moved to …" (by `to`: the view's host is the new one).
+   */
+  'reassigned',
   /** Phase 12 M2: to the invitee — the request was sent and waits for the host. */
   'request-received',
   /** Phase 12 M2: to the owner — approve or decline (one-click links). */
@@ -171,6 +211,18 @@ export const bookingEmailSchema = z.strictObject({
   previousBookingId: z.uuid().optional(),
   /** Phase 12 M2 request-declined: nobody answered in time (else the host declined). */
   expired: z.boolean().optional(),
+  /**
+   * Phase 13 M2: audience `owner`, to a collective booking's co-host (not the organizer): the
+   * email is written for them (their name, zone and time format).
+   */
+  hostUserId: z.uuid().optional(),
+  /** Phase 13 M3 `reassigned`: the old host's name, for their "moved to …" email. */
+  previousHostName: z.string().min(1).max(80).optional(),
+  /**
+   * Phase 13 M5: the email is about these dates of a series (a booked series' confirmation, or
+   * the dates an "all future" cancellation took away); they are listed in it.
+   */
+  seriesBookingIds: z.array(z.uuid()).min(1).max(24).optional(),
 });
 export type BookingEmailPayload = z.infer<typeof bookingEmailSchema>;
 
@@ -178,7 +230,16 @@ export type BookingEmailPayload = z.infer<typeof bookingEmailSchema>;
 const jobId = (...parts: (string | number)[]) => parts.join('_');
 
 export const bookingJobIds = {
-  email: ({ kind, audience, bookingId, version, to, resend, attendeeId }: BookingEmailPayload) =>
+  email: ({
+    kind,
+    audience,
+    bookingId,
+    version,
+    to,
+    resend,
+    attendeeId,
+    hostUserId,
+  }: BookingEmailPayload) =>
     jobId(
       'mail',
       kind,
@@ -188,6 +249,7 @@ export const bookingJobIds = {
       audience === 'guest' ? to.replace(/[^\w.-]/g, '-') : '',
       ...(resend === undefined ? [] : [`r${String(resend)}`]),
       ...(attendeeId === undefined ? [] : [`a${attendeeId}`]),
+      ...(hostUserId === undefined ? [] : [`h${hostUserId}`]),
     ),
   invalidate: (hostId: string, eventId: string) => jobId('inv', hostId, eventId),
   /** Coalesces nudges: one queued relay run at a time. */

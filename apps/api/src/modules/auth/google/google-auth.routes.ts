@@ -13,7 +13,6 @@ import type { Csrf } from '../../../middleware/csrf';
 import { rateLimit } from '../../../middleware/rate-limit';
 import type { PolicyLimiter } from '../../../middleware/rate-limit';
 import { requireAuth } from '../../../middleware/require-auth';
-import { requireOwner } from '../../../middleware/require-owner';
 import { REAUTH_MAX_AGE_MS, requireRecentAuth } from '../../../middleware/require-recent-auth';
 import { validate } from '../../../middleware/validate';
 import { authRequestContext } from '../auth-http';
@@ -34,6 +33,8 @@ const startQuerySchema = z.object({
   intent: z.enum(GOOGLE_INTENTS),
   next: z.string().max(1024).optional(),
   tz: z.string().max(64).optional(),
+  /** Phase 13: the co-host invite token (intent=invite only). */
+  invite: z.string().max(128).optional(),
 });
 
 const optionalString = (value: unknown) => (typeof value === 'string' ? value : undefined);
@@ -71,7 +72,7 @@ export function googleAuthRoutes({
   function redirectAfter(res: Response, result: GoogleCallbackResult) {
     if (result.kind === 'failed') {
       const fromSettings = result.intent === 'link' || result.intent === 'reauth';
-      const page = fromSettings ? '/app/settings/security' : '/auth/login';
+      const page = result.page ?? (fromSettings ? '/app/settings/security' : '/auth/login');
       res.redirect(303, web(`${page}?error=${result.error}`));
       return;
     }
@@ -87,7 +88,7 @@ export function googleAuthRoutes({
     rateLimit(startLimiter, ipKey),
     validate({ query: startQuerySchema }),
     async (req, res) => {
-      const { intent, next, tz } = req.valid.query as z.infer<typeof startQuerySchema>;
+      const { intent, next, tz, invite } = req.valid.query as z.infer<typeof startQuerySchema>;
       // Linking adds a way to sign in (Phase 8 M3). A navigation cannot show a JSON 403, so a
       // stale session goes back to the settings page, which offers to confirm identity first.
       const stale =
@@ -96,7 +97,13 @@ export function googleAuthRoutes({
         res.redirect(303, web('/app/settings/security?error=reauth_required'));
         return;
       }
-      const { url, state } = await google.start({ intent, next, timeZone: tz, auth: req.auth });
+      const { url, state } = await google.start({
+        intent,
+        next,
+        timeZone: tz,
+        auth: req.auth,
+        inviteToken: invite,
+      });
       res.cookie(cookieName, state, { ...stateCookie, maxAge: OAUTH_STATE_TTL_SEC * 1000 });
       res.redirect(302, url.toString());
     },
@@ -127,7 +134,8 @@ export function googleAuthRoutes({
     redirectAfter(res, result);
   });
 
-  router.delete('/', requireAuth, requireOwner, requireRecentAuth({ clock }), async (req, res) => {
+  // Co-hosts manage their own sign-in methods too (Phase 13), so any signed-in account.
+  router.delete('/', requireAuth, requireRecentAuth({ clock }), async (req, res) => {
     if (req.auth === undefined) throw new UnauthorizedError();
     res.json(apiSuccess({ me: views.me(await google.unlink(req.auth)) }));
   });

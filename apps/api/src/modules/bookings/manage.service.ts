@@ -6,7 +6,14 @@ import {
   idempotencyKeySchema,
   rescheduleRequestSchemaFor,
 } from '@scheduler/shared';
-import type { BookingConfirmation, ManageView, PolicyRule, SlotsResponse } from '@scheduler/shared';
+import type {
+  BookingConfirmation,
+  ManageView,
+  PolicyRule,
+  SeriesCancel,
+  SeriesView,
+  SlotsResponse,
+} from '@scheduler/shared';
 
 import { AppError, fieldError, NotFoundError, ValidationError } from '../../lib/errors';
 import { hashToken } from '../../lib/tokens';
@@ -27,6 +34,7 @@ import { forAttendee } from './booking.repository';
 import type { BookingRecord, NewBooking, StoredConfirmation } from './booking.repository';
 import { encryptLinks, newTokens } from './booking.service';
 import type { BookingServiceDeps } from './booking.service';
+import { hostPlanOf } from './collective/host-plan';
 import { confirmationOf, icsUrlOf, locationViewOf, manageUrlOf } from './confirmation';
 import {
   alreadyJoined,
@@ -43,6 +51,10 @@ import { moveSeat } from './group/move-attendee.service';
 import { requestHashOf } from './idempotency';
 import { cancelBlockedBy, rescheduleBlockedBy } from './policy';
 import type { PolicySettings } from './policy';
+import { createSeriesCancel } from './recurring/cancel-series.service';
+import type { CancelFutureCommand } from './recurring/cancel-series.service';
+import { seriesViewOf } from './recurring/series-view';
+import type { SeriesRepository } from './recurring/series.repository';
 import { newBookingUid } from './uid';
 
 export interface ManageServiceDeps extends Pick<
@@ -61,6 +73,8 @@ export interface ManageServiceDeps extends Pick<
     AvailabilityService,
     'eventTypeFor' | 'check' | 'nextSlots' | 'busyAround' | 'eventSlots'
   >;
+  /** Phase 13 M5: recurring series (the manage page lists the invitee's dates). */
+  series: Pick<SeriesRepository, 'find'>;
 }
 
 const POLICY_MESSAGES: Record<PolicyRule, string> = {
@@ -82,7 +96,12 @@ const notFound = () => new NotFoundError('Not found');
 const withdrawRule = (record: BookingRecord, now: EpochMs) =>
   now >= record.start ? ('started' as const) : null;
 
-export function viewOf(record: BookingRecord, eventType: SlotEventType, now: EpochMs): ManageView {
+export function viewOf(
+  record: BookingRecord,
+  eventType: SlotEventType,
+  now: EpochMs,
+  series: SeriesView | null = null,
+): ManageView {
   const rescheduleRule = rescheduleBlockedBy(record, eventType.settings, now);
   const cancelRule =
     record.status === 'PENDING'
@@ -108,17 +127,34 @@ export function viewOf(record: BookingRecord, eventType: SlotEventType, now: Epo
     canCancel: cancelRule === null,
     rescheduleBlockedBy: rescheduleRule,
     cancelBlockedBy: cancelRule,
+    series,
   };
 }
 
-/** The new row of a reschedule: the same people, answers and place, on the next chain version. */
+/**
+ * The new row of a reschedule: the same people, answers and place, on the next chain version.
+ * Phase 13 M5: a date of a series' rule leaves the rule (detached): a chain of its own (own
+ * calendar UID and Google event), still in the series with its original start.
+ */
 function rescheduledRow(
   old: BookingRecord,
   change: { start: EpochMs; durationMin: number; timeZone: string },
   ids: { uid: string; key: string; hash: string; tokens: NewBooking['tokens'] },
 ): NewBooking {
   const [invitee, ...others] = old.attendees;
+  const detaching = old.seriesId !== null && old.occurrenceIndex !== null;
+  const series =
+    old.seriesId === null
+      ? {}
+      : {
+          series: {
+            id: old.seriesId,
+            index: null,
+            recurrenceId: old.occurrenceIndex === null ? old.recurrenceId : old.start,
+          },
+        };
   return {
+    ...series,
     uid: ids.uid,
     eventTypeId: old.eventTypeId,
     hostId: old.hostId,
@@ -137,21 +173,42 @@ function rescheduledRow(
       value: a.value as NewBooking['answers'][number]['value'],
     })),
     tokens: ids.tokens,
-    chain: {
-      rescheduledFromId: old.id,
-      icsUid: old.icsUid,
-      icsSequence: old.icsSequence + 1,
-      version: old.version + 1,
-      rescheduleCount: old.rescheduleCount + 1,
-      // The same Google event moves with the booking (Phase 5 writes by the chain's root id).
-      externalEventId: old.externalEventId,
-      meetingUrl: old.meetingUrl,
-    },
+    chain: detaching
+      ? {
+          rescheduledFromId: old.id,
+          icsUid: ids.uid,
+          icsSequence: 0,
+          version: 1,
+          rescheduleCount: old.rescheduleCount + 1,
+          externalEventId: null,
+          meetingUrl: null,
+        }
+      : {
+          rescheduledFromId: old.id,
+          icsUid: old.icsUid,
+          icsSequence: old.icsSequence + 1,
+          version: old.version + 1,
+          rescheduleCount: old.rescheduleCount + 1,
+          // The same Google event moves with the booking (Phase 5 writes by the chain's root id).
+          externalEventId: old.externalEventId,
+          meetingUrl: old.meetingUrl,
+        },
   };
 }
 
 export function createManageService(deps: ManageServiceDeps) {
   const { bookings, availability, idempotency } = deps;
+  const seriesCancel = createSeriesCancel(deps);
+
+  /** Phase 13 M5: the series a booking belongs to, as the invitee sees it now. */
+  async function seriesOf(record: BookingRecord): Promise<SeriesView | null> {
+    if (record.seriesId === null) return null;
+    const series = await deps.series.find(record.seriesId);
+    return series === null ? null : seriesViewOf(series, deps.clock.now());
+  }
+
+  const manageViewOf = async (record: BookingRecord, eventType: SlotEventType) =>
+    viewOf(record, eventType, deps.clock.now(), await seriesOf(record));
 
   /**
    * A live manage token and its event type; anything else is the same 404. Phase 12: a group
@@ -199,8 +256,9 @@ export function createManageService(deps: ManageServiceDeps) {
     );
   }
 
-  async function changed(hostId: string) {
-    await deps.onAvailabilityChange(hostId);
+  /** Phase 13 M2: every host of the booking (and whoever else is named) sees new slots. */
+  async function changed(...hostIds: (string | readonly string[])[]) {
+    for (const hostId of new Set(hostIds.flat())) await deps.onAvailabilityChange(hostId);
     await deps.afterCommit?.();
   }
 
@@ -236,11 +294,11 @@ export function createManageService(deps: ManageServiceDeps) {
         version: current.version + 1,
         cancelledBy: by,
       });
-      return 'cancelled' as const;
+      return { hostIds: current.hostIds };
     });
-    if (outcome === 'cancelled') {
+    if (outcome !== 'unchanged') {
       await deps.approvalJobs?.cancel({ bookingId });
-      await changed(hostId);
+      await changed(hostId, outcome.hostIds);
     }
     const after = await bookings.findById(bookingId);
     if (after === null) throw notFound();
@@ -385,13 +443,61 @@ export function createManageService(deps: ManageServiceDeps) {
     return confirmation;
   }
 
+  /**
+   * Phase 13 M5: every live date of a series from `from` on (the owner: from a chosen date; the
+   * invitee: from now, within the cancel notice). Nothing left to cancel changes nothing.
+   */
+  async function cancelFuture(
+    command: Omit<CancelFutureCommand, 'refuse'>,
+  ): Promise<{ cancelled: number }> {
+    const outcome = await seriesCancel.cancelFuture({ ...command, refuse: policyViolation });
+    if (outcome.cancelledIds.length > 0) await changed(command.hostIds, outcome.hostIds);
+    return { cancelled: outcome.cancelledIds.length };
+  }
+
   return {
     cancelBooking,
     cancelAttendee,
+    cancelFuture,
 
     async view(token: string): Promise<ManageView> {
       const { record, eventType } = await load(token);
-      return viewOf(record, eventType, deps.clock.now());
+      return manageViewOf(record, eventType);
+    },
+
+    /**
+     * Phase 13 M5 `POST /public/manage/:token/series/cancel`: any manage link of a series may
+     * cancel one of its dates (by uid) or every later one, under the event's cancel policy.
+     */
+    async cancelSeries(token: string, body: SeriesCancel): Promise<ManageView> {
+      const { record, eventType } = await load(token);
+      if (record.seriesId === null) throw notFound();
+      const series = await deps.series.find(record.seriesId);
+      if (series === null) throw notFound();
+      const reason = body.reason ?? null;
+      const hostIds = [...new Set(series.members.flatMap((m) => [m.hostId, ...m.hostIds]))];
+      if (body.scope === 'one') {
+        const date = series.members.find((member) => member.uid === body.uid);
+        if (date === undefined) throw notFound();
+        await cancelBooking(date.id, {
+          by: 'invitee',
+          reason,
+          hostId: date.hostId,
+          policy: eventType.settings,
+        });
+      } else {
+        await cancelFuture({
+          seriesId: series.id,
+          from: deps.clock.now(),
+          by: 'invitee',
+          reason,
+          hostIds,
+          policy: eventType.settings,
+        });
+      }
+      const after = await bookings.findById(record.id);
+      if (after === null) throw notFound();
+      return manageViewOf(after, eventType);
     },
 
     /**
@@ -427,7 +533,7 @@ export function createManageService(deps: ManageServiceDeps) {
         hostId: record.hostId,
         policy: eventType.settings,
       });
-      return viewOf(after, eventType, deps.clock.now());
+      return manageViewOf(after, eventType);
     },
 
     /**
@@ -482,8 +588,10 @@ export function createManageService(deps: ManageServiceDeps) {
       const google = await availability.busyAround(eventType, start, durationMin);
       // Phase 11 M2/M3: a booking made through a single-use link keeps the link's dates (D3).
       const linkScope = await linkScopeOf(record);
+      // Phase 13 M2: the same organizer (one Google event per chain); the event's hosts now.
+      const plan = hostPlanOf(eventType, record.hostId);
       try {
-        await bookings.withHostLock(record.hostId, async (tx) => {
+        await bookings.withHostLock([...plan.lockIds, ...record.hostIds], async (tx) => {
           const current = await tx.lockBooking(record.id);
           if (current === null) throw notFound();
           if (current.status === 'RESCHEDULED') throw alreadyRescheduled();
@@ -498,18 +606,17 @@ export function createManageService(deps: ManageServiceDeps) {
           });
           if (outcome !== 'ok') throw refusalFor(outcome);
           await tx.revokeTokens(current.id, ['MANAGE', 'ICS'], now);
-          const { id } = await tx.insert(
-            rescheduledRow(
-              current,
-              { start, durationMin, timeZone: parsed.data.timeZone },
-              { uid, key: key.data, hash, tokens: tokens.rows },
-            ),
+          const row = rescheduledRow(
+            current,
+            { start, durationMin, timeZone: parsed.data.timeZone },
+            { uid, key: key.data, hash, tokens: tokens.rows },
           );
+          const { id } = await tx.insert({ ...row, coHostIds: plan.coHostIds });
           await tx.outbox('booking.rescheduled', {
             bookingId: id,
             previousBookingId: current.id,
             hostId: current.hostId,
-            version: current.version + 1,
+            version: row.chain?.version ?? current.version + 1,
             links: encryptLinks(deps.cipher, id, tokens.raw),
           });
         });
@@ -539,7 +646,7 @@ export function createManageService(deps: ManageServiceDeps) {
         icsUrl: icsUrlOf(deps.links, uid, tokens.raw.ics),
       });
       await idempotency.remember(key.data, confirmation);
-      await changed(record.hostId);
+      await changed(record.hostIds, plan.lockIds);
       return confirmation;
     },
   };

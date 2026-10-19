@@ -18,6 +18,35 @@ export {
 } from './schemas/auth';
 export type { LoginInput, Me, ReauthInput, ResetPasswordInput, SignupInput } from './schemas/auth';
 export { USERNAME_MAX_LENGTH, USERNAME_MIN_LENGTH, usernameSchema } from './schemas/username';
+export {
+  COLLECTIVE_MIN_HOSTS,
+  EVENT_HOSTS_MAX,
+  eventHostSchema,
+  eventHostsSchema,
+  eventHostsUpdateSchema,
+  HOST_MODES,
+  HOST_PRIORITIES,
+} from './schemas/event-hosts';
+export type { EventHost, EventHosts, EventHostsUpdate, HostMode } from './schemas/event-hosts';
+export {
+  inviteAcceptSchema,
+  invitePreviewSchema,
+  TEAM_INVITE_TTL_DAYS,
+  teamInviteCreateSchema,
+  teamInviteSchema,
+  teamMemberSchema,
+  teamOverviewSchema,
+  USER_ROLES,
+} from './schemas/team';
+export type {
+  InviteAcceptInput,
+  InvitePreview,
+  TeamInvite,
+  TeamInviteCreateInput,
+  TeamMember,
+  TeamOverview,
+  UserRole,
+} from './schemas/team';
 export { AUTH_TOKEN_TTL_MINUTES } from './constants/auth-tokens';
 export type { AuthTokenPurpose } from './constants/auth-tokens';
 export { normaliseUsername } from './schemas/username';
@@ -78,6 +107,7 @@ export {
   EVENT_VISIBILITIES,
   eventTypeActiveSchema,
   eventTypeCreateSchema,
+  RESERVED_EVENT_SLUGS,
   eventTypeOrderSchema,
   eventTypeSchema,
   eventTypeUpdateSchema,
@@ -98,10 +128,19 @@ export {
   REMINDER_LIMITS,
   SEAT_LIMITS,
   APPROVAL_EXPIRY_LIMITS,
+  DEFAULT_RECURRING,
+  RECURRENCE_FREQS,
+  RECURRING_LIMITS,
   SLOT_STEPS,
+  WAITLIST_LIMITS,
   toSettingsRow,
 } from './schemas/event-settings';
-export type { EventSettings, EventSettingsInput, SettingsRow } from './schemas/event-settings';
+export type {
+  EventSettings,
+  EventSettingsInput,
+  RecurrenceFrequency,
+  SettingsRow,
+} from './schemas/event-settings';
 export {
   isoWeekdaySchema,
   MAX_RANGES_PER_DAY,

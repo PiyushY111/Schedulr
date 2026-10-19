@@ -10,6 +10,9 @@ import {
   schedulePollJobs,
   scheduleApprovalExpiry,
   cancelApprovalExpiry,
+  cancelWaitlistExpiry,
+  enqueueWaitlistJoined,
+  enqueueWaitlistOffer,
   enqueuePush,
   enqueueResend,
   enqueueTestSend,
@@ -56,6 +59,8 @@ import type { AccountService } from './modules/account/account.service';
 import { createAccountService } from './modules/account/account.service';
 import { createApprovalService } from './modules/approvals/approvals.service';
 import type { ApprovalService } from './modules/approvals/approvals.service';
+import { createAcceptInviteService } from './modules/auth/accept-invite.service';
+import type { AcceptInviteService } from './modules/auth/accept-invite.service';
 import { createAuthEmails } from './modules/auth/auth-emails';
 import type { UserViews } from './modules/auth/auth.mapper';
 import { createUserViews } from './modules/auth/auth.mapper';
@@ -100,6 +105,10 @@ import type { BookingActions } from './modules/bookings/owner.controller';
 import { createOwnerBookingRepository } from './modules/bookings/owner.repository';
 import { createOwnerBookingService } from './modules/bookings/owner.service';
 import type { OwnerBookingService } from './modules/bookings/owner.service';
+import { createSeriesRepository } from './modules/bookings/recurring/series.repository';
+import { createReassignService } from './modules/bookings/round-robin/reassign.service';
+import type { ReassignService } from './modules/bookings/round-robin/reassign.service';
+import { createRoundRobinRepository } from './modules/bookings/round-robin/round-robin.repository';
 import type { CspReportService } from './modules/csp-reports/service';
 import { createCspReportService } from './modules/csp-reports/service';
 import { createUnsubscribeRepository } from './modules/email/unsubscribe.repository';
@@ -125,6 +134,9 @@ import type { EventSettingsService } from './modules/event-types/event-settings.
 import { createEventTypeRepository } from './modules/event-types/event-types.repository';
 import { createEventTypeService } from './modules/event-types/event-types.service';
 import type { EventTypeService } from './modules/event-types/event-types.service';
+import { createHostsRepository } from './modules/event-types/hosts/hosts.repository';
+import { createHostsService } from './modules/event-types/hosts/hosts.service';
+import type { HostsService } from './modules/event-types/hosts/hosts.service';
 import { createFeedbackRepository } from './modules/feedback/feedback.repository';
 import type { FeedbackService } from './modules/feedback/feedback.service';
 import { createFeedbackService } from './modules/feedback/feedback.service';
@@ -179,6 +191,11 @@ import type { QuestionService } from './modules/questions/service';
 import { createRescheduleRequestRepository } from './modules/reschedule-requests/reschedule-requests.repository';
 import type { RescheduleRequestService } from './modules/reschedule-requests/reschedule-requests.service';
 import { createRescheduleRequestService } from './modules/reschedule-requests/reschedule-requests.service';
+import { createPublicRoutingService } from './modules/routing/public-routing.service';
+import type { PublicRoutingService } from './modules/routing/public-routing.service';
+import { createRoutingRepository } from './modules/routing/routing.repository';
+import { createRoutingService } from './modules/routing/routing.service';
+import type { RoutingService } from './modules/routing/routing.service';
 import { createOverrideRepository } from './modules/schedules/overrides.repository';
 import { createOverrideService } from './modules/schedules/overrides.service';
 import type { OverrideService } from './modules/schedules/overrides.service';
@@ -200,6 +217,9 @@ import { snippetKeyringOf } from './modules/share-snippets/signing';
 import { createSingleUseLinkRepository } from './modules/single-use-links/repository';
 import type { SingleUseLinkService } from './modules/single-use-links/service';
 import { createSingleUseLinkService } from './modules/single-use-links/service';
+import { createTeamRepository } from './modules/team/team.repository';
+import { createTeamService } from './modules/team/team.service';
+import type { TeamService } from './modules/team/team.service';
 import { createTrackingRepository } from './modules/tracking/tracking.repository';
 import { createTrackingService } from './modules/tracking/tracking.service';
 import type { TrackingService } from './modules/tracking/tracking.service';
@@ -208,6 +228,9 @@ import type { VacationService } from './modules/vacations/vacations.service';
 import { createVacationService } from './modules/vacations/vacations.service';
 import { createVerificationTokenRepository } from './modules/verification/verification-token.repository';
 import { createVerificationService } from './modules/verification/verification.service';
+import { createWaitlistRepository } from './modules/waitlist/waitlist.repository';
+import { createWaitlistService } from './modules/waitlist/waitlist.service';
+import type { WaitlistService } from './modules/waitlist/waitlist.service';
 import { createCalendarWebhookRepository } from './webhooks-in/google-calendar/repository';
 import type { GoogleCalendarWebhookDeps } from './webhooks-in/google-calendar/routes';
 
@@ -221,12 +244,19 @@ export interface AppServices {
   google: GoogleAuthService;
   account: AccountService;
   accountDeletion: AccountDeletionService;
+  /** Phase 13 M0: the owner's co-hosts and invites; invite acceptance (signed-out side). */
+  team: TeamService;
+  acceptInvite: AcceptInviteService;
   profile: ProfileService;
   publicProfile: PublicProfileService;
   schedules: ScheduleService;
   overrides: OverrideService;
   eventTypes: EventTypeService;
+  /** Phase 13 M6: waitlists (public join, leave and claim pages; the owner's list). */
+  waitlist: WaitlistService;
   eventSettings: EventSettingsService;
+  /** Phase 13 M2: who hosts each event (collective events). */
+  eventHosts: HostsService;
   availability: AvailabilityService;
   /** Phase 9 M4: owner-wide scheduling rules. */
   globalRules: GlobalRuleService;
@@ -252,6 +282,11 @@ export interface AppServices {
   ics: IcsService;
   manage: ManageService;
   ownerBookings: OwnerBookingService;
+  /** Phase 13 M3: round-robin reassignment (one booking, or all of a removed co-host's). */
+  reassign: ReassignService;
+  /** Phase 13 M4: routing forms (owner) and their public page. */
+  routing: RoutingService;
+  publicRouting: PublicRoutingService;
   /** Phase 12 M2: approve / decline requests (owner app, bulk, one-click links). */
   approvals: ApprovalService;
   /** Phase 10 M3: request reschedule, no-show, edit location, resend; CSV export. */
@@ -464,6 +499,17 @@ export function buildServices(deps: AppDeps): AppServices {
     onAvailabilityChange,
   });
 
+  const clock = deps.clock ?? systemClock;
+  const teamRepository = createTeamRepository(prisma);
+  const acceptInvite = createAcceptInviteService({
+    team: teamRepository,
+    sessions,
+    hasher,
+    onCoHostCreated: (user) => schedules.ensureDefault(user.id, user.timeZone),
+    clock,
+    logger,
+  });
+
   const google = createGoogleAuthService({
     google: googleIdentityFrom(deps),
     states: createOAuthStateStore(redis),
@@ -472,9 +518,9 @@ export function buildServices(deps: AppDeps): AppServices {
     logger,
     signupOpen: env.SIGNUP_MODE === 'open',
     onOwnerCreated: (user) => schedules.ensureDefault(user.id, user.timeZone),
+    acceptInvite,
   });
 
-  const clock = deps.clock ?? systemClock;
   const botGuard = botGuardFrom(env, logger, clock);
   const cipher =
     deps.tokenCipher ??
@@ -540,6 +586,7 @@ export function buildServices(deps: AppDeps): AppServices {
       logger,
       staleAfterMin: env.BUSY_STALE_AFTER_MIN,
     }),
+    logger,
     clock,
     assertInput: env.NODE_ENV !== 'production',
     globalRulesEnabled: env.GLOBAL_RULES_ENABLED,
@@ -655,8 +702,35 @@ export function buildServices(deps: AppDeps): AppServices {
   });
 
   const approvalJobsQueue = approvalJobsQueueFrom(deps);
+  const seriesRepository = createSeriesRepository(prisma);
+  // Phase 13 M6: waitlist jobs share the maintenance queue with the approval expiries.
+  const waitlistQueue = approvalJobsQueue;
+  const lostJob = (what: string) => (error: unknown) => {
+    logger.warn({ err: error }, `Could not queue a waitlist ${what}`);
+  };
+  const waitlist = createWaitlistService({
+    repository: createWaitlistRepository(prisma, logger),
+    availability,
+    botGuard,
+    cipher,
+    jobs: {
+      // A lost "joined" email is only a lost receipt; a lost offer is caught by the next freed
+      // time or the owner's "offer now"; a lost expiry by the 5-minute sweep.
+      joined: (entryId, leave) =>
+        enqueueWaitlistJoined(waitlistQueue, { entryId, leave }).catch(lostJob('email')),
+      offer: (offer) =>
+        enqueueWaitlistOffer(waitlistQueue, offer, clock.now()).catch(lostJob('offer')),
+      cancelExpiry: (entryId) =>
+        cancelWaitlistExpiry(waitlistQueue, entryId).catch(lostJob('expiry')),
+    },
+    onAvailabilityChange,
+    clock,
+    logger,
+  });
   const bookingDeps: BookingServiceDeps & ManageServiceDeps = {
     bookings: bookingRepository,
+    series: seriesRepository,
+    waitlist,
     availability,
     singleUseLinks,
     shareSnippets,
@@ -738,7 +812,9 @@ export function buildServices(deps: AppDeps): AppServices {
       createEventTypeRepository(prisma, logger),
       onAvailabilityChange,
       (ownerId) => integrations.meetReady(ownerId),
+      (ownerId, eventTypeId) => waitlist.endForEvent(ownerId, eventTypeId),
     ),
+    waitlist,
     eventSettings: createEventSettingsService({
       settings: createEventSettingsRepository(prisma, logger),
       onAvailabilityChange,
@@ -776,6 +852,7 @@ export function buildServices(deps: AppDeps): AppServices {
     }),
     ics: createIcsService({
       bookings: bookingRepository,
+      series: seriesRepository,
       clock,
       settings: {
         organizerEmail: env.BOOKING_ORGANIZER_EMAIL,
@@ -810,9 +887,38 @@ export function buildServices(deps: AppDeps): AppServices {
       afterCommit: bookingDeps.afterCommit,
       approvalJobs: bookingDeps.approvalJobs,
     }),
+    ...(() => {
+      const repository = createRoutingRepository(prisma);
+      return {
+        routing: createRoutingService({
+          repository,
+          questions: questionRepository,
+          webUrl: env.WEB_PUBLIC_URL,
+          logger,
+        }),
+        publicRouting: createPublicRoutingService({
+          repository,
+          questions: questionRepository,
+          botGuard,
+          webUrl: env.WEB_PUBLIC_URL,
+          logger,
+        }),
+      };
+    })(),
+    reassign: createReassignService({
+      bookings: bookingRepository,
+      owner: ownerBookingRepository,
+      roundRobin: createRoundRobinRepository(prisma),
+      availability,
+      onAvailabilityChange,
+      ...(bookingDeps.afterCommit === undefined ? {} : { afterCommit: bookingDeps.afterCommit }),
+      clock,
+      logger,
+    }),
     ownerBookings: createOwnerBookingService({
       repository: ownerBookingRepository,
       manage,
+      series: seriesRepository,
       clock,
       ...(bookingDeps.afterCommit === undefined ? {} : { afterCommit: bookingDeps.afterCommit }),
     }),
@@ -885,8 +991,31 @@ export function buildServices(deps: AppDeps): AppServices {
       integrations,
       calendarOAuth,
       avatars,
+      team: teamRepository,
       clock,
       logger,
+    }),
+    team: createTeamService({
+      repository: teamRepository,
+      users,
+      sessions,
+      sendInvite: (invite) => emails.sendCoHostInvite(invite),
+      disconnectCalendars: async (userId) => {
+        for (const connection of await integrations.listConnections(userId)) {
+          await calendarOAuth.disconnect(userId, connection.id);
+        }
+      },
+      avatarUrl: (avatarId) => buildAvatarUrl(env.API_PUBLIC_URL, avatarId),
+      clock,
+      logger,
+    }),
+    acceptInvite,
+    eventHosts: createHostsService({
+      repository: createHostsRepository(prisma),
+      avatarUrl: (avatarId) => buildAvatarUrl(env.API_PUBLIC_URL, avatarId),
+      onAvailabilityChange,
+      logger,
+      clock,
     }),
     profile: createProfileService({
       profiles,

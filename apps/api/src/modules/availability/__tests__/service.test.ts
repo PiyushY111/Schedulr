@@ -38,6 +38,8 @@ const SETTINGS: EventSettings = {
   followUp: { enabled: false, offsetMin: 60, feedback: { mode: 'BUILTIN' } },
   seats: null,
   approval: { required: false, expiryHours: 24 },
+  recurring: { enabled: false, allowedFreqs: ['WEEKLY'], maxCount: 6 },
+  waitlist: { enabled: false, maxEntries: 20 },
 };
 
 const EVENT: SlotEventType = {
@@ -47,6 +49,8 @@ const EVENT: SlotEventType = {
   defaultDuration: 30,
   weekStart: 'SUNDAY',
   secret: false,
+  kind: 'ONE_ON_ONE',
+  hosts: ['owner-1'],
   settings: toSettingsRow(SETTINGS),
 };
 
@@ -70,6 +74,7 @@ function stubRepository(overrides: Partial<SlotsRepository> = {}): SlotsReposito
     findRuleSettings: vi.fn(() => Promise.resolve(null)),
     findDefaultEventType: vi.fn(() => Promise.resolve(EVENT)),
     findActiveHolds: vi.fn(() => Promise.resolve([])),
+    findOfferedSeats: vi.fn(() => Promise.resolve([])),
     ...overrides,
   };
 }

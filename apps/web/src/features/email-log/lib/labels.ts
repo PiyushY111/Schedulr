@@ -77,6 +77,7 @@ const TEMPLATE_LABELS: Record<string, string> = {
   'booking.confirmed.owner': 'New-booking notice',
   'booking.rescheduled': 'Reschedule notice',
   'booking.cancelled': 'Cancellation notice',
+  'booking.host-changed': 'Host changed',
   'booking.reminder': 'Reminder',
   'booking.follow-up': 'Follow-up',
   'booking.reschedule-requested': 'Reschedule request',
@@ -91,6 +92,7 @@ const TEMPLATE_LABELS: Record<string, string> = {
   'account.email-change': 'Confirm new email',
   'account.password-changed': 'Password changed',
   'account.email-changed-notice': 'Email changed',
+  'account.co-host-invite': 'Co-host invite',
   'account.holidays-review': 'Holidays review',
   raw: 'Email',
 };

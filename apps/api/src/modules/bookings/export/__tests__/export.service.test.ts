@@ -22,6 +22,8 @@ const row = (index: number, overrides: Partial<OwnerBookingRow> = {}): OwnerBook
   title: 'Intro',
   eventTypeId: 'evt-1',
   hostId: HOST,
+  hostIds: [HOST],
+  eventKind: 'ONE_ON_ONE',
   hostName: 'Jane',
   username: 'jane',
   eventSlug: 'intro',
@@ -37,6 +39,9 @@ const row = (index: number, overrides: Partial<OwnerBookingRow> = {}): OwnerBook
   cancelledAt: null,
   seatLimit: null,
   seatsTaken: 0,
+  seriesId: null,
+  occurrenceIndex: null,
+  recurrenceId: null,
   createdAt: Date.UTC(2026, 9, 1, 9),
   attendees: [
     {

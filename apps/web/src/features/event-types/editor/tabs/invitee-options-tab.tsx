@@ -9,9 +9,11 @@ import { FieldMessage } from '../fields/field-message.tsx';
 import { NumberInput } from '../fields/number-input.tsx';
 
 import { ApprovalField } from './approval-field.tsx';
+import { RecurringField } from './recurring-field.tsx';
 import { SeatsField } from './seats-field.tsx';
 import { settingsMessage } from './settings-form.ts';
 import type { SettingsForm } from './settings-form.ts';
+import { WaitlistField } from './waitlist-field.tsx';
 
 /** Loaded data can be invalid (FIXED without a zone): show an empty box then. */
 const zoneText = (zone: unknown) => (typeof zone === 'string' ? zone : '');
@@ -26,6 +28,8 @@ export function InviteeOptionsTab({ form }: { form: SettingsForm }) {
     <div className="space-y-6">
       <SeatsField form={form} />
       <ApprovalField form={form} />
+      <RecurringField form={form} />
+      <WaitlistField form={form} />
       <Controller
         control={control}
         name="guests"

@@ -7,7 +7,7 @@ import { fromIsoUtc, parseZone } from '@scheduler/scheduling';
 import { ProviderNotFoundError } from '../../errors';
 import { createGoogleMockState, googleHandlers } from '../../testing/msw-google';
 import type { CalendarEventInput } from '../../types';
-import { createGoogleCalendarProvider } from '../calendar-provider';
+import { createGoogleCalendarProvider, eventContentHash } from '../calendar-provider';
 import { GOOGLE_CALENDAR_BASE } from '../http';
 
 import { fixture } from './fixtures';
@@ -207,6 +207,41 @@ describe('writing events (against the in-memory Google mock)', () => {
       conferenceStatus: 'pending',
       meetingUrl: null,
     });
+  });
+
+  it('creates a series event with its own id, the rule and the series tag', async () => {
+    const state = createGoogleMockState();
+    server.use(...googleHandlers(state));
+    const SERIES = '7a1c8a1e-3f7e-4c1a-9b7a-2a4f8f7b9c10';
+    const recurrence = [
+      'RRULE:FREQ=WEEKLY;INTERVAL=1;COUNT=6',
+      'EXDATE;TZID=Europe/London:20261019T120000',
+    ];
+
+    const ref = await provider.createEvent(
+      auth,
+      'jane@example.com',
+      input({ seriesId: SERIES, recurrence }),
+    );
+
+    expect(state.inserts[0]?.body).toMatchObject({
+      id: 'srs7a1c8a1e3f7e4c1a9b7a2a4f8f7b9c10',
+      recurrence,
+      extendedProperties: {
+        private: { schedulerBookingId: BOOKING, schedulerSeriesId: SERIES },
+      },
+      conferenceData: { createRequest: { requestId: `${SERIES}-v1` } },
+    });
+    expect(ref.externalEventId).toBe('srs7a1c8a1e3f7e4c1a9b7a2a4f8f7b9c10');
+  });
+
+  it('hashes a series rule as content, and a single booking as before', () => {
+    const series = { seriesId: '7a1c8a1e-3f7e-4c1a-9b7a-2a4f8f7b9c10' };
+
+    expect(
+      eventContentHash(input({ ...series, recurrence: ['RRULE:FREQ=WEEKLY;COUNT=6'] })),
+    ).not.toBe(eventContentHash(input({ ...series, recurrence: ['RRULE:FREQ=WEEKLY;COUNT=5'] })));
+    expect(eventContentHash(input({ recurrence: undefined }))).toBe(eventContentHash(input()));
   });
 
   it('adds no conference without Meet and passes the location text', async () => {

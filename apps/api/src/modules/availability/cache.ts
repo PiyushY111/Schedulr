@@ -14,7 +14,14 @@ export interface SlotsCacheLookup {
 }
 
 export interface SlotsCache {
-  lookup(parts: Omit<SlotsCacheKeyParts, 'version'>): Promise<SlotsCacheLookup>;
+  /**
+   * `hostIds` (Phase 13 collective events): the entry is keyed by every host's version, so a
+   * change to any host's availability orphans it. Omitted: the owner's version alone.
+   */
+  lookup(
+    parts: Omit<SlotsCacheKeyParts, 'version'>,
+    hostIds?: readonly string[],
+  ): Promise<SlotsCacheLookup>;
   store(key: string, value: SlotsResponse): Promise<void>;
 }
 
@@ -28,9 +35,10 @@ export function createSlotsCache(
   logger: Logger,
 ): SlotsCache {
   return {
-    async lookup(parts) {
+    async lookup(parts, hostIds = [parts.ownerId]) {
       try {
-        const version = await getAvailabilityVersion(redis, parts.ownerId);
+        const versions = await Promise.all(hostIds.map((id) => getAvailabilityVersion(redis, id)));
+        const version = versions.length === 1 ? (versions[0] ?? 0) : versions.join('.');
         const key = slotsCacheKey({ ...parts, version });
         const cached = await redis.get(key);
         const parsed = cached === null ? null : slotsResponseSchema.safeParse(JSON.parse(cached));

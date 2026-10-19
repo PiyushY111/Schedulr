@@ -32,7 +32,10 @@ export function createProfileRepository(prisma: Database): ProfileRepository {
     setAvatar: (userId, avatarPublicId, avatarVersion) =>
       prisma.user.update({ where: { id: userId }, data: { avatarPublicId, avatarVersion } }),
     findByUsername: (username) => prisma.user.findUnique({ where: { username } }),
+    // Phase 13 (D1): only owners have a public page; co-hosts appear as hosts, never by username.
     findPublishedByUsername: (username) =>
-      prisma.user.findFirst({ where: { username, emailVerifiedAt: { not: null } } }),
+      prisma.user.findFirst({
+        where: { username, emailVerifiedAt: { not: null }, role: 'OWNER', deactivatedAt: null },
+      }),
   };
 }

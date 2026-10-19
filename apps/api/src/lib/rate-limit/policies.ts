@@ -82,6 +82,15 @@ export const POLICIES = {
   publicApprovalIp: policy('public-approval-ip', 30, 10 * MINUTE_MS, 'closed'),
   /** Phase 12 M5: QR codes, share images and meta (images are rendered once, then cached). */
   publicShareIp: policy('public-share-ip', 60, MINUTE_MS, 'open'),
+  /** Phase 13 M4: the public routing form page, and its submissions (each stores a row). */
+  publicRoutingViewIp: policy('public-routing-view-ip', 60, MINUTE_MS, 'open'),
+  publicRoutingSubmitIp: policy('public-routing-submit-ip', 10, 10 * MINUTE_MS, 'closed'),
+  /** Phase 13 M5: a series' preview checks up to 24 dates (read-only, so it fails open). */
+  publicSeriesPreviewIp: policy('public-series-preview-ip', 30, MINUTE_MS, 'open'),
+  /** Phase 13 M6: joining a waitlist (a row and an email each); its links like approvals'. */
+  publicWaitlistJoinIp: policy('public-waitlist-join-ip', 10, 10 * MINUTE_MS, 'closed'),
+  publicWaitlistToken: policy('public-waitlist-token', 10, 10 * MINUTE_MS, 'closed'),
+  publicWaitlistIp: policy('public-waitlist-ip', 30, 10 * MINUTE_MS, 'closed'),
   /** Reserved for Phase 9 Google push callbacks (keyed by channel ID). */
   webhooksIn: policy('webhooks-in', 120, MINUTE_MS, 'closed'),
 
@@ -105,6 +114,8 @@ export const POLICIES = {
   ownerDomainRecheckUser: policy('owner-domain-recheck-user', 1, MINUTE_MS, 'closed'),
   /** Phase 10 M9: DKIM rotations generate RSA keys. */
   ownerDkimRotateUser: policy('owner-dkim-rotate-user', 5, HOUR_MS, 'closed'),
+  /** Phase 13 M0: co-host invites and resends send real mail. */
+  ownerTeamInviteUser: policy('owner-team-invite-user', 20, HOUR_MS, 'closed'),
   /** Phase 10 M9: the hosted MTA-STS policy (senders cache it for a week). */
   mtaStsPolicyIp: policy('mta-sts-policy-ip', 60, MINUTE_MS, 'open'),
 } as const satisfies Record<string, RateLimitPolicy>;

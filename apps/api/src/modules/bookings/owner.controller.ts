@@ -114,9 +114,11 @@ export function createOwnerBookingsController(
   };
 
   const cancel: RequestHandler = async (req, res) => {
-    const { reason } = req.valid.body as { reason?: string };
+    const { reason, scope } = req.valid.body as { reason?: string; scope: 'one' | 'future' };
     res.json(
-      apiSuccess(await bookings.cancel(authOf(req).userId, uidOf(req.params.uid), reason ?? null)),
+      apiSuccess(
+        await bookings.cancel(authOf(req).userId, uidOf(req.params.uid), reason ?? null, scope),
+      ),
     );
   };
 

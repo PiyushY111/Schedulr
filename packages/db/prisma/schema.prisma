@@ -32,7 +32,9 @@ model DeadLetterJob {
 // one-OWNER index was dropped by *_multi_user (2026-10-16): every account owns its own page.
 
 enum UserRole {
-  OWNER // CO_HOST added in Phase 13
+  OWNER
+  /// Phase 13 M0: invited by an owner; manages their own calendars and availability only.
+  CO_HOST
 
   @@map("user_role")
 }
@@ -59,7 +61,7 @@ enum TokenPurpose {
   @@map("token_purpose")
 }
 
-/// The owner account (single row until Phase 13 adds co-hosts).
+/// An account: an OWNER of its own page, or (Phase 13) a CO_HOST invited by one.
 model User {
   id                String     @id @default(uuid()) @db.Uuid
   email             String     @unique @db.Citext
@@ -88,8 +90,24 @@ model User {
   bookingsPausedAt  DateTime?  @map("bookings_paused_at") @db.Timestamptz(3)
   /// Phase 9: ISO 3166-1 alpha-2 of the last holiday import (the yearly job re-imports it).
   holidayCountry    String?    @map("holiday_country") @db.Char(2)
+  /// Phase 13 M0: the owner a CO_HOST works for (null for owners).
+  teamOwnerId       String?    @map("team_owner_id") @db.Uuid
+  /// Phase 13 M0: a removed co-host. Soft removal keeps their booking history; no sign-in.
+  deactivatedAt     DateTime?  @map("deactivated_at") @db.Timestamptz(3)
   createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  teamOwner       User?             @relation("TeamMembers", fields: [teamOwnerId], references: [id], onDelete: SetNull)
+  coHosts         User[]            @relation("TeamMembers")
+  teamInvites     TeamInvite[]
+  /// Phase 13 M1: every booking this user hosts (organizer or not).
+  bookingHosts    BookingHost[]
+  /// Phase 13 M2: the multi-host events this user is assigned to.
+  hostAssignments HostAssignment[]
+  /// Phase 13 M4: routing forms that send invitees to an event, a URL or a message.
+  routingForms    RoutingForm[]
+  /// Phase 13 M5: recurring series this user organizes.
+  recurringSeries RecurringSeries[]
 
   sessions               Session[]
   verificationTokens     VerificationToken[]
@@ -153,17 +171,42 @@ model VerificationToken {
   @@map("verification_tokens")
 }
 
+/// Phase 13 M0: a signed, single-use invitation to join an owner as a co-host (7 days).
+/// Raw SQL in *_co_host_team: one pending invite per (owner, email), co-host shape check.
+model TeamInvite {
+  id        String    @id @default(uuid()) @db.Uuid
+  ownerId   String    @map("owner_id") @db.Uuid
+  email     String    @db.Citext
+  /// Optional name the owner typed; prefills the accept form.
+  name      String?   @db.VarChar(80)
+  /// sha256(token), hex.
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId])
+  @@map("team_invites")
+}
+
 // --- Phase 3: event types and availability ------------------------------------------------
 // Raw SQL in migration *_scheduling_constraints: partial unique slug index, check constraints,
 // one default schedule per owner, and the btree_gist exclusion constraint on weekly rules.
 // Wall-clock data (weekday + minutes, dates) is stored as-is with the schedule's IANA zone.
 
 enum EventKind {
-  ONE_ON_ONE // COLLECTIVE / ROUND_ROBIN (Phase 13)
+  ONE_ON_ONE
   /// Phase 11 (D1): the hidden event type behind a one-off meeting or a poll.
   ONE_OFF
   /// Phase 12: one session booking per slot, up to `seatLimit` attendees.
   GROUP
+  /// Phase 13 M2: every assigned host attends; slots are the intersection of their availability.
+  COLLECTIVE
+  /// Phase 13 M3: one assigned host per booking, picked by priority → weight → recency.
+  ROUND_ROBIN
 
   @@map("event_kind")
 }
@@ -212,6 +255,8 @@ model EventType {
   durations       Int[]
   defaultDuration Int             @map("default_duration")
   kind            EventKind       @default(ONE_ON_ONE)
+  /// Phase 13 M3: "Reset fairness" — round-robin counts only bookings created after this.
+  roundRobinSince DateTime?       @map("round_robin_since") @db.Timestamptz(3)
   visibility      EventVisibility @default(PUBLIC)
   color           String          @default("#2563eb") @db.Char(7)
   /// Phase 5 (conferencing); not editable before then.
@@ -222,6 +267,8 @@ model EventType {
   createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  /// Phase 13 M2: who hosts this event (COLLECTIVE / ROUND_ROBIN).
+  hostAssignments       HostAssignment[]
   owner                 User                   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   settings              EventTypeSettings?
   questions             Question[]
@@ -232,54 +279,67 @@ model EventType {
   singleUseLinks        SingleUseLink[]
   polls                 Poll[]
   shareSnippets         ShareSnippet[]
+  /// Phase 13 M5.
+  recurringSeries       RecurringSeries[]
+  /// Phase 13 M6.
+  waitlistEntries       WaitlistEntry[]
 
   @@index([ownerId, position])
   @@map("event_types")
 }
 
 model EventTypeSettings {
-  eventTypeId            String       @id @map("event_type_id") @db.Uuid
-  bufferBeforeMin        Int          @default(0) @map("buffer_before_min")
-  bufferAfterMin         Int          @default(0) @map("buffer_after_min")
-  minNoticeMin           Int          @default(240) @map("min_notice_min")
-  windowType             WindowType   @default(ROLLING) @map("window_type")
-  windowRollingDays      Int?         @default(60) @map("window_rolling_days")
-  windowBusinessDays     Boolean      @default(false) @map("window_business_days")
-  windowStartDate        DateTime?    @map("window_start_date") @db.Date
-  windowEndDate          DateTime?    @map("window_end_date") @db.Date
+  eventTypeId            String           @id @map("event_type_id") @db.Uuid
+  bufferBeforeMin        Int              @default(0) @map("buffer_before_min")
+  bufferAfterMin         Int              @default(0) @map("buffer_after_min")
+  minNoticeMin           Int              @default(240) @map("min_notice_min")
+  windowType             WindowType       @default(ROLLING) @map("window_type")
+  windowRollingDays      Int?             @default(60) @map("window_rolling_days")
+  windowBusinessDays     Boolean          @default(false) @map("window_business_days")
+  windowStartDate        DateTime?        @map("window_start_date") @db.Date
+  windowEndDate          DateTime?        @map("window_end_date") @db.Date
   /// Null = step by the booked duration.
-  slotStepMin            Int?         @map("slot_step_min")
-  dailyLimit             Int?         @map("daily_limit")
-  weeklyLimit            Int?         @map("weekly_limit")
+  slotStepMin            Int?             @map("slot_step_min")
+  dailyLimit             Int?             @map("daily_limit")
+  weeklyLimit            Int?             @map("weekly_limit")
   /// Null = the owner's default schedule.
-  scheduleId             String?      @map("schedule_id") @db.Uuid
-  allowGuests            Boolean      @default(false) @map("allow_guests")
-  maxGuests              Int          @default(0) @map("max_guests")
-  redirectUrl            String?      @map("redirect_url") @db.VarChar(2048)
-  timeZoneMode           TimeZoneMode @default(INVITEE) @map("time_zone_mode")
-  fixedTimeZone          String?      @map("fixed_time_zone")
-  rescheduleMinNoticeMin Int?         @map("reschedule_min_notice_min")
-  cancelMinNoticeMin     Int?         @map("cancel_min_notice_min")
-  maxReschedules         Int?         @map("max_reschedules")
+  scheduleId             String?          @map("schedule_id") @db.Uuid
+  allowGuests            Boolean          @default(false) @map("allow_guests")
+  maxGuests              Int              @default(0) @map("max_guests")
+  redirectUrl            String?          @map("redirect_url") @db.VarChar(2048)
+  timeZoneMode           TimeZoneMode     @default(INVITEE) @map("time_zone_mode")
+  fixedTimeZone          String?          @map("fixed_time_zone")
+  rescheduleMinNoticeMin Int?             @map("reschedule_min_notice_min")
+  cancelMinNoticeMin     Int?             @map("cancel_min_notice_min")
+  maxReschedules         Int?             @map("max_reschedules")
   /// Phase 7 (decision D9): minutes before the start; 5 … 10080, at most 5 (raw check constraint).
-  reminderOffsetsMin     Int[]        @default([1440, 60]) @map("reminder_offsets_min")
-  remindInvitee          Boolean      @default(true) @map("remind_invitee")
-  remindOwner            Boolean      @default(true) @map("remind_owner")
+  reminderOffsetsMin     Int[]            @default([1440, 60]) @map("reminder_offsets_min")
+  remindInvitee          Boolean          @default(true) @map("remind_invitee")
+  remindOwner            Boolean          @default(true) @map("remind_owner")
   /// Phase 10 M3: post-meeting follow-up email, minutes after the end (0 … 10080, raw check).
-  followUpEnabled        Boolean      @default(false) @map("follow_up_enabled")
-  followUpOffsetMin      Int          @default(60) @map("follow_up_offset_min")
+  followUpEnabled        Boolean          @default(false) @map("follow_up_enabled")
+  followUpOffsetMin      Int              @default(60) @map("follow_up_offset_min")
   /// Phase 10 D3: the built-in feedback page, or an external https URL (raw check).
-  feedbackMode           FeedbackMode @default(BUILTIN) @map("feedback_mode")
-  feedbackUrl            String?      @map("feedback_url") @db.VarChar(2048)
+  feedbackMode           FeedbackMode     @default(BUILTIN) @map("feedback_mode")
+  feedbackUrl            String?          @map("feedback_url") @db.VarChar(2048)
   /// Phase 12: seats per session; set exactly when the event is GROUP (2 … 500, raw check).
-  seatLimit              Int?         @map("seat_limit")
+  seatLimit              Int?             @map("seat_limit")
   /// Phase 12: invitees see who else joined (first names only); private by default.
-  showAttendees          Boolean      @default(false) @map("show_attendees")
+  showAttendees          Boolean          @default(false) @map("show_attendees")
   /// Phase 12 M2: bookings wait for the owner's approval.
-  requiresApproval       Boolean      @default(false) @map("requires_approval")
+  requiresApproval       Boolean          @default(false) @map("requires_approval")
   /// Phase 12 M2 (D7): an unanswered request expires after this many hours (1 … 168, raw check).
-  approvalExpiryHours    Int          @default(24) @map("approval_expiry_hours")
-  updatedAt              DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  approvalExpiryHours    Int              @default(24) @map("approval_expiry_hours")
+  /// Phase 13 M5: invitees may book a series (never with seats or approval: raw check).
+  recurringEnabled       Boolean          @default(false) @map("recurring_enabled")
+  recurringFreqs         RecurrenceFreq[] @default([WEEKLY]) @map("recurring_freqs")
+  /// Phase 13 M5: the longest series an invitee may book (2 … 24, raw check).
+  recurringMaxCount      Int              @default(6) @map("recurring_max_count")
+  /// Phase 13 M6: invitees may wait for a full time or day (one-on-one and group events).
+  waitlistEnabled        Boolean          @default(false) @map("waitlist_enabled")
+  /// Phase 13 M6: people waiting per time or day (1 … 100, raw check).
+  waitlistMaxEntries     Int              @default(20) @map("waitlist_max_entries")
+  updatedAt              DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   eventType EventType @relation(fields: [eventTypeId], references: [id], onDelete: Cascade)
   schedule  Schedule? @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
@@ -558,6 +618,8 @@ enum BookingEventType {
   APPROVED
   DECLINED
   EXPIRED
+  /// Phase 13 M3: a round-robin booking moved to another host (detail: { from, to }).
+  REASSIGNED
 
   @@map("booking_event_type")
 }
@@ -591,7 +653,8 @@ model Booking {
   /// Public id in URLs: 22 random base62 characters (decision D2).
   uid                       String                @unique
   eventTypeId               String                @map("event_type_id") @db.Uuid
-  /// Moves to BookingHost in Phase 13.
+  /// The organizer (emails, .ics ORGANIZER, Google destination). Phase 13 M1: every host,
+  /// organizer included, has a BookingHost row; overlaps are enforced there.
   hostId                    String                @map("host_id") @db.Uuid
   status                    BookingStatus         @default(CONFIRMED)
   startUtc                  DateTime              @map("start_utc") @db.Timestamptz(3)
@@ -649,30 +712,43 @@ model Booking {
   decidedAt                 DateTime?             @map("decided_at") @db.Timestamptz(3)
   /// 'owner' | 'system'
   decidedBy                 String?               @map("decided_by")
+  /// Phase 13 M5: the recurring series this booking belongs to (null: a single booking).
+  seriesId                  String?               @map("series_id") @db.Uuid
+  /// Phase 13 M5: which date of the rule (0-based); null for a detached (rescheduled) one.
+  occurrenceIndex           Int?                  @map("occurrence_index")
+  /// Phase 13 M5: a detached occurrence's original start (its RECURRENCE-ID).
+  recurrenceIdUtc           DateTime?             @map("recurrence_id_utc") @db.Timestamptz(3)
   createdAt                 DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                 DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  eventType               EventType        @relation(fields: [eventTypeId], references: [id])
-  host                    User             @relation(fields: [hostId], references: [id])
+  eventType               EventType          @relation(fields: [eventTypeId], references: [id])
+  host                    User               @relation(fields: [hostId], references: [id])
   attendees               Attendee[]
+  /// Phase 13 M4: the routing form submission this booking came from.
+  routingSubmission       RoutingSubmission?
+  series                  RecurringSeries?   @relation(fields: [seriesId], references: [id])
+  /// Phase 13 M1: the organizer row is written by a trigger; collective events add HOST rows.
+  hosts                   BookingHost[]
   answers                 Answer[]
   tokens                  BookingToken[]
   events                  BookingEvent[]
-  rescheduledFrom         Booking?         @relation("Reschedule", fields: [rescheduledFromId], references: [id])
-  rescheduledTo           Booking?         @relation("Reschedule")
+  rescheduledFrom         Booking?           @relation("Reschedule", fields: [rescheduledFromId], references: [id])
+  rescheduledTo           Booking?           @relation("Reschedule")
   emailMessages           EmailMessage[]
   scheduledJobs           ScheduledJob[]
-  rescheduleRequestedFrom Booking?         @relation("RescheduleRequest", fields: [rescheduleRequestedFromId], references: [id], onDelete: SetNull)
-  rescheduleRequestedBy   Booking[]        @relation("RescheduleRequest")
+  rescheduleRequestedFrom Booking?           @relation("RescheduleRequest", fields: [rescheduleRequestedFromId], references: [id], onDelete: SetNull)
+  rescheduleRequestedBy   Booking[]          @relation("RescheduleRequest")
   feedback                BookingFeedback?
-  singleUseLink           SingleUseLink?   @relation("BookingSingleUseLink", fields: [singleUseLinkId], references: [id], onDelete: SetNull)
-  poll                    Poll?            @relation("BookingPoll", fields: [pollId], references: [id], onDelete: SetNull)
-  shareSnippet            ShareSnippet?    @relation("BookingShareSnippet", fields: [shareSnippetId], references: [id], onDelete: SetNull)
+  singleUseLink           SingleUseLink?     @relation("BookingSingleUseLink", fields: [singleUseLinkId], references: [id], onDelete: SetNull)
+  poll                    Poll?              @relation("BookingPoll", fields: [pollId], references: [id], onDelete: SetNull)
+  shareSnippet            ShareSnippet?      @relation("BookingShareSnippet", fields: [shareSnippetId], references: [id], onDelete: SetNull)
   /// The source rows' own `bookingId` (the booking a link / poll / snippet produced).
-  usedSingleUseLink       SingleUseLink?   @relation("SingleUseLinkBooking")
-  finalizedPoll           Poll?            @relation("PollBooking")
-  takenShareSnippets      ShareSnippet[]   @relation("ShareSnippetBooking")
+  usedSingleUseLink       SingleUseLink?     @relation("SingleUseLinkBooking")
+  finalizedPoll           Poll?              @relation("PollBooking")
+  takenShareSnippets      ShareSnippet[]     @relation("ShareSnippetBooking")
 
+  /// Phase 13 M5: one booking per date of a series.
+  @@unique([seriesId, occurrenceIndex])
   @@index([hostId, startUtc])
   @@index([hostId, status, startUtc])
   @@index([icsUid])
@@ -681,7 +757,64 @@ model Booking {
   @@index([singleUseLinkId])
   @@index([pollId])
   @@index([shareSnippetId])
+  /// Phase 13 M3: round-robin fairness counts (an event's bookings per organizer).
+  @@index([eventTypeId, hostId, createdAt])
+  @@index([seriesId])
   @@map("bookings")
+}
+
+/// Phase 13 M5: weekly or biweekly occurrences of one booking (decision D6: one Google event).
+enum RecurrenceFreq {
+  WEEKLY
+  BIWEEKLY
+
+  @@map("recurrence_freq")
+}
+
+enum SeriesStatus {
+  ACTIVE
+  CANCELLED
+
+  @@map("series_status")
+}
+
+/// Phase 13 M5: a recurring booking. Each date is a Booking (`seriesId`, `occurrenceIndex`), booked
+/// all-or-nothing; the series keeps the rule, the calendar UID and the Google event.
+model RecurringSeries {
+  id              String         @id @default(uuid()) @db.Uuid
+  eventTypeId     String         @map("event_type_id") @db.Uuid
+  /// The organizer of every date (round robin: the one host free on all of them).
+  organizerId     String         @map("organizer_id") @db.Uuid
+  freq            RecurrenceFreq
+  /// Dates in the rule as booked (2 … 24, raw check).
+  count           Int
+  /// The rule as booked (`FREQ=WEEKLY;INTERVAL=n;COUNT=c`).
+  rrule           String         @db.VarChar(200)
+  /// The IANA zone the wall time is kept in (the host schedule's, or the event's fixed zone).
+  timeZone        String         @map("time_zone")
+  /// The first date's wall time in that zone, `2026-10-19T10:00`.
+  startLocal      String         @map("start_local") @db.VarChar(16)
+  status          SeriesStatus   @default(ACTIVE)
+  /// Set once later dates were cancelled: the last one kept (the rule's UNTIL).
+  untilUtc        DateTime?      @map("until_utc") @db.Timestamptz(3)
+  /// The calendar object of the whole series (.ics UID); bumped SEQUENCE on every change.
+  icsUid          String         @unique @map("ics_uid")
+  icsSequence     Int            @default(0) @map("ics_sequence")
+  /// Bumped on every change of any date; the series' calendar writes compare it.
+  version         Int            @default(1)
+  /// The recurring Google event (D6) and its Meet link.
+  externalEventId String?        @map("external_event_id")
+  meetingUrl      String?        @map("meeting_url")
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  eventType EventType @relation(fields: [eventTypeId], references: [id])
+  organizer User      @relation(fields: [organizerId], references: [id])
+  bookings  Booking[]
+
+  @@index([organizerId])
+  @@index([eventTypeId])
+  @@map("recurring_series")
 }
 
 /// Phase 9: why a booking needs the owner's attention after a change made in Google.
@@ -736,6 +869,59 @@ model VacationPeriod {
 
   @@index([ownerId, startDate, endDate])
   @@map("vacation_periods")
+}
+
+/// Phase 13 M2: a host of a COLLECTIVE or ROUND_ROBIN event (the owner or one of their
+/// co-hosts). `priority` and `weight` drive round-robin assignment (M3); collective ignores them.
+/// A removed co-host's assignments go inactive (M0 deactivation) rather than disappear.
+model HostAssignment {
+  eventTypeId    String    @map("event_type_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  /// 1 low · 2 medium · 3 high; round robin only considers the highest priority that is free.
+  priority       Int       @default(2)
+  /// Relative share of round-robin bookings (M3).
+  weight         Int       @default(100)
+  lastAssignedAt DateTime? @map("last_assigned_at") @db.Timestamptz(3)
+  active         Boolean   @default(true)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  eventType EventType @relation(fields: [eventTypeId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([eventTypeId, userId])
+  @@index([userId])
+  @@map("host_assignments")
+}
+
+/// Phase 13 M1.
+enum BookingHostRole {
+  ORGANIZER
+  HOST
+
+  @@map("booking_host_role")
+}
+
+/// Phase 13 M1: one row per host of a booking. Raw SQL (*_booking_host_expand, *_constraint):
+/// triggers on `bookings` insert the ORGANIZER row and keep start/end/active in step (D2), and
+/// `booking_host_no_overlap` (exclusion, per user, WHERE active) stops any host being
+/// double-booked. Never write start/end/active by hand: they mirror the booking.
+model BookingHost {
+  bookingId String          @map("booking_id") @db.Uuid
+  userId    String          @map("user_id") @db.Uuid
+  role      BookingHostRole @default(HOST)
+  /// Denormalised from the booking (trigger).
+  startUtc  DateTime        @map("start_utc") @db.Timestamptz(3)
+  endUtc    DateTime        @map("end_utc") @db.Timestamptz(3)
+  /// The booking's status is PENDING or CONFIRMED (trigger).
+  active    Boolean
+  createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([bookingId, userId])
+  @@index([userId, startUtc])
+  @@map("booking_hosts")
 }
 
 model Attendee {
@@ -1365,6 +1551,8 @@ enum PollChoice {
 enum HoldSource {
   POLL
   SNIPPET
+  /// Phase 13 M6: a one-on-one waitlist offer (`sourceId` = the entry).
+  WAITLIST
 
   @@map("hold_source")
 }
@@ -1540,4 +1728,150 @@ model ShareSnippet {
 
   @@index([ownerId, createdAt])
   @@map("share_snippets")
+}
+
+// --- Phase 13 M4: routing forms ----------------------------------------------------------------
+// The JSON columns hold @scheduler/routing shapes (fields, conditions, targets); the API parses
+// every row through routingFormSchema at the boundary and never trusts them unparsed.
+
+enum RoutingMatch {
+  ALL
+  ANY
+
+  @@map("routing_match")
+}
+
+enum RoutingTargetType {
+  EVENT_TYPE
+  EXTERNAL_URL
+  MESSAGE
+
+  @@map("routing_target_type")
+}
+
+/// A public form at `/:username/r/:slug`; `fallbackTarget` is required (no submission is lost).
+model RoutingForm {
+  id             String   @id @default(uuid()) @db.Uuid
+  ownerId        String   @map("owner_id") @db.Uuid
+  slug           String   @db.Citext
+  title          String   @db.VarChar(120)
+  description    String?  @db.VarChar(2000)
+  /// RoutingField[] (in display order).
+  fields         Json     @default("[]")
+  /// RoutingTarget used when no rule matches.
+  fallbackTarget Json     @map("fallback_target")
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  owner       User                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  rules       RoutingRule[]
+  submissions RoutingSubmission[]
+
+  @@unique([ownerId, slug])
+  @@map("routing_forms")
+}
+
+/// One rule; the first matching rule by `position` wins.
+model RoutingRule {
+  id         String       @id @default(uuid()) @db.Uuid
+  formId     String       @map("form_id") @db.Uuid
+  position   Int
+  match      RoutingMatch @default(ALL)
+  /// RoutingCondition[].
+  conditions Json
+  /// RoutingTarget.
+  target     Json
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  form        RoutingForm         @relation(fields: [formId], references: [id], onDelete: Cascade)
+  submissions RoutingSubmission[]
+
+  @@unique([formId, position])
+  @@map("routing_rules")
+}
+
+/// One visitor's answers and where they were sent. `tokenHash`: sha256 of the opaque token in
+/// the booking link (event targets only); the booking made with it sets `bookingId`.
+model RoutingSubmission {
+  id                String            @id @default(uuid()) @db.Uuid
+  formId            String            @map("form_id") @db.Uuid
+  answers           Json
+  /// Null: the fallback (or the matched rule was deleted since).
+  matchedRuleId     String?           @map("matched_rule_id") @db.Uuid
+  targetType        RoutingTargetType @map("target_type")
+  /// The event the visitor was sent to (stats by target, and the booking link check).
+  targetEventTypeId String?           @map("target_event_type_id") @db.Uuid
+  tokenHash         String?           @unique @map("token_hash")
+  bookingId         String?           @unique @map("booking_id") @db.Uuid
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  form        RoutingForm  @relation(fields: [formId], references: [id], onDelete: Cascade)
+  matchedRule RoutingRule? @relation(fields: [matchedRuleId], references: [id], onDelete: SetNull)
+  booking     Booking?     @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+
+  @@index([formId, createdAt])
+  @@map("routing_submissions")
+}
+
+/// Phase 13 M6: what a waitlist entry waits for.
+enum WaitlistTarget {
+  SLOT
+  DAY
+
+  @@map("waitlist_target")
+}
+
+enum WaitlistStatus {
+  WAITING
+  OFFERED
+  CLAIMED
+  EXPIRED
+  LEFT
+
+  @@map("waitlist_status")
+}
+
+/// Phase 13 M6: someone waiting for a full time (or any time on a full day) of an event. A freed
+/// time is offered to the first one waiting for 30 minutes (one-on-one: a WAITLIST slot hold;
+/// group: their seat is counted as taken), then to the next.
+model WaitlistEntry {
+  id               String         @id @default(uuid()) @db.Uuid
+  eventTypeId      String         @map("event_type_id") @db.Uuid
+  targetType       WaitlistTarget @map("target_type")
+  slotStartUtc     DateTime?      @map("slot_start_utc") @db.Timestamptz(3)
+  /// DAY targets: the date in `timeZone` (the joiner's zone).
+  dayLocal         String?        @map("day_local") @db.VarChar(10)
+  /// `slot:<ISO instant>` or `day:<YYYY-MM-DD>`: the line positions belong to (and its lock key).
+  targetKey        String         @map("target_key") @db.VarChar(40)
+  /// The meeting length waited for.
+  durationMin      Int            @map("duration_min")
+  timeZone         String         @map("time_zone")
+  email            String         @db.Citext
+  name             String         @db.VarChar(100)
+  position         Int
+  status           WaitlistStatus @default(WAITING)
+  /// The leave link (only its sha256 is stored).
+  leaveTokenHash   String         @unique @map("leave_token_hash")
+  /// The current offer's claim link (sha256); null while waiting.
+  claimTokenHash   String?        @unique @map("claim_token_hash")
+  offeredSlotUtc   DateTime?      @map("offered_slot_utc") @db.Timestamptz(3)
+  offeredAt        DateTime?      @map("offered_at") @db.Timestamptz(3)
+  offerExpiresAt   DateTime?      @map("offer_expires_at") @db.Timestamptz(3)
+  /// The booking a claim made.
+  claimedBookingId String?        @unique @map("claimed_booking_id") @db.Uuid
+  /// 'invitee' | 'owner' | 'system' (LEFT, EXPIRED).
+  endedBy          String?        @map("ended_by")
+  endedAt          DateTime?      @map("ended_at") @db.Timestamptz(3)
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  eventType EventType @relation(fields: [eventTypeId], references: [id], onDelete: Cascade)
+
+  /// Positions are a strict order within a target (joins take max + 1 under a lock).
+  @@unique([eventTypeId, targetKey, position])
+  @@index([eventTypeId, targetType, slotStartUtc, dayLocal, status, position])
+  @@index([status, offerExpiresAt])
+  @@map("waitlist_entries")
 }

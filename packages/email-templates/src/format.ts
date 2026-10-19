@@ -122,3 +122,16 @@ export function formatLocalDate(date: string, locale = DEFAULT_LOCALE): string {
   });
   return tidy(format.format(fromIsoUtc(`${date}T12:00:00Z`)));
 }
+
+/**
+ * Phase 13 M6: what a waitlist entry waits for — `Tue, 6 Oct 2026, 10:00–10:30 (…)`, or for a
+ * day `any time on Tue 6 Oct`.
+ */
+export function waitlistTargetText(
+  target: { type: 'SLOT'; startUtc: string; endUtc: string } | { type: 'DAY'; date: string },
+  timeZone: string,
+): string {
+  return target.type === 'SLOT'
+    ? formatMeetingTime(target.startUtc, target.endUtc, timeZone)
+    : `any time on ${formatLocalDate(target.date)}`;
+}

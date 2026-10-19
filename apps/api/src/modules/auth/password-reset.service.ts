@@ -41,7 +41,8 @@ export function createPasswordResetService({
      */
     async requestReset(email: string): Promise<void> {
       const user = await users.findByEmail(email);
-      if (user === null) return;
+      // Phase 13: a removed co-host cannot reset their way back in.
+      if (user?.deactivatedAt !== null) return;
       await emails.sendPasswordReset(user);
       logger.info({ event: 'auth.reset_requested', userId: user.id }, 'Password reset requested');
     },

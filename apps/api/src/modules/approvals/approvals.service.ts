@@ -18,7 +18,7 @@ import type { BookingServiceDeps } from '../bookings/booking.service';
 import { encryptLinks, newTokens } from '../bookings/links';
 
 export interface ApprovalServiceDeps {
-  bookings: Pick<BookingRepository, 'withHostLock' | 'findApprovalToken'>;
+  bookings: Pick<BookingRepository, 'withHostLock' | 'findApprovalToken' | 'findById'>;
   /** The owner's booking by public uid; throws 404 for anyone else's. */
   owned: (hostId: string, uid: string) => Promise<BookingRecord>;
   cipher: Pick<TokenCipher, 'encrypt'>;
@@ -102,7 +102,11 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
     if (outcome === 'missing') throw new NotFoundError('Booking not found');
     if (outcome === 'decided') throw alreadyDecided();
     await deps.approvalJobs?.cancel(target);
-    await deps.onAvailabilityChange(hostId);
+    // Phase 13 M2: a collective request held every host's time; all of them see the change.
+    const record = await bookings.findById(target.bookingId);
+    for (const userId of new Set([hostId, ...(record?.hostIds ?? [])])) {
+      await deps.onAvailabilityChange(userId);
+    }
     await deps.afterCommit?.();
     if (outcome === 'expired') throw approvalExpired();
   }

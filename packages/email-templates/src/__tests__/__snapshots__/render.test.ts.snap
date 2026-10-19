@@ -1,5 +1,24 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`every registry key > account.co-host-invite matches its reviewed snapshot 1`] = `
+{
+  "subject": "Asha Rao invited you to co-host on Schedulr",
+  "text": "JOIN ASHA RAO ON SCHEDULR
+
+Hi Sam Lee,
+
+Asha Rao invited you to co-host meetings. Set up your account to connect your own calendar and choose when you're available.
+
+Accept invite https://scheduler.example.com/auth/invite/preview-token
+
+This link expires in 7 days. If the button doesn't work, open this address: https://scheduler.example.com/auth/invite/preview-token
+
+If you didn't ask for this, you can ignore this email.
+
+Sent by Schedulr.",
+}
+`;
+
 exports[`every registry key > account.email-change matches its reviewed snapshot 1`] = `
 {
   "subject": "Confirm your new email",
@@ -267,6 +286,29 @@ Want to meet again? Book another time https://scheduler.example.com/asha/intro.
 Sent by Schedulr.
 
 Don't want meeting reminders? Unsubscribe from reminders https://scheduler.example.com/unsubscribe/preview-token",
+}
+`;
+
+exports[`every registry key > booking.host-changed matches its reviewed snapshot 1`] = `
+{
+  "subject": "Moved to Asha Rao: 30-minute intro with Sam Lee",
+  "text": "MOVED TO ASHA RAO
+
+Hi Kim Lee, 30-minute intro with Sam Lee (sam@example.com) is now hosted by Asha Rao. It was removed from your calendar.
+
+30-minute intro
+
+When
+
+Tue, 6 Oct 2026, 10:00–10:30 (India Standard Time)
+
+About
+
+A first chat about the project: goals, timeline and next steps.
+
+View booking https://scheduler.example.com/app/bookings?booking=preview
+
+Sent by Schedulr.",
 }
 `;
 
@@ -619,5 +661,52 @@ exports[`every registry key > raw matches its reviewed snapshot 1`] = `
 {
   "subject": "A pre-rendered message",
   "text": "Rendered elsewhere and passed through unchanged.",
+}
+`;
+
+exports[`every registry key > waitlist.expired matches its reviewed snapshot 1`] = `
+{
+  "subject": "Offer ended: Intro call with Asha Rao",
+  "text": "THE OFFER HAS RUN OUT
+
+Hi Sam Lee, the time we held for you (Tue, 6 Oct 2026, 10:00–10:30 (India Standard Time)) was not claimed in 30 minutes, so it went to the next person waiting.
+
+See other times https://scheduler.example.com/asha/intro
+
+Sent by Schedulr.",
+}
+`;
+
+exports[`every registry key > waitlist.joined matches its reviewed snapshot 1`] = `
+{
+  "subject": "You are on the waitlist: Intro call with Asha Rao",
+  "text": "YOU ARE ON THE WAITLIST
+
+Hi Sam Lee, you are waiting for Intro call with Asha Rao: Tue, 6 Oct 2026, 10:00–10:30 (India Standard Time).
+
+2 people are ahead of you. If a time frees up, we email you a link to claim it within 30 minutes.
+
+Leave the waitlist https://scheduler.example.com/waitlist/leave/Lv8kPq2Rt5Wx9Yz3Ab7Cd1Ef
+
+This link is yours: it takes you off the waitlist.
+
+Sent by Schedulr.",
+}
+`;
+
+exports[`every registry key > waitlist.offer matches its reviewed snapshot 1`] = `
+{
+  "subject": "A time opened up: Intro call with Asha Rao",
+  "text": "A TIME OPENED UP
+
+Hi Sam Lee, a time for Intro call with Asha Rao is free: Tue, 6 Oct 2026, 10:00–10:30 (India Standard Time).
+
+It is held for you until Mon, 5 Oct 2026, 18:00 (India Standard Time).
+
+Claim this time https://scheduler.example.com/w/Cl4mPq2Rt5Wx9Yz3Ab7Cd1Ef
+
+After that it goes to the next person waiting. This link works once.
+
+Sent by Schedulr.",
 }
 `;

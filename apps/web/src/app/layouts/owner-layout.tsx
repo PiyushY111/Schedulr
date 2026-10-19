@@ -12,6 +12,7 @@ import {
   MailWarning,
   Menu,
   Plug,
+  Route,
   Settings,
 } from 'lucide-react';
 import * as React from 'react';
@@ -123,6 +124,8 @@ interface NavItem {
   href: string;
   icon: React.ReactNode;
   adminOnly?: true;
+  /** Phase 13: hidden from co-hosts (the routes redirect them too). */
+  ownerOnly?: true;
 }
 
 /** Grouped by job: the day, then the meetings people book, then the account. */
@@ -130,17 +133,23 @@ const navGroups: { label: string; items: NavItem[] }[] = [
   {
     label: 'Plan',
     items: [
-      { label: 'Dashboard', href: '/app', icon: <LayoutDashboard /> },
-      { label: 'Calendar', href: '/app/calendar', icon: <CalendarDays /> },
+      { label: 'Dashboard', href: '/app', icon: <LayoutDashboard />, ownerOnly: true },
+      { label: 'Calendar', href: '/app/calendar', icon: <CalendarDays />, ownerOnly: true },
       { label: 'Availability', href: '/app/availability', icon: <Clock /> },
     ],
   },
   {
     label: 'Meetings',
     items: [
-      { label: 'Event types', href: '/app/event-types', icon: <CalendarClock /> },
-      { label: 'Bookings', href: '/app/bookings', icon: <CalendarCheck /> },
-      { label: 'Links', href: '/app/links', icon: <Link2 /> },
+      { label: 'Event types', href: '/app/event-types', icon: <CalendarClock />, ownerOnly: true },
+      { label: 'Bookings', href: '/app/bookings', icon: <CalendarCheck />, ownerOnly: true },
+      { label: 'Links', href: '/app/links', icon: <Link2 />, ownerOnly: true },
+      {
+        label: 'Routing forms',
+        href: '/app/routing-forms',
+        icon: <Route />,
+        ownerOnly: true,
+      },
     ],
   },
   {
@@ -163,10 +172,14 @@ function OwnerNav({ label, onNavigate }: { label: string; onNavigate?: () => voi
   const { pathname } = useLocation();
   const { data: me } = useQuery(meQueryOptions);
   const isAdmin = me?.isAdmin === true;
+  const isCoHost = me?.role === 'CO_HOST';
   return (
     <nav aria-label={label} className="space-y-6">
       {navGroups.map((group) => {
-        const items = group.items.filter((item) => isAdmin || item.adminOnly !== true);
+        const items = group.items.filter(
+          (item) => (isAdmin || item.adminOnly !== true) && (!isCoHost || item.ownerOnly !== true),
+        );
+        if (items.length === 0) return null;
         return (
           <div key={group.label} className="space-y-1">
             <p className="px-3 pb-1 text-xs font-semibold text-muted-foreground">{group.label}</p>
@@ -199,16 +212,21 @@ function AccountCard({ me }: { me: Me }) {
       <Avatar src={me.avatarUrl} name={me.name} decorative className="h-9 w-9 text-sm" />
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-semibold">{me.name}</p>
-        <a
-          href={`/${me.username}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex items-center gap-1 truncate text-xs text-muted-foreground hover:text-primary hover:underline"
-        >
-          /{me.username}
-          <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-          <span className="sr-only">(your booking page, opens in a new tab)</span>
-        </a>
+        {me.role === 'CO_HOST' ? (
+          // Phase 13 (D1): co-hosts have no public page.
+          <p className="truncate text-xs text-muted-foreground">Co-host</p>
+        ) : (
+          <a
+            href={`/${me.username}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-1 truncate text-xs text-muted-foreground hover:text-primary hover:underline"
+          >
+            /{me.username}
+            <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span className="sr-only">(your booking page, opens in a new tab)</span>
+          </a>
+        )}
       </div>
     </div>
   );

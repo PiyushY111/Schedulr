@@ -2,10 +2,11 @@ import { GoogleIdentityError } from '@scheduler/integrations';
 import type { GoogleIdentity, GoogleIdentityClient } from '@scheduler/integrations';
 import { displayNameSchema, ErrorCode, timeZoneSchema } from '@scheduler/shared';
 
-import { AppError, NotFoundError, UnauthorizedError } from '../../../lib/errors';
+import { AppError, NotFoundError, UnauthorizedError, ValidationError } from '../../../lib/errors';
 import type { Logger } from '../../../lib/logger';
 import type { AuthContext } from '../../sessions/auth-context';
 import type { CreatedSession, SessionService } from '../../sessions/session.service';
+import type { AcceptInviteService } from '../accept-invite.service';
 import type { AuthRequestContext } from '../auth.service';
 import { UniqueViolationError } from '../user.repository';
 import type { UserRecord, UserRepository } from '../user.repository';
@@ -29,7 +30,13 @@ export type GoogleErrorCode =
   /** Phase 8 M3: linking Google needs a recent sign-in first. */
   | 'reauth_required'
   /** Phase 8 M3: Google re-auth did not prove a fresh sign-in by the linked account. */
-  | 'reauth_failed';
+  | 'reauth_failed'
+  /** Phase 13: the Google account is not the invited address. */
+  | 'invite_email_mismatch'
+  /** Phase 13: the invite is used, revoked or expired. */
+  | 'invite_invalid'
+  /** Phase 13: accepting an invite needs a signed-out browser. */
+  | 'already_signed_in';
 
 /** Google's `auth_time` must be at most this old for a re-auth to count. */
 export const GOOGLE_REAUTH_MAX_AGE_MS = 5 * 60_000;
@@ -37,13 +44,21 @@ export const GOOGLE_REAUTH_MAX_AGE_MS = 5 * 60_000;
 export type GoogleCallbackResult =
   | { kind: 'signed-in'; session: CreatedSession; next: string }
   | { kind: 'linked'; next: string }
-  | { kind: 'failed'; error: GoogleErrorCode; intent: GoogleIntent | undefined };
+  | {
+      kind: 'failed';
+      error: GoogleErrorCode;
+      intent: GoogleIntent | undefined;
+      /** Where to show the error instead of the intent's usual page (the invite page). */
+      page?: string;
+    };
 
 export interface GoogleStartInput {
   intent: GoogleIntent;
   next: string | undefined;
   timeZone: string | undefined;
   auth: AuthContext | undefined;
+  /** Phase 13: required for the invite intent. */
+  inviteToken?: string | undefined;
 }
 
 export interface GoogleCallbackInput {
@@ -68,7 +83,20 @@ export interface GoogleAuthServiceDeps {
   signupOpen?: boolean;
   /** Runs after a Google signup creates the owner (M4: the default schedule). */
   onOwnerCreated?: (user: UserRecord) => Promise<void>;
+  /** Phase 13: co-host invite acceptance (the only way Google creates a co-host). */
+  acceptInvite?: Pick<AcceptInviteService, 'acceptWithGoogle'>;
 }
+
+/** AppError codes from invite acceptance → the codes the web app shows. */
+const INVITE_FAILURES: Readonly<Record<string, GoogleErrorCode>> = {
+  [ErrorCode.INVITE_EMAIL_MISMATCH]: 'invite_email_mismatch',
+  [ErrorCode.INVITE_INVALID]: 'invite_invalid',
+  [ErrorCode.EMAIL_TAKEN]: 'email_exists',
+  [ErrorCode.GOOGLE_ALREADY_LINKED]: 'google_already_linked',
+};
+
+/** The accept page, where invite errors are shown. */
+const invitePage = (token: string) => `/auth/invite/${encodeURIComponent(token)}`;
 
 const failed = (error: GoogleErrorCode, intent?: GoogleIntent): GoogleCallbackResult => ({
   kind: 'failed',
@@ -86,6 +114,7 @@ export function createGoogleAuthService({
   now = () => new Date(),
   signupOpen = true,
   onOwnerCreated = () => Promise.resolve(),
+  acceptInvite,
 }: GoogleAuthServiceDeps) {
   const requireGoogle = () => {
     if (google === undefined) throw new NotFoundError('Google sign-in is not configured');
@@ -130,6 +159,42 @@ export function createGoogleAuthService({
     logger.info({ event: 'auth.signup_google', userId: user.id }, 'Owner signed up with Google');
     await onOwnerCreated(user);
     return signedIn(user, saved, request);
+  }
+
+  /**
+   * Phase 13: never creates a user without a valid invite, and only for the invited address
+   * (checked against the verified Google email inside the claim). Works with sign-up closed.
+   */
+  async function joinByInvite(
+    identity: GoogleIdentity,
+    saved: SavedOAuthState,
+    auth: AuthContext | undefined,
+    request: AuthRequestContext,
+  ): Promise<GoogleCallbackResult> {
+    const token = saved.inviteToken ?? '';
+    const fail = (error: GoogleErrorCode) => ({
+      ...failed(error, 'invite'),
+      page: invitePage(token),
+    });
+    if (acceptInvite === undefined || token === '') return failed('oauth_state', 'invite');
+    if (auth !== undefined) return fail('already_signed_in');
+    const email = identity.email.toLowerCase();
+    const name = displayNameSchema.safeParse(identity.name ?? '');
+    const timeZone = timeZoneSchema.safeParse(saved.timeZone ?? '');
+    try {
+      const { session } = await acceptInvite.acceptWithGoogle(
+        token,
+        { sub: identity.sub, email, name: name.success ? name.data : usernameFromEmail(email) },
+        timeZone.success ? timeZone.data : 'UTC',
+        request,
+      );
+      return { kind: 'signed-in', session, next: saved.next };
+    } catch (error) {
+      const code = error instanceof AppError ? INVITE_FAILURES[error.code] : undefined;
+      if (code === undefined) throw error;
+      logger.info({ event: 'auth.invite_google_refused', reason: code }, 'Google invite refused');
+      return fail(code);
+    }
   }
 
   async function signedIn(user: UserRecord, saved: SavedOAuthState, request: AuthRequestContext) {
@@ -209,10 +274,14 @@ export function createGoogleAuthService({
       next,
       timeZone,
       auth,
+      inviteToken,
     }: GoogleStartInput): Promise<{ url: URL; state: string }> {
       const client = requireGoogle();
       const forOwner = intent === 'link' || intent === 'reauth';
       if (forOwner && auth === undefined) throw new UnauthorizedError();
+      if (intent === 'invite' && (inviteToken === undefined || inviteToken === '')) {
+        throw new ValidationError('The invite token is missing');
+      }
       const request = await client.createAuthorizationRequest({ reauth: intent === 'reauth' });
       await states.save(request.state, {
         codeVerifier: request.codeVerifier,
@@ -221,6 +290,7 @@ export function createGoogleAuthService({
         next: safeNext(next),
         ...(forOwner && auth !== undefined ? { userId: auth.userId } : {}),
         ...(timeZone === undefined ? {} : { timeZone }),
+        ...(intent === 'invite' && inviteToken !== undefined ? { inviteToken } : {}),
       });
       return { url: request.url, state: request.state };
     },
@@ -243,9 +313,12 @@ export function createGoogleAuthService({
       if (saved.intent === 'reauth') {
         return reauthenticate(identity, saved, input.auth, input.request);
       }
+      if (saved.intent === 'invite')
+        return joinByInvite(identity, saved, input.auth, input.request);
 
       const user = await users.findByGoogleSub(identity.sub);
-      if (user === null) return failed('google_not_linked', 'login');
+      // Phase 13: a removed co-host can never sign in again.
+      if (user?.deactivatedAt !== null) return failed('google_not_linked', 'login');
       logger.info({ event: 'auth.login_google', userId: user.id }, 'Logged in with Google');
       return signedIn(user, saved, input.request);
     },

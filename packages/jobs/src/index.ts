@@ -131,3 +131,11 @@ export {
   scheduleApprovalExpiry,
 } from './producers/approvals';
 export type { ApprovalJobsQueueLike, ApprovalTarget } from './producers/approvals';
+export {
+  cancelWaitlistExpiry,
+  enqueueWaitlistJoined,
+  enqueueWaitlistOffer,
+  scheduleWaitlistExpiry,
+  waitlistJobIds,
+} from './producers/waitlist';
+export type { WaitlistJobsQueueLike } from './producers/waitlist';

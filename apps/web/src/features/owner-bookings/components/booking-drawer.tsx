@@ -25,7 +25,7 @@ import { BookedViaLink } from '../../links/components/booked-via-link.tsx';
 import { CancelDialog } from '../../manage/components/cancel-dialog.tsx';
 import { bookingQuery, useCancelOwnerBooking } from '../api/queries.ts';
 import { EMAIL_ISSUE_EXPLANATIONS } from '../email-issue.ts';
-import { answerText, isActive, STATUS_LABELS } from '../lib.ts';
+import { answerText, isActive, laterDatesOf, STATUS_LABELS } from '../lib.ts';
 
 import { AttentionBadge, AttentionBanner } from './attention.tsx';
 import { Attendance, BookingActionsMenu } from './booking-actions.tsx';
@@ -34,7 +34,9 @@ import { BookingHistory } from './booking-history.tsx';
 import { EmailIssueBadge } from './email-issue-badge.tsx';
 import { GroupAttendees } from './group-attendees.tsx';
 import { PrivateNotes } from './private-notes.tsx';
+import { HostRow } from './reassign-host.tsx';
 import { RequestDecision } from './request-decision.tsx';
+import { SeriesDates } from './series-dates.tsx';
 
 interface DrawerProps {
   uid: string | undefined;
@@ -53,7 +55,10 @@ function Details({
   locale,
 }: { booking: BookingDetail } & Pick<DrawerProps, 'zone' | 'hour12' | 'locale'>) {
   const [cancelOpen, setCancelOpen] = React.useState(false);
+  /** Phase 13 M5: cancel this date only, or this one and every later date of its series. */
+  const [cancelScope, setCancelScope] = React.useState<'one' | 'future'>('one');
   const cancel = useCancelOwnerBooking(booking.uid);
+  const later = laterDatesOf(booking);
   const when = describeWhen(booking.startUtc, booking.endUtc, zone, hour12, locale);
   const join = safeHttpUrl(booking.meetingUrl ?? booking.location.href);
   const guests = booking.attendees.filter((attendee) => attendee.isGuest);
@@ -125,6 +130,7 @@ function Details({
             </dd>
           </>
         )}
+        <HostRow booking={booking} />
         <dt className="text-muted-foreground">Location</dt>
         <dd>
           {booking.location.label}
@@ -168,6 +174,9 @@ function Details({
           </ol>
         </section>
       )}
+      {booking.series !== null && (
+        <SeriesDates booking={booking} zone={zone} hour12={hour12} locale={locale} />
+      )}
       <GroupAttendees booking={booking} />
       {booking.singleUseLinkId !== null && <BookedViaLink linkId={booking.singleUseLinkId} />}
       <Attendance booking={booking} />
@@ -180,10 +189,24 @@ function Details({
           variant="outline"
           className="w-full text-destructive"
           onClick={() => {
+            setCancelScope('one');
             setCancelOpen(true);
           }}
         >
-          {group ? 'Cancel the whole session' : 'Cancel booking'}
+          {group ? 'Cancel the whole session' : later > 0 ? 'Cancel this date' : 'Cancel booking'}
+        </Button>
+      )}
+      {isActive(booking.status) && later > 0 && (
+        <Button
+          type="button"
+          variant="outline"
+          className="w-full text-destructive"
+          onClick={() => {
+            setCancelScope('future');
+            setCancelOpen(true);
+          }}
+        >
+          Cancel this and {later} later {later === 1 ? 'date' : 'dates'}
         </Button>
       )}
       <CancelDialog
@@ -191,7 +214,9 @@ function Details({
         title={
           group
             ? `Cancel ${booking.title} for everyone?`
-            : `Cancel the booking with ${booking.invitee.name}?`
+            : cancelScope === 'future'
+              ? `Cancel this and ${String(later)} later ${later === 1 ? 'date' : 'dates'} with ${booking.invitee.name}?`
+              : `Cancel the booking with ${booking.invitee.name}?`
         }
         description={
           group
@@ -205,12 +230,15 @@ function Details({
           if (!open) cancel.reset();
         }}
         onConfirm={(reason) => {
-          cancel.mutate(reason, {
-            onSuccess: () => {
-              setCancelOpen(false);
-              toast.success('Booking cancelled. The invitee has been told.');
+          cancel.mutate(
+            { reason, scope: cancelScope },
+            {
+              onSuccess: () => {
+                setCancelOpen(false);
+                toast.success('Booking cancelled. The invitee has been told.');
+              },
             },
-          });
+          );
         }}
       />
     </div>

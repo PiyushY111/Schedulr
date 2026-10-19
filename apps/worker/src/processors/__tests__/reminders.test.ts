@@ -19,6 +19,7 @@ import type { EmailQueueLike, RemindersQueueLike } from '@scheduler/jobs';
 import {
   createAttendee,
   createBooking,
+  createCoHost,
   createEventType,
   createOwner,
   flushTestRedis,
@@ -173,6 +174,30 @@ describe('send-reminder', () => {
       replyTo: 'alice@example.com',
       subject: 'Reminder: Intro in 24 hours',
     });
+  });
+
+  it('reminds every host of a collective booking, each as their own email (Phase 13)', async () => {
+    const row = await booking();
+    const { user: coHost } = await createCoHost(prisma, ownerId, { email: 'kim@example.com' });
+    await prisma.bookingHost.create({
+      data: {
+        bookingId: row.id,
+        userId: coHost.id,
+        role: 'HOST',
+        startUtc: row.startUtc,
+        endUtc: row.endUtc,
+        active: true,
+      },
+    });
+    const job = await reminderJob(row, 'owner', 1440);
+
+    await processor()(job, context());
+
+    const messages = await prisma.emailMessage.findMany({ orderBy: { toEmail: 'asc' } });
+    expect(messages.map((message) => message.toEmail).sort()).toEqual(
+      [ownerEmail, 'kim@example.com'].sort(),
+    );
+    expect(new Set(messages.map((message) => message.dedupeKey)).size).toBe(2);
   });
 
   it('a stale job (the booking moved) sends nothing and its row is CANCELLED', async () => {

@@ -6,6 +6,7 @@ import type {
   CancelRequest,
   ManageView,
   RescheduleRequest,
+  SeriesCancel,
 } from '@scheduler/shared';
 
 import { apiClient } from '../../lib/api-client.ts';
@@ -31,6 +32,18 @@ export function useCancelBooking(token: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: CancelRequest) => apiClient.post<ManageView>(`${base(token)}/cancel`, body),
+    onSuccess: (view) => {
+      queryClient.setQueryData(manageQuery(token).queryKey, view);
+    },
+  });
+}
+
+/** Phase 13 M5: cancel one date of the series (by uid), or every later one. */
+export function useCancelSeries(token: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: SeriesCancel) =>
+      apiClient.post<ManageView>(`${base(token)}/series/cancel`, body),
     onSuccess: (view) => {
       queryClient.setQueryData(manageQuery(token).queryKey, view);
     },

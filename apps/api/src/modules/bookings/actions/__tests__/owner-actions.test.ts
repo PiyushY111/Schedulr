@@ -163,6 +163,18 @@ describe('edit location', () => {
       }),
     ).rejects.toBeInstanceOf(ConflictError);
   });
+
+  it('refuses one date of a series (its dates share one Google event)', async () => {
+    const { deps, tx } = fakeDeps(record({ seriesId: 'series-1', occurrenceIndex: 2 }));
+
+    await expect(
+      createEditLocation({ ...deps, meetReady })(HOST, 'uid-1', {
+        location: { kind: 'in_person', address: '1 Main St' },
+        notify: true,
+      }),
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(tx.changeLocation).not.toHaveBeenCalled();
+  });
 });
 
 describe('resend confirmation', () => {

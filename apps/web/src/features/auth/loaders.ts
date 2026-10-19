@@ -37,6 +37,18 @@ export const signupLoader = (queryClient: QueryClient) => async () => {
   return null;
 };
 
+/** Phase 13: where a co-host lands; every owner-only page sends them here. */
+export const CO_HOST_HOME = '/app/availability';
+
+/**
+ * Phase 13 M0: owner-only pages (event types, links, team…). Co-hosts go to their availability;
+ * the server answers 403 anyway, this only keeps them off pages they cannot use.
+ */
+export const requireOwnerRoleLoader = (queryClient: QueryClient) => async () => {
+  const me = await queryClient.query(meQueryOptions);
+  return me?.role === 'CO_HOST' ? redirect(CO_HOST_HOME) : null;
+};
+
 /** `/app/email/*` (multi-user): the delivery log is the operator's; others go to the dashboard. */
 export const requireAdminLoader = (queryClient: QueryClient) => async () => {
   const me = await queryClient.query(meQueryOptions);

@@ -15,9 +15,15 @@ export const PUBLIC_ROUTES = new Set([
   'POST /auth/verify-email',
   'POST /auth/password/forgot',
   'POST /auth/password/reset',
+  // Phase 13 M0: the co-host invite page and acceptance (the token is the credential).
+  'GET /auth/invites/:token',
+  'POST /auth/invites/:token/accept',
   // Google sign-in (M6): the single-use state + state cookie protect the callback.
   'GET /auth/google/start',
   'GET /auth/google/callback',
+  // Phase 13 M4: a routing form's fields (never its rules), and submitting answers.
+  'GET /public/routing/:username/:formSlug',
+  'POST /public/routing/:username/:formSlug',
   // Public profile (M8): public fields only, via toPublicProfile.
   'GET /public/users/:username',
   // Avatars: stored, re-encoded images only; the id is random and checked; rate limited per IP.
@@ -30,12 +36,22 @@ export const PUBLIC_ROUTES = new Set([
   'POST /public/holds',
   // Booking (Phase 6 M4): anyone may book; Idempotency-Key and a per-IP limit guard it.
   'POST /public/bookings/:username/:eventSlug',
+  // Phase 13 M5: which dates of a series are free (read-only), rate limited per IP.
+  'POST /public/series/:username/:eventSlug/preview',
+  // Phase 13 M6: joining a waitlist (bot check, per-IP limit); its leave and claim links carry
+  // the token in the path (reads never change anything).
+  'POST /public/waitlist/:username/:eventSlug',
+  'GET /public/waitlist/leave/:token',
+  'POST /public/waitlist/leave/:token',
+  'GET /public/w/:token',
   // The invitee's calendar file (M6): the ICS token in the query is the credential.
   'GET /public/bookings/:uid/ics',
   // The invitee's manage link (M7): the token in the path is the credential.
   'GET /public/manage/:token',
   'POST /public/manage/:token/reschedule',
   'POST /public/manage/:token/cancel',
+  // Phase 13 M5: cancel one date of the series, or every later one (same token as above).
+  'POST /public/manage/:token/series/cancel',
   // Reschedule slots (Phase 11): the manage token is the credential; works for hidden events.
   'GET /public/manage/:token/slots',
   'DELETE /public/holds/:holdId',

@@ -14,6 +14,10 @@ export interface JoinRequest {
   session: NewSession;
   attendee: NewAttendee;
   actor: 'invitee' | 'owner';
+  /** Phase 13 M6: live waitlist offers hold seats until `now` passes their window. */
+  now: EpochMs;
+  /** Phase 13 M6: joining through this entry's offer (its own held seat is theirs). */
+  waitlistEntryId?: string | undefined;
 }
 
 export interface Joined {
@@ -38,7 +42,14 @@ export async function joinGroupSession(
   check: () => Promise<SlotCheck>,
 ): Promise<Joined> {
   const existing = await tx.group.lockSession(request.eventTypeId, request.start);
-  if (existing !== null && existing.seatsTaken >= existing.seatLimit) throw new SeatsFullError();
+  const offered = await tx.waitlist.offeredSeats(
+    request.eventTypeId,
+    request.start,
+    request.now,
+    request.waitlistEntryId,
+  );
+  const seatLimit = existing?.seatLimit ?? request.session.seatLimit;
+  if ((existing?.seatsTaken ?? 0) + offered >= seatLimit) throw new SeatsFullError();
   const outcome = await check();
   if (outcome !== 'ok') throw refusalFor(outcome);
   const bookingId = existing?.id ?? (await tx.group.insertSession(request.session)).id;

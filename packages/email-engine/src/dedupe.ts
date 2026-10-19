@@ -1,6 +1,7 @@
 /**
  * Who a booking email is for: the invitee, the owner, or a guest (`guest:<email>`). Phase 12: one
  * group attendee (`attendee:<id>`), or the owner about one of them (`owner:<attendee id>`).
+ * Phase 13: a collective co-host's own copy (`owner:h<user id>`); a round-robin host by address.
  */
 export type DedupeAudience =
   'invitee' | 'owner' | `guest:${string}` | `attendee:${string}` | `owner:${string}`;
@@ -30,6 +31,9 @@ export const bookingDedupeKey = {
   /** Phase 10 M3: a location change, once per ICS sequence. */
   detailsUpdated: (bookingId: string, sequence: number, audience: DedupeAudience) =>
     `booking:${bookingId}:details:${String(sequence)}:${audience}`,
+  /** Phase 13 M3: a round-robin reassignment, once per ICS sequence and recipient. */
+  reassigned: (bookingId: string, sequence: number, audience: DedupeAudience) =>
+    `booking:${bookingId}:reassigned:${String(sequence)}:${audience}`,
   /** Phase 10 M3: the owner's n-th "Resend confirmation" (each resend is a new email). */
   resend: (bookingId: string, audience: DedupeAudience, n: number) =>
     `resend:${bookingId}:${audience}:${String(n)}`,

@@ -83,6 +83,12 @@ const epochMs = z.int().nonnegative();
 /** Everything the Google event must look like for one booking version (decision D6). */
 export const calendarWriteSnapshotSchema = z.strictObject({
   bookingId: z.uuid(),
+  /**
+   * Phase 13 M5: the event is a series' (one Google event for every date, D6): its id derives
+   * from the series, `version` is the series' and the result is recorded on the series.
+   * `bookingId` is then the series' first date.
+   */
+  seriesId: z.uuid().optional(),
   version: z.int().min(1),
   userId: z.uuid(),
   /** Written before deterministic ids existed: also search by the private property. */
@@ -99,6 +105,8 @@ export const calendarWriteSnapshotSchema = z.strictObject({
         .max(50),
       location: z.string().max(1024).nullable(),
       conference: z.enum(['google_meet']).nullable(),
+      /** Phase 13 M5: RFC 5545 lines (`RRULE:…`, `EXDATE:…`) of a recurring series' event. */
+      recurrence: z.array(z.string().min(1).max(200)).max(30).optional(),
     })
     .refine((event) => event.end > event.start, {
       path: ['end'],
@@ -108,6 +116,8 @@ export const calendarWriteSnapshotSchema = z.strictObject({
 
 export const cancelEventSchema = z.strictObject({
   bookingId: z.uuid(),
+  /** Phase 13 M5: cancel the series' event (see the snapshot). */
+  seriesId: z.uuid().optional(),
   version: z.int().min(1),
   userId: z.uuid(),
   /** Defaults to the owner's `googleSendsInvites` setting. */
@@ -116,6 +126,8 @@ export const cancelEventSchema = z.strictObject({
 
 export const ensureMeetLinkSchema = z.strictObject({
   bookingId: z.uuid(),
+  /** Phase 13 M5: the link of a series' event (recorded on the series). */
+  seriesId: z.uuid().optional(),
   version: z.int().min(1),
   userId: z.uuid(),
   calendarExternalId: z.string().min(1),

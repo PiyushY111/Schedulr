@@ -42,8 +42,58 @@ describe('every registry key', () => {
   });
 });
 
+describe('waitlist emails (Phase 13 M6)', () => {
+  it('say where the person is in line, or that they are first', async () => {
+    const third = await renderTemplate('waitlist.joined', fixtures['waitlist.joined']);
+    const first = await renderTemplate('waitlist.joined', {
+      ...fixtures['waitlist.joined'],
+      position: 1,
+      target: { type: 'DAY', date: '2026-10-06' },
+    });
+
+    expect(third.text).toContain('2 people are ahead of you');
+    expect(first.text).toContain('You are first in line');
+    expect(first.text).toMatch(/any time on Tue 6\s+Oct/);
+  });
+
+  it('give the claim link and the deadline in the reader’s zone', async () => {
+    const { text, subject } = await renderTemplate('waitlist.offer', fixtures['waitlist.offer']);
+
+    expect(subject).toBe('A time opened up: Intro call with Asha Rao');
+    expect(text).toContain(fixtures['waitlist.offer'].claimUrl);
+    expect(text).toMatch(/18:00\s+\(India\s+Standard\s+Time\)/);
+  });
+});
+
 describe('booking emails', () => {
   const confirmed = fixtures['booking.confirmed.invitee'];
+
+  it('list a series’ dates, each in the reader’s zone, and say so in the subject', async () => {
+    const series = {
+      frequency: 'WEEKLY' as const,
+      occurrences: [
+        { startUtc: '2026-10-06T04:30:00Z', endUtc: '2026-10-06T05:00:00Z' },
+        { startUtc: '2026-10-13T04:30:00Z', endUtc: '2026-10-13T05:00:00Z' },
+      ],
+    };
+
+    const { subject, text } = await renderTemplate('booking.confirmed.invitee', {
+      ...confirmed,
+      series,
+    });
+    const cancelled = await renderTemplate('booking.cancelled', {
+      ...fixtures['booking.cancelled'],
+      series,
+    });
+
+    expect(subject).toBe(
+      `${(await renderTemplate('booking.confirmed.invitee', confirmed)).subject} (2 weekly meetings)`,
+    );
+    expect(text).toContain('Weekly · 2 meetings');
+    expect(text).toContain('Tue, 13 Oct 2026');
+    expect(cancelled.subject).toMatch(/\(2 weekly meetings\)$/);
+    expect(cancelled.text).toContain('Tue, 6 Oct 2026');
+  });
 
   it('stay under budget with a 2,000-character description', async () => {
     const { html } = await renderTemplate('booking.confirmed.invitee', {

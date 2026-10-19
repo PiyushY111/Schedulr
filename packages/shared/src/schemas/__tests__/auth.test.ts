@@ -92,6 +92,7 @@ describe('meSchema', () => {
       hasPassword: true,
       googleLinked: false,
       isAdmin: false,
+      role: 'OWNER',
     };
 
     expect(meSchema.parse(me)).toEqual(me);

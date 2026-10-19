@@ -66,6 +66,10 @@ export interface PublicEventPage {
     seats: EventSettings['seats'];
     /** Phase 12 M2: bookings are requests the host confirms. */
     requiresApproval: boolean;
+    /** Phase 13 M5: whether (and how) the invitee may book a series. */
+    recurring: EventSettings['recurring'];
+    /** Phase 13 M6: full times (and days) can be waited for. */
+    waitlist: boolean;
   };
   /** Phase 9 M6: set while today (owner-local) is inside a vacation; the page shows a banner. */
   vacation: PublicVacation | null;

@@ -44,6 +44,19 @@ const meetingFields = {
   description: z.string().max(5000).optional(),
   hostAvatarUrl: imageUrlSchema.optional(),
   icsUrl: linkSchema.optional(),
+  /**
+   * Phase 13 M5: the email is about these dates of a recurring series (a booked series, or the
+   * dates an "all future" cancellation took away); the card lists them.
+   */
+  series: z
+    .strictObject({
+      frequency: z.enum(['WEEKLY', 'BIWEEKLY']),
+      occurrences: z
+        .array(z.strictObject({ startUtc: instantSchema, endUtc: instantSchema }))
+        .min(1)
+        .max(24),
+    })
+    .optional(),
 };
 
 /** RFC 3339 instant → epoch ms, or NaN (the field's own schema reports the format error). */
@@ -113,6 +126,15 @@ export const bookingCancelledSchema = z.discriminatedUnion('audience', [
   meeting({ audience: z.literal('invitee'), rebookUrl: linkSchema.optional(), ...cancelFields }),
   meeting({ ...ownerFields, ...cancelFields }),
 ]);
+
+/**
+ * Phase 13 M3: to the host a round-robin booking was taken from. `hostName` is the new host;
+ * `previousHostName` is the reader.
+ */
+export const bookingHostChangedSchema = meeting({
+  ...ownerFields,
+  previousHostName: nameSchema,
+});
 
 const reminderFields = {
   /** `in 1 hour` (see describeLeadTime). */
@@ -193,6 +215,11 @@ export const accountVerifyEmailSchema = z.strictObject(actionFields);
 export const accountResetPasswordSchema = z.strictObject(actionFields);
 export const accountEmailChangeSchema = z.strictObject({ ...actionFields, newEmail: z.email() });
 export const accountPasswordChangedSchema = z.strictObject({ name: nameSchema });
+/** Phase 13 M0: an owner invited this person to co-host. */
+export const accountCoHostInviteSchema = z.strictObject({
+  ...actionFields,
+  inviterName: nameSchema,
+});
 export const accountEmailChangedNoticeSchema = z.strictObject({
   name: nameSchema,
   newEmail: z.email(),
@@ -318,6 +345,7 @@ export type BookingConfirmedInviteeData = z.output<typeof bookingConfirmedInvite
 export type BookingConfirmedOwnerData = z.output<typeof bookingConfirmedOwnerSchema>;
 export type BookingRescheduledData = z.output<typeof bookingRescheduledSchema>;
 export type BookingCancelledData = z.output<typeof bookingCancelledSchema>;
+export type BookingHostChangedData = z.output<typeof bookingHostChangedSchema>;
 export type BookingNeedsAttentionData = z.output<typeof bookingNeedsAttentionSchema>;
 export type BookingReminderData = z.output<typeof bookingReminderSchema>;
 export type BookingFollowUpData = z.output<typeof bookingFollowUpSchema>;
@@ -328,8 +356,51 @@ export type BookingRequestDeclinedData = z.output<typeof bookingRequestDeclinedS
 export type AccountActionData = z.output<typeof accountVerifyEmailSchema>;
 export type AccountEmailChangeData = z.output<typeof accountEmailChangeSchema>;
 export type AccountNoticeData = z.output<typeof accountPasswordChangedSchema>;
+export type AccountCoHostInviteData = z.output<typeof accountCoHostInviteSchema>;
 export type AccountEmailChangedNoticeData = z.output<typeof accountEmailChangedNoticeSchema>;
 export type AccountHolidaysReviewData = z.output<typeof accountHolidaysReviewSchema>;
+/** Phase 13 M6: what a waitlist entry waits for, as the email shows it. */
+const waitlistTargetSchema = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('SLOT'), startUtc: instantSchema, endUtc: instantSchema }),
+  z.strictObject({ type: z.literal('DAY'), date: z.iso.date() }),
+]);
+
+const waitlistFields = {
+  name: nameSchema,
+  eventTitle: z.string().trim().min(1).max(200),
+  hostName: nameSchema,
+  recipientTimeZone: zoneSchema,
+};
+
+/** Phase 13 M6: on the waitlist, at this place in the line; the leave link. */
+export const waitlistJoinedSchema = z.strictObject({
+  ...waitlistFields,
+  target: waitlistTargetSchema,
+  position: z.int().min(1),
+  leaveUrl: linkSchema,
+});
+
+/** Phase 13 M6: a time freed up: claim it before `expiresAt`. */
+export const waitlistOfferSchema = z
+  .strictObject({
+    ...waitlistFields,
+    startUtc: instantSchema,
+    endUtc: instantSchema,
+    expiresAt: instantSchema,
+    claimUrl: linkSchema,
+  })
+  .refine(endsAfterStart, { message: 'endUtc must be after startUtc', path: ['endUtc'] });
+
+/** Phase 13 M6: the claim window passed; the time went to the next person. */
+export const waitlistExpiredSchema = z
+  .strictObject({
+    ...waitlistFields,
+    startUtc: instantSchema,
+    endUtc: instantSchema,
+    rebookUrl: linkSchema,
+  })
+  .refine(endsAfterStart, { message: 'endUtc must be after startUtc', path: ['endUtc'] });
+
 export type PollInviteData = z.output<typeof pollInviteSchema>;
 export type PollVoteReceiptData = z.output<typeof pollVoteReceiptSchema>;
 export type PollCancelledData = z.output<typeof pollCancelledSchema>;
@@ -341,3 +412,6 @@ export type DigestMeeting = z.output<typeof digestMeetingSchema>;
 export type DigestAgendaData = z.output<typeof digestAgendaSchema>;
 export type DigestWeeklyData = z.output<typeof digestWeeklySchema>;
 export type AlertDeliveryData = z.output<typeof alertDeliverySchema>;
+export type WaitlistJoinedData = z.output<typeof waitlistJoinedSchema>;
+export type WaitlistOfferData = z.output<typeof waitlistOfferSchema>;
+export type WaitlistExpiredData = z.output<typeof waitlistExpiredSchema>;

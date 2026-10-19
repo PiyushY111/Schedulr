@@ -9,6 +9,7 @@ import { parseStoredRule } from '@scheduler/shared';
 import type { Database } from '../../lib/db';
 import { translateDbError } from '../../lib/db-errors';
 import type { Logger } from '../../lib/logger';
+import { hostedBy } from '../bookings/booking-hosts.repository';
 import { snapshotOf } from '../bookings/booking.repository';
 import type { LocationSnapshot } from '../bookings/booking.repository';
 
@@ -198,7 +199,7 @@ export function createOwnerCalendarRepository(prisma: Database, logger?: Logger)
     async bookingsIn(ownerId: string, range: Interval): Promise<CalendarBookingRow[]> {
       const rows = await prisma.booking.findMany({
         where: {
-          hostId: ownerId,
+          ...hostedBy(ownerId),
           status: { in: [...ACTIVE_STATUSES] },
           startUtc: { lt: toDbInstant(range.end) },
           endUtc: { gt: toDbInstant(range.start) },

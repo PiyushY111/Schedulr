@@ -101,6 +101,8 @@ export const meSchema = z.strictObject({
   googleLinked: z.boolean(),
   /** Multi-user: the operator (sees the Email section). */
   isAdmin: z.boolean(),
+  /** Phase 13: a CO_HOST manages only their own calendars and availability. */
+  role: z.enum(['OWNER', 'CO_HOST']),
 });
 
 export type SignupInput = z.infer<typeof signupSchema>;

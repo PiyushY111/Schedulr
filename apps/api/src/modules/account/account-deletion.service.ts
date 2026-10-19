@@ -10,6 +10,7 @@ import type { OAuthService } from '../integrations/oauth.service';
 import type { IntegrationsRepository } from '../integrations/repository';
 import type { AuthContext } from '../sessions/auth-context';
 import type { SessionService } from '../sessions/session.service';
+import type { TeamRepository } from '../team/team.repository';
 
 import type { AccountDeletionRepository } from './account-deletion.repository';
 
@@ -20,6 +21,8 @@ export interface AccountDeletionDeps {
   integrations: Pick<IntegrationsRepository, 'listConnections'>;
   calendarOAuth: Pick<OAuthService, 'disconnect'>;
   avatars: Pick<AvatarService, 'discard'>;
+  /** Phase 13: an owner's co-hosts are other people's accounts; they are never deleted here. */
+  team: Pick<TeamRepository, 'countActiveCoHosts'>;
   clock: Clock;
   logger: Logger;
 }
@@ -36,6 +39,7 @@ export function createAccountDeletionService({
   integrations,
   calendarOAuth,
   avatars,
+  team,
   clock,
   logger,
 }: AccountDeletionDeps) {
@@ -60,6 +64,16 @@ export function createAccountDeletionService({
           409,
           'Cancel your upcoming bookings before deleting your account',
           { details: { upcoming } },
+        );
+      }
+
+      const coHosts = await team.countActiveCoHosts(user.id);
+      if (coHosts > 0) {
+        throw new AppError(
+          ErrorCode.ACCOUNT_HAS_TEAM_MEMBERS,
+          409,
+          'Remove your co-hosts before deleting your account',
+          { details: { coHosts } },
         );
       }
 

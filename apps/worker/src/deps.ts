@@ -25,9 +25,11 @@ import {
   enqueueCalendarUpsert,
   enqueueEnsureMeetLink,
   enqueuePush,
+  enqueueWaitlistOffer,
   QUEUE_NAMES,
   QueueName,
   schedulePollJobs,
+  scheduleWaitlistExpiry,
   waitForRedis,
   WORKER_QUEUE_NAMES,
 } from '@scheduler/jobs';
@@ -36,6 +38,7 @@ import type {
   NotificationsQueueLike,
   PollJobsQueueLike,
   RemindersQueueLike,
+  WaitlistJobsQueueLike,
 } from '@scheduler/jobs';
 import { createTokenCipher, parseKeyring } from '@scheduler/shared/crypto';
 import type { WorkerEnv } from '@scheduler/shared/env';
@@ -90,6 +93,8 @@ import type { PushSender } from './processors/push/processor';
 import { createPushRepository } from './processors/push/push.repository';
 import { createPushSink } from './processors/push/sink';
 import { createWebPushSender } from './processors/push/web-push-sender';
+import { createWaitlistJobs } from './processors/waitlist/waitlist';
+import { createWaitlistJobsRepository } from './processors/waitlist/waitlist.repository';
 import {
   registerCalendarSchedulers,
   registerEmailSweeper,
@@ -171,6 +176,8 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
     if (queue === undefined) throw new Error(`${name} queue not initialized`);
     return queue as unknown as { readonly name: N; add: Queue['add'] };
   };
+  // Phase 13 M6: offers, expiries and the sweep run on the maintenance queue.
+  const waitlistQueue = queueFor(QueueName.MAINTENANCE) as unknown as WaitlistJobsQueueLike;
   // Phase 7: mail is stored through the engine here and delivered by apps/mailer.
   const emailStore = createPrismaEmailStore(prisma);
   const deliveryQueue = createEmailQueue(
@@ -327,6 +334,17 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
     }),
     [QueueName.MAINTENANCE]: createMaintenanceProcessor(redisProducer, {
       approvals: createApprovalJobs({ repository: createApprovalsRepository(prisma), clock }),
+      waitlist: createWaitlistJobs({
+        repository: createWaitlistJobsRepository(prisma),
+        sendEmail,
+        cipher,
+        invalidate: (ownerId) => invalidateAvailability(redisProducer, ownerId),
+        scheduleExpiry: (entryId, expiresAt) =>
+          scheduleWaitlistExpiry(waitlistQueue, entryId, expiresAt, clock.now()),
+        clock,
+        webUrl: env.WEB_PUBLIC_URL,
+        logger,
+      }),
       holidaysYearly: createHolidaysYearly({
         ...holidaysRepository,
         provider: createDateHolidaysProvider(),
@@ -407,6 +425,7 @@ export function buildWorkerDeps(env: WorkerEnv): WorkerRuntimeDeps {
         invalidate: (hostId, eventId) =>
           enqueueAvailabilityInvalidate(queueFor(QueueName.MAINTENANCE), hostId, eventId),
         push: pushSink,
+        waitlist: (offer) => enqueueWaitlistOffer(waitlistQueue, offer, clock.now()),
         reminders: (effect) => {
           switch (effect.action) {
             case 'schedule':

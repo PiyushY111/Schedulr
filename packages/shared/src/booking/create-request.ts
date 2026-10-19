@@ -4,6 +4,8 @@ import { timeZoneSchema } from '../schemas/auth';
 
 import { buildBookingSchema, E164 } from './build-booking-schema';
 import type { BuildBookingSchemaInput } from './build-booking-schema';
+import { recurrenceRequestSchema } from './series';
+import type { SeriesView } from './series';
 
 /** One key per booking attempt (a UUID, reused on network retries). */
 export const IDEMPOTENCY_KEY_HEADER = 'Idempotency-Key';
@@ -94,6 +96,13 @@ export function bookingRequestSchemaFor(input: BookingRequestInput) {
     holdId: z.uuid('Send the hold id you were given').optional(),
     /** Phase 10 M3 (D2): booked from the owner's "please pick a new time" email. */
     rescheduleRequestToken: z.string().min(20).max(100).optional(),
+    /**
+     * Phase 13 M4: the opaque `rs` token of a routed booking link. Any string is accepted: an
+     * unknown or tampered one links nothing, it never refuses the booking.
+     */
+    routingToken: z.string().max(200).optional(),
+    /** Phase 13 M5: book the same time weekly or every other week (all dates or none). */
+    recurrence: recurrenceRequestSchema.optional(),
     form: buildBookingSchema(input),
   });
 }
@@ -139,6 +148,8 @@ export interface BookingConfirmation {
   manageUrl: string | null;
   icsUrl: string | null;
   redirectUrl: string | null;
+  /** Phase 13 M5: every date of a booked series (the fields above are its first). */
+  series?: { freq: SeriesView['freq']; occurrences: { startUtc: string; endUtc: string }[] };
 }
 
 export type PolicyRule = 'not_active' | 'started' | 'notice' | 'max_reschedules';
@@ -168,4 +179,6 @@ export interface ManageView {
   canCancel: boolean;
   rescheduleBlockedBy: PolicyRule | null;
   cancelBlockedBy: PolicyRule | null;
+  /** Phase 13 M5: the series this booking belongs to (null: a single booking). */
+  series: SeriesView | null;
 }

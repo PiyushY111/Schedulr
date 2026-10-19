@@ -37,6 +37,8 @@ const SETTINGS: EventSettings = {
   followUp: { enabled: false, offsetMin: 60, feedback: { mode: 'BUILTIN' } },
   seats: null,
   approval: { required: false, expiryHours: 24 },
+  recurring: { enabled: false, allowedFreqs: ['WEEKLY'], maxCount: 6 },
+  waitlist: { enabled: false, maxEntries: 20 },
 };
 
 const EVENT: SlotEventType = {
@@ -46,6 +48,8 @@ const EVENT: SlotEventType = {
   defaultDuration: 60,
   weekStart: 'MONDAY',
   secret: false,
+  kind: 'ONE_ON_ONE',
+  hosts: ['owner-1'],
   settings: toSettingsRow(SETTINGS),
 };
 
@@ -78,6 +82,7 @@ function repository(rules: GlobalRule[] = []): SlotsRepository {
     findRuleSettings: vi.fn(() => Promise.resolve(settings)),
     findDefaultEventType: vi.fn(() => Promise.resolve(EVENT)),
     findActiveHolds: vi.fn(() => Promise.resolve([])),
+    findOfferedSeats: vi.fn(() => Promise.resolve([])),
   };
 }
 
@@ -194,7 +199,10 @@ describe('single-use link scope (Phase 11 M2)', () => {
 
     await service(repository(), cache).linkSlots(EVENT, scope(), query('2026-10-05', '2026-10-05'));
 
-    expect(lookup).toHaveBeenCalledWith(expect.objectContaining({ variant: 'link:link-1' }));
+    expect(lookup).toHaveBeenCalledWith(
+      expect.objectContaining({ variant: 'link:link-1' }),
+      undefined,
+    );
     expect(store).toHaveBeenCalledTimes(1);
   });
 

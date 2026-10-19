@@ -22,6 +22,8 @@ export function useBookingPaths() {
   return {
     event: (username: string, slug: string) => `${prefix}/${username}/${slug}`,
     book: (username: string, slug: string) => `${prefix}/${username}/${slug}/book`,
+    /** Phase 13 M6: joining the waitlist of a full time or day. */
+    waitlist: (username: string, slug: string) => `${prefix}/${username}/${slug}/waitlist`,
     confirmed: (uid: string) => `${prefix}/booking/${encodeURIComponent(uid)}/confirmed`,
   };
 }

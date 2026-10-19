@@ -15,6 +15,7 @@ const EVENT_FIELDS = {
   color: true,
   locations: true,
   visibility: true,
+  kind: true,
 } as const satisfies Prisma.EventTypeSelect;
 
 const LIVE = { active: true, deletedAt: null } as const;

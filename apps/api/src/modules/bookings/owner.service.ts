@@ -17,10 +17,14 @@ import { decodeCursor, encodeCursor } from './cursor';
 import { listFilterOf, sortKeyOf } from './list-filter';
 import type { ManageService } from './manage.service';
 import type { BookingEmailRow, OwnerBookingRepository, OwnerBookingRow } from './owner.repository';
+import { seriesViewOf } from './recurring/series-view';
+import type { SeriesRepository } from './recurring/series.repository';
 
 export interface OwnerBookingServiceDeps {
   repository: OwnerBookingRepository;
-  manage: Pick<ManageService, 'cancelBooking' | 'cancelAttendee'>;
+  manage: Pick<ManageService, 'cancelBooking' | 'cancelAttendee' | 'cancelFuture'>;
+  /** Phase 13 M5: the series a booking belongs to (the drawer lists its dates). */
+  series: Pick<SeriesRepository, 'find'>;
   clock: Clock;
   /** Wakes the outbox relay after a "keep" (the scheduled relay is the safety net). */
   afterCommit?: () => Promise<void>;
@@ -116,13 +120,15 @@ function emailOf(row: BookingEmailRow): BookingEmailView {
 export function createOwnerBookingService({
   repository,
   manage,
+  series,
   clock,
   afterCommit,
 }: OwnerBookingServiceDeps) {
   async function detailOf(row: OwnerBookingRow): Promise<BookingDetail> {
-    const [chain, emails] = await Promise.all([
+    const [chain, emails, seriesRecord] = await Promise.all([
       repository.chainOf(row.icsUid),
       repository.emailsOf(row.icsUid),
+      row.seriesId === null ? null : series.find(row.seriesId),
     ]);
     return {
       ...itemOf(row),
@@ -151,6 +157,14 @@ export function createOwnerBookingService({
       })),
       history: chain.history.map((event) => ({ ...event, at: toIsoUtc(event.at) })),
       emails: emails.map(emailOf),
+      host: { userId: row.hostId, name: row.hostName },
+      // Phase 13 M5: a series keeps one organizer for every date (not reassigned one by one).
+      reassignable:
+        row.eventKind === 'ROUND_ROBIN' &&
+        row.seriesId === null &&
+        (row.status === 'CONFIRMED' || row.status === 'PENDING') &&
+        row.end > clock.now(),
+      series: seriesRecord === null ? null : seriesViewOf(seriesRecord, clock.now()),
     };
   }
 
@@ -187,10 +201,28 @@ export function createOwnerBookingService({
     detail: async (hostId: string, uid: string): Promise<BookingDetail> =>
       detailOf(await owned(hostId, uid)),
 
-    /** The owner may cancel any active booking, whatever the invitee policy says. */
-    async cancel(hostId: string, uid: string, reason: string | null): Promise<BookingDetail> {
+    /**
+     * The owner may cancel any active booking, whatever the invitee policy says. Phase 13 M5:
+     * `future` cancels this date of a series and every later one.
+     */
+    async cancel(
+      hostId: string,
+      uid: string,
+      reason: string | null,
+      scope: 'one' | 'future' = 'one',
+    ): Promise<BookingDetail> {
       const row = await owned(hostId, uid);
-      await manage.cancelBooking(row.id, { by: 'owner', reason, hostId });
+      if (scope === 'future' && row.seriesId !== null) {
+        await manage.cancelFuture({
+          seriesId: row.seriesId,
+          from: row.start,
+          by: 'owner',
+          reason,
+          hostIds: [hostId, ...row.hostIds],
+        });
+      } else {
+        await manage.cancelBooking(row.id, { by: 'owner', reason, hostId });
+      }
       // Phase 9 M3: cancelling answers a needs-attention flag too.
       if (row.attention !== null) await repository.clearAttention(row.id);
       return detailOf(await owned(hostId, uid));

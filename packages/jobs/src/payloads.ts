@@ -35,6 +35,8 @@ export const AUTH_EMAIL_KINDS = [
   'email-change',
   'password-changed',
   'email-changed-notice',
+  /** Phase 13 M0: an owner invites a co-host (7-day link to /auth/invite/<token>). */
+  'co-host-invite',
 ] as const;
 
 export type AuthEmailKind = (typeof AUTH_EMAIL_KINDS)[number];
@@ -46,6 +48,8 @@ const sendAuthEmailSchema = z.strictObject({
     name: z.string().min(1),
     link: z.url({ protocol: /^https?$/ }).optional(),
     newEmail: z.email().optional(),
+    /** co-host-invite: the owner who sent it. */
+    inviterName: z.string().min(1).max(80).optional(),
   }),
 });
 
@@ -147,6 +151,24 @@ export const jobPayloadSchemas = {
     'approval-expire': z.strictObject({ bookingId: z.uuid(), attendeeId: z.uuid().optional() }),
     /** Phase 12 M2, every 10 min: expire overdue requests whose job was lost (Redis flush). */
     'approval-sweep': z.strictObject({}),
+    /**
+     * Phase 13 M6: a time of the event freed up (or the owner pressed "offer now" for `entryId`):
+     * offer it to the first one waiting. Job id `waitlist-offer_<eventTypeId>_<start>` coalesces.
+     */
+    'waitlist-offer': z.strictObject({
+      eventTypeId: z.uuid(),
+      slotStartUtc: z.int().nonnegative(),
+      entryId: z.uuid().optional(),
+    }),
+    /** Phase 13 M6: an offer's claim window ended (job id `waitlist-expire_<entryId>`). */
+    'waitlist-expire': z.strictObject({ entryId: z.uuid() }),
+    /** Phase 13 M6, every 5 min: expire overdue offers whose job was lost (Redis flush). */
+    'waitlist-sweep': z.strictObject({}),
+    /**
+     * Phase 13 M6: "you are on the waitlist". `leave` is the leave token, encrypted with the
+     * token cipher (AAD `waitlist:{entryId}:leave`): only its hash is stored.
+     */
+    'waitlist-joined': z.strictObject({ entryId: z.uuid(), leave: z.string().min(1) }),
     /** Phase 11 M1, daily: delete holds released or expired more than `olderThanDays` ago. */
     'purge-slot-holds': z.strictObject({ olderThanDays: z.int().min(1).max(365) }),
   },

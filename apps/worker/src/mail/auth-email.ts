@@ -1,6 +1,8 @@
 import type { SendEmail, SendEmailResult } from '@scheduler/email-engine';
 import type { SendAuthEmailPayload } from '@scheduler/jobs';
-import { AUTH_TOKEN_TTL_MINUTES } from '@scheduler/shared';
+import { AUTH_TOKEN_TTL_MINUTES, TEAM_INVITE_TTL_DAYS } from '@scheduler/shared';
+
+const MINUTES_PER_DAY = 1440;
 
 /**
  * Phase 2 `send-auth` kinds → registry templates (Phase 7 M6). `dedupeKey` is the job id, so a
@@ -44,6 +46,17 @@ export function sendAuthEmail(
         ...base,
         template: 'account.password-changed',
         data: { name: data.name },
+      });
+    case 'co-host-invite':
+      return sendEmail({
+        ...base,
+        template: 'account.co-host-invite',
+        data: {
+          name: data.name,
+          link,
+          inviterName: data.inviterName ?? '',
+          expiresInMinutes: TEAM_INVITE_TTL_DAYS * MINUTES_PER_DAY,
+        },
       });
     case 'email-changed-notice':
       return sendEmail({

@@ -17,7 +17,7 @@ import type { EngineInput, GroupSession, Slot } from './types';
 export const MAX_RANGE_DAYS = 62;
 export const MIN_STEP_MIN = 5;
 
-function assertComputable({ range, settings }: EngineInput): void {
+export function assertComputable({ range, settings }: EngineInput): void {
   if (range.end - range.start > MAX_RANGE_DAYS * DAY_MS) {
     throw new EngineInputError(`The range may cover at most ${String(MAX_RANGE_DAYS)} days`);
   }
@@ -26,7 +26,7 @@ function assertComputable({ range, settings }: EngineInput): void {
   }
 }
 
-const hasHours = ({ weeklyRules, overrides, workingIntervalsOverride }: EngineInput) =>
+export const hasHours = ({ weeklyRules, overrides, workingIntervalsOverride }: EngineInput) =>
   workingIntervalsOverride === undefined
     ? weeklyRules.length > 0 || overrides.some((o) => !o.unavailable && o.ranges.length > 0)
     : workingIntervalsOverride.length > 0;
@@ -40,15 +40,23 @@ function workingTime(input: EngineInput): Interval[] {
   return applyOverrides(working, input.overrides, zone);
 }
 
-/** Stages 1–7 on one input (busy time, limits and owner rules already complete). */
-function pipeline(input: EngineInput): Slot[] {
-  const { now, range, hostZone: zone, settings } = input;
-  const free = subtractBusy(
+/**
+ * Stages 1–3: the host's working time minus busy time padded by the event's buffers. Phase 13:
+ * collective events intersect this per host before the event-level stages run once.
+ */
+export function freeTime(input: EngineInput): Interval[] {
+  const { settings } = input;
+  return subtractBusy(
     workingTime(input),
     input.busy,
     settings.bufferBeforeMin,
     settings.bufferAfterMin,
   );
+}
+
+/** Stages 4–6 on free time: notice and window, step-aligned chopping, the event's limits. */
+export function eventSlots(free: readonly Interval[], input: EngineInput): Slot[] {
+  const { now, range, hostZone: zone, settings } = input;
   const bookable = applyNoticeAndWindow(
     free,
     now,
@@ -58,7 +66,12 @@ function pipeline(input: EngineInput): Slot[] {
     range,
   );
   const slots = chopIntoSlots(bookable, settings.durationMin, settings.slotStepMin, zone);
-  const limited = applyLimits(slots, input.existingBookingStarts, settings, zone);
+  return applyLimits(slots, input.existingBookingStarts, settings, zone);
+}
+
+/** Stages 1–7 on one input (busy time, limits and owner rules already complete). */
+function pipeline(input: EngineInput): Slot[] {
+  const limited = eventSlots(freeTime(input), input);
   return input.globalRules === undefined ? limited : applyGlobalRules(limited, input.globalRules);
 }
 

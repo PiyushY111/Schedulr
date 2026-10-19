@@ -1,4 +1,4 @@
-import { ErrorCode, slugify } from '@scheduler/shared';
+import { ErrorCode, RESERVED_EVENT_SLUGS, slugify } from '@scheduler/shared';
 import type { EventTypeCreate, EventTypeUpdate, Location } from '@scheduler/shared';
 
 import { AppError, fieldError, NotFoundError } from '../../lib/errors';
@@ -64,6 +64,8 @@ export function createEventTypeService(
   eventTypes: EventTypeRepository,
   onAvailabilityChange: AvailabilityInvalidator = noInvalidation,
   meetReady: MeetReadiness = () => Promise.resolve(false),
+  /** Phase 13 M6: a deleted event's waitlist ends (offers free their holds). */
+  onDeleted: (ownerId: string, eventTypeId: string) => Promise<void> = () => Promise.resolve(),
 ) {
   const hasMeet = (locations: readonly Location[] | undefined) =>
     locations?.some((location) => location.kind === 'google_meet') ?? false;
@@ -93,12 +95,16 @@ export function createEventTypeService(
   };
 
   const freeSlug = async (ownerId: string, candidates: () => Iterable<string>, base: string) =>
-    firstFree(candidates(), await eventTypes.slugsStartingWith(ownerId, candidatePrefix(base)));
+    firstFree(candidates(), [
+      // Phase 13 M4: a title like "R" must not take the routing-form path segment.
+      ...RESERVED_EVENT_SLUGS,
+      ...(await eventTypes.slugsStartingWith(ownerId, candidatePrefix(base))),
+    ]);
 
   /** The first free candidate, chosen by the repository under the owner lock. */
   const firstFreeOf = (candidates: () => Iterable<string>, base: string): SlugChoice => ({
     prefix: candidatePrefix(base),
-    pick: (taken) => firstFree(candidates(), taken),
+    pick: (taken) => firstFree(candidates(), [...RESERVED_EVENT_SLUGS, ...taken]),
   });
 
   /** A slug update (not under the owner lock) can still take the chosen slug: pick again. */
@@ -181,6 +187,7 @@ export function createEventTypeService(
 
     async delete(ownerId: string, id: string): Promise<void> {
       if (!(await eventTypes.softDelete(ownerId, id))) throw notFound();
+      await onDeleted(ownerId, id);
       await onAvailabilityChange(ownerId);
     },
 

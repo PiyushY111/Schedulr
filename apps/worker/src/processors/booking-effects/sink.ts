@@ -14,7 +14,10 @@ export function createBookingWriteSink(
 ): WriteResultSink {
   return {
     async recorded(result) {
-      await repository.recordWrite(result);
+      // Phase 13 M5: a series' event belongs to the series, not to one date's chain.
+      await (result.seriesId === undefined
+        ? repository.recordWrite(result)
+        : repository.recordSeriesWrite(result.seriesId, result));
       logger.info(
         {
           bookingId: result.bookingId,
@@ -25,7 +28,10 @@ export function createBookingWriteSink(
       );
     },
     async failed(failure) {
-      await repository.recordWriteFailure(failure);
+      const { seriesId } = failure;
+      await (seriesId === undefined
+        ? repository.recordWriteFailure(failure)
+        : repository.recordSeriesWriteFailure({ ...failure, seriesId }));
       logger.warn(
         { bookingId: failure.bookingId, version: failure.version, error: failure.error },
         'Booking calendar write failed',

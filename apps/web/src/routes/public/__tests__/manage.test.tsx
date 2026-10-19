@@ -32,6 +32,7 @@ const view = (overrides: Partial<ManageView> = {}): ManageView => ({
   canCancel: true,
   rescheduleBlockedBy: null,
   cancelBlockedBy: null,
+  series: null,
   ...overrides,
 });
 

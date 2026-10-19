@@ -11,9 +11,30 @@ import type { CalendarSyncQueue } from '../integrations/oauth.service';
 
 import type { BusyBlockRow, BusyRepository, ConflictCalendar } from './busy.repository';
 
+export interface BusyOptions {
+  /**
+   * Phase 13 collective events: throw {@link BusyUnknownError} instead of guessing when the host's
+   * busy time cannot be known (a connection needs reconnecting, or a stale calendar's FreeBusy
+   * fallback failed). One-host events keep using stored blocks then.
+   */
+  failClosed?: boolean;
+}
+
+/** Phase 13: a collective host's busy time is unknown, so their slots must be hidden. */
+export class BusyUnknownError extends Error {
+  override readonly name = 'BusyUnknownError';
+
+  constructor(
+    readonly userId: string,
+    readonly reason: 'needs_reconnect' | 'free_busy_failed',
+  ) {
+    super(`Busy time of ${userId} is unknown (${reason})`);
+  }
+}
+
 /** Where busy time comes from: Google busy blocks (Phase 5) and bookings (Phase 6). */
 export interface BusySource {
-  listBusy(ownerId: string, range: Interval): Promise<Interval[]>;
+  listBusy(ownerId: string, range: Interval, options?: BusyOptions): Promise<Interval[]>;
 }
 
 /** Nothing is busy (Phase 4 default; tests of the engine alone). */
@@ -106,12 +127,14 @@ export function createCalendarBusySource(deps: CalendarBusySourceDeps): BusySour
   }
 
   return {
-    async listBusy(ownerId, range) {
+    async listBusy(ownerId, range, options = {}) {
       // Owner blocks (Phase 9 M7) count even on a calendar that does not check conflicts.
-      const [calendars, ownerBlocks] = await Promise.all([
+      const [calendars, ownerBlocks, broken] = await Promise.all([
         repository.conflictCalendars(ownerId),
         repository.ownerBlocksIn(ownerId, range),
+        options.failClosed === true ? repository.hasBrokenConnection(ownerId) : false,
       ]);
+      if (broken) throw new BusyUnknownError(ownerId, 'needs_reconnect');
       const blocked = ownerBlocks.map((block) => ({
         start: fromDbInstant(block.startUtc),
         end: fromDbInstant(block.endUtc),
@@ -133,6 +156,9 @@ export function createCalendarBusySource(deps: CalendarBusySourceDeps): BusySour
       ]);
       await Promise.all(stale.map((calendar) => reimport(calendar.id)));
 
+      if (options.failClosed === true && fallbacks.some(([, busy]) => busy === null)) {
+        throw new BusyUnknownError(ownerId, 'free_busy_failed');
+      }
       const replaced = new Map(
         fallbacks.filter((entry): entry is readonly [string, Interval[]] => entry[1] !== null),
       );

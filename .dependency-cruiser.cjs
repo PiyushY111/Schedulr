@@ -40,6 +40,21 @@ module.exports = {
       },
     },
     {
+      name: 'routing-no-io',
+      comment:
+        'packages/routing is pure (Phase 13 D9): no I/O, no database, no other workspace package.',
+      severity: 'error',
+      from: { path: '^packages/routing/src/' },
+      to: {
+        path: [
+          '^(node:)?(fs|fs/promises|net|http|https|http2|dns|child_process|worker_threads|dgram|tls)$',
+          DB,
+          '(^|node_modules/)(ioredis|bullmq|express)(/|$)',
+          '^packages/(?!routing/)',
+        ],
+      },
+    },
+    {
       name: 'custom-templates-pure',
       comment:
         'Phase 10 M1: the custom-template renderer is pure (no I/O, Prisma, Express or React); React Email wraps its output elsewhere.',

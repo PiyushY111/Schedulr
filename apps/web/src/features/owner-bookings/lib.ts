@@ -1,4 +1,4 @@
-import type { BookingListItem } from '@scheduler/shared';
+import type { BookingDetail, BookingListItem } from '@scheduler/shared';
 
 import { fromIsoUtc, localDateOf } from '../../lib/time.ts';
 import type { IanaZone } from '../../lib/time.ts';
@@ -62,3 +62,15 @@ export const HISTORY_LABELS: Readonly<Partial<Record<string, string>>> = {
 
 export const isActive = (status: BookingListItem['status']): boolean =>
   status === 'CONFIRMED' || status === 'PENDING';
+
+/** Phase 13 M5: live dates of the booking's series after it (what "this and later" adds). */
+export function laterDatesOf(booking: BookingDetail): number {
+  const { series } = booking;
+  if (series === null) return 0;
+  return series.occurrences.filter(
+    (date) =>
+      (date.status === 'CONFIRMED' || date.status === 'PENDING') &&
+      date.uid !== booking.uid &&
+      date.startUtc > booking.startUtc,
+  ).length;
+}

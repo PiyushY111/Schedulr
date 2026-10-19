@@ -94,6 +94,13 @@ export const fixtures = {
     cancelReason: 'Something came up — sorry! Please pick another time.',
     rebookUrl: 'https://scheduler.example.com/asha/intro',
   } satisfies Input<typeof schemas.bookingCancelledSchema>,
+  'booking.host-changed': {
+    ...meeting,
+    audience: 'owner',
+    bookingUrl: 'https://scheduler.example.com/app/bookings?booking=preview',
+    inviteeEmail: 'sam@example.com',
+    previousHostName: 'Kim Lee',
+  } satisfies Input<typeof schemas.bookingHostChangedSchema>,
   'booking.reminder': {
     ...meeting,
     ...owner,
@@ -120,10 +127,44 @@ export const fixtures = {
   'account.password-changed': { name: 'Asha Rao' } satisfies Input<
     typeof schemas.accountPasswordChangedSchema
   >,
+  'account.co-host-invite': {
+    name: 'Sam Lee',
+    inviterName: 'Asha Rao',
+    link: 'https://scheduler.example.com/auth/invite/preview-token',
+    expiresInMinutes: 10_080,
+  } satisfies Input<typeof schemas.accountCoHostInviteSchema>,
   'account.email-changed-notice': {
     name: 'Asha Rao',
     newEmail: 'asha@new.example.com',
   } satisfies Input<typeof schemas.accountEmailChangedNoticeSchema>,
+  'waitlist.joined': {
+    name: 'Sam Lee',
+    eventTitle: 'Intro call',
+    hostName: 'Asha Rao',
+    recipientTimeZone: 'Asia/Kolkata',
+    target: { type: 'SLOT', startUtc: '2026-10-06T04:30:00Z', endUtc: '2026-10-06T05:00:00Z' },
+    position: 3,
+    leaveUrl: 'https://scheduler.example.com/waitlist/leave/Lv8kPq2Rt5Wx9Yz3Ab7Cd1Ef',
+  } satisfies Input<typeof schemas.waitlistJoinedSchema>,
+  'waitlist.offer': {
+    name: 'Sam Lee',
+    eventTitle: 'Intro call',
+    hostName: 'Asha Rao',
+    recipientTimeZone: 'Asia/Kolkata',
+    startUtc: '2026-10-06T04:30:00Z',
+    endUtc: '2026-10-06T05:00:00Z',
+    expiresAt: '2026-10-05T12:30:00Z',
+    claimUrl: 'https://scheduler.example.com/w/Cl4mPq2Rt5Wx9Yz3Ab7Cd1Ef',
+  } satisfies Input<typeof schemas.waitlistOfferSchema>,
+  'waitlist.expired': {
+    name: 'Sam Lee',
+    eventTitle: 'Intro call',
+    hostName: 'Asha Rao',
+    recipientTimeZone: 'Asia/Kolkata',
+    startUtc: '2026-10-06T04:30:00Z',
+    endUtc: '2026-10-06T05:00:00Z',
+    rebookUrl: 'https://scheduler.example.com/asha/intro',
+  } satisfies Input<typeof schemas.waitlistExpiredSchema>,
   'poll.invite': {
     name: 'Sam Lee',
     pollTitle: 'Quarterly planning',

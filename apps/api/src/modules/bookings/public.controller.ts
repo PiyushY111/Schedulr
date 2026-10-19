@@ -37,6 +37,17 @@ export function createPublicBookingsController(bookings: BookingService, ics: Ic
     res.status(201).json(apiSuccess(confirmation));
   };
 
+  /** Phase 13 M5: which dates of a series are free right now (nothing is held or booked). */
+  const previewSeries: RequestHandler = async (req, res) => {
+    const preview = await bookings.previewSeries(
+      text(req.params.username),
+      text(req.params.eventSlug),
+      req.body,
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(apiSuccess(preview));
+  };
+
   const download: RequestHandler = async (req, res) => {
     const file = await ics.download(
       text(req.params.uid),
@@ -49,7 +60,7 @@ export function createPublicBookingsController(bookings: BookingService, ics: Ic
     res.send(file);
   };
 
-  return { create, download };
+  return { create, previewSeries, download };
 }
 
 export type PublicBookingsController = ReturnType<typeof createPublicBookingsController>;

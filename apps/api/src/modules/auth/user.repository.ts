@@ -23,6 +23,10 @@ export interface UserRecord {
   role: AuthRole;
   /** Multi-user: the stored operator flag (see lib/admin.ts). */
   isAdmin: boolean;
+  /** Phase 13: the owner a co-host works for (null for owners). */
+  teamOwnerId: string | null;
+  /** Phase 13: a removed co-host; such an account can never sign in. */
+  deactivatedAt: Date | null;
 }
 
 export interface NewOwner {

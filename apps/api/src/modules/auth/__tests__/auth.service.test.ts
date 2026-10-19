@@ -55,6 +55,7 @@ describe('login rehash', () => {
     passwordHash: '',
     role: 'OWNER',
     isAdmin: false,
+    deactivatedAt: null,
   };
 
   async function loginWith(updatePasswordHash: UserRepository['updatePasswordHash']) {
@@ -120,6 +121,7 @@ describe('reauthenticate (Phase 8 M3)', () => {
       email: 'jane@example.com',
       role: 'OWNER',
       isAdmin: false,
+      deactivatedAt: null,
       passwordHash: passwordless ? null : await hasher.hash(input.password),
     };
     const lockout = {

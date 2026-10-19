@@ -5,6 +5,7 @@ import type { z } from 'zod';
 
 import { formatLocalDate } from './format';
 import * as schemas from './schemas';
+import { AccountCoHostInvite } from './templates/account-co-host-invite';
 import { AccountEmailChange } from './templates/account-email-change';
 import { AccountEmailChangedNotice } from './templates/account-email-changed-notice';
 import { AccountHolidaysReview } from './templates/account-holidays-review';
@@ -17,6 +18,7 @@ import { BookingCancelled } from './templates/booking-cancelled';
 import { BookingConfirmedInvitee } from './templates/booking-confirmed-invitee';
 import { BookingConfirmedOwner } from './templates/booking-confirmed-owner';
 import { BookingFollowUp } from './templates/booking-follow-up';
+import { BookingHostChanged } from './templates/booking-host-changed';
 import { BookingNeedsAttention } from './templates/booking-needs-attention';
 import { BookingReminder } from './templates/booking-reminder';
 import { BookingRequestDeclined } from './templates/booking-request-declined';
@@ -32,6 +34,9 @@ import { PollOwnerClosed } from './templates/poll-owner-closed';
 import { PollOwnerClosing } from './templates/poll-owner-closing';
 import { PollReminder } from './templates/poll-reminder';
 import { PollVoteReceipt } from './templates/poll-vote-receipt';
+import { WaitlistExpired } from './templates/waitlist-expired';
+import { WaitlistJoined } from './templates/waitlist-joined';
+import { WaitlistOffer } from './templates/waitlist-offer';
 
 /** Same values as the Prisma `EmailCategory` enum; templates do not depend on the database. */
 export type EmailCategory = 'ACCOUNT' | 'TRANSACTIONAL' | 'REMINDER' | 'DIGEST' | 'TEST' | 'ALERT';
@@ -76,6 +81,16 @@ const withWhom = (data: {
   inviteeName: string;
 }) => (data.audience === 'invitee' ? data.hostName : data.inviteeName);
 
+/** Phase 13 M5: ` (6 weekly meetings)` when the email is about a series' dates. */
+const seriesNote = (data: {
+  series?: { frequency: string; occurrences: unknown[] } | undefined;
+}) => {
+  if (data.series === undefined) return '';
+  const count = data.series.occurrences.length;
+  const how = data.series.frequency === 'WEEKLY' ? 'weekly' : 'biweekly';
+  return ` (${String(count)} ${how} ${count === 1 ? 'meeting' : 'meetings'})`;
+};
+
 const meetingCount = (count: number, none: string) =>
   count === 0 ? none : count === 1 ? '1 meeting' : `${String(count)} meetings`;
 
@@ -84,13 +99,13 @@ export const registry = {
     BookingConfirmedInvitee,
     schemas.bookingConfirmedInviteeSchema,
     'TRANSACTIONAL',
-    (d) => `Confirmed: ${d.eventTitle} with ${d.hostName}`,
+    (d) => `Confirmed: ${d.eventTitle} with ${d.hostName}${seriesNote(d)}`,
   ),
   'booking.confirmed.owner': def(
     BookingConfirmedOwner,
     schemas.bookingConfirmedOwnerSchema,
     'TRANSACTIONAL',
-    (d) => `New booking: ${d.inviteeName} — ${d.eventTitle}`,
+    (d) => `New booking: ${d.inviteeName} — ${d.eventTitle}${seriesNote(d)}`,
   ),
   'booking.rescheduled': def(
     BookingRescheduled,
@@ -102,7 +117,13 @@ export const registry = {
     BookingCancelled,
     schemas.bookingCancelledSchema,
     'TRANSACTIONAL',
-    (d) => `Cancelled: ${d.eventTitle} with ${withWhom(d)}`,
+    (d) => `Cancelled: ${d.eventTitle} with ${withWhom(d)}${seriesNote(d)}`,
+  ),
+  'booking.host-changed': def(
+    BookingHostChanged,
+    schemas.bookingHostChangedSchema,
+    'TRANSACTIONAL',
+    (d) => `Moved to ${d.hostName}: ${d.eventTitle} with ${d.inviteeName}`,
   ),
   'booking.needs-attention': def(
     BookingNeedsAttention,
@@ -175,11 +196,35 @@ export const registry = {
     'ACCOUNT',
     () => 'Your password was changed',
   ),
+  'account.co-host-invite': def(
+    AccountCoHostInvite,
+    schemas.accountCoHostInviteSchema,
+    'ACCOUNT',
+    (d) => `${d.inviterName} invited you to co-host on Schedulr`,
+  ),
   'account.email-changed-notice': def(
     AccountEmailChangedNotice,
     schemas.accountEmailChangedNoticeSchema,
     'ACCOUNT',
     () => 'Your email was changed',
+  ),
+  'waitlist.joined': def(
+    WaitlistJoined,
+    schemas.waitlistJoinedSchema,
+    'TRANSACTIONAL',
+    (d) => `You are on the waitlist: ${d.eventTitle} with ${d.hostName}`,
+  ),
+  'waitlist.offer': def(
+    WaitlistOffer,
+    schemas.waitlistOfferSchema,
+    'TRANSACTIONAL',
+    (d) => `A time opened up: ${d.eventTitle} with ${d.hostName}`,
+  ),
+  'waitlist.expired': def(
+    WaitlistExpired,
+    schemas.waitlistExpiredSchema,
+    'TRANSACTIONAL',
+    (d) => `Offer ended: ${d.eventTitle} with ${d.hostName}`,
   ),
   'poll.invite': def(
     PollInvite,

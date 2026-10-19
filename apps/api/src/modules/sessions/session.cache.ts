@@ -17,7 +17,7 @@ return 1`;
 const cachedSessionSchema = z.object({
   sessionId: z.string(),
   userId: z.string(),
-  role: z.literal('OWNER'),
+  role: z.enum(['OWNER', 'CO_HOST']),
   // Entries cached before multi-user lack it: they fail to parse and are re-read from Postgres.
   isAdmin: z.boolean(),
   // Entries cached before Phase 8 lack it: they fail to parse and are re-read from Postgres.

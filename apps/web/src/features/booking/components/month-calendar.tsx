@@ -25,6 +25,8 @@ interface MonthCalendarProps {
   selected: string | undefined;
   /** Slot count per date; `undefined` while the month loads. */
   counts: ReadonlyMap<string, number> | undefined;
+  /** Phase 13 M6: fully booked dates that can still be picked (to join their waitlist). */
+  waitlistDates?: ReadonlySet<string> | undefined;
   onSelect: (date: string) => void;
   onMonthChange: (month: string) => void;
   /** Hover/focus on "next month": warm its slots. */
@@ -58,9 +60,10 @@ function weekdayNames(weekStart: MonthCalendarProps['weekStart'], locale: string
   });
 }
 
-function dayLabel(date: string, locale: string, count: number | undefined) {
+function dayLabel(date: string, locale: string, count: number | undefined, waitlist = false) {
   const base = longDate(date, locale);
   if (count === undefined) return base;
+  if (count === 0 && waitlist) return `${base}, fully booked, waitlist open`;
   if (count === 0) return `${base}, no times available`;
   return `${base}, ${String(count)} ${count === 1 ? 'time' : 'times'} available`;
 }
@@ -77,6 +80,7 @@ export function MonthCalendar({
   locale,
   selected,
   counts,
+  waitlistDates,
   onSelect,
   onMonthChange,
   onPrefetchNext,
@@ -191,7 +195,8 @@ export function MonthCalendar({
                 return <div key={`pad-${String(column)}`} role="gridcell" />;
               }
               const count = counts?.get(date) ?? (counts ? 0 : undefined);
-              const available = (count ?? 0) > 0;
+              const waitlist = waitlistDates?.has(date) === true;
+              const available = (count ?? 0) > 0 || waitlist;
               const isSelected = date === selected;
               return (
                 <div key={date} role="gridcell" aria-selected={isSelected}>
@@ -199,15 +204,18 @@ export function MonthCalendar({
                     type="button"
                     data-date={date}
                     tabIndex={date === active ? 0 : -1}
-                    aria-label={dayLabel(date, locale, count)}
+                    aria-label={dayLabel(date, locale, count, waitlist)}
                     aria-pressed={isSelected}
                     aria-disabled={available ? undefined : true}
                     className={cn(
                       'flex aspect-square w-full items-center justify-center rounded-full text-sm',
                       'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                      available
+                      available && !waitlist
                         ? 'bg-primary/10 font-semibold text-primary hover:bg-primary/20'
-                        : 'cursor-default text-muted-foreground',
+                        : !available && 'cursor-default text-muted-foreground',
+                      waitlist &&
+                        (count ?? 0) === 0 &&
+                        'text-foreground underline decoration-dotted underline-offset-4 hover:bg-muted',
                       isSelected && 'bg-primary text-primary-foreground hover:bg-primary',
                     )}
                     onClick={() => {

@@ -3,7 +3,7 @@ import type { EpochMs, Interval } from '@scheduler/scheduling';
 
 import { ProviderConflictError, ProviderNotFoundError } from '../errors';
 import { eventContentHash } from '../google-calendar/calendar-provider';
-import { googleBlockEventIdFor, googleEventIdFor } from '../google-calendar/event-id';
+import { calendarEventIdFor, googleBlockEventIdFor } from '../google-calendar/event-id';
 import type {
   CalendarProvider,
   ExternalBusyEvent,
@@ -35,6 +35,8 @@ export interface FakeEvent {
   contentHash: string | null;
   /** Booking version we last wrote (events created through the provider). */
   version?: number | undefined;
+  /** Phase 13 M5: a recurring series' rule lines (the fake never expands them). */
+  recurrence?: readonly string[] | undefined;
 }
 
 export const FAKE_CALENDAR_PREFIX = 'fakecal';
@@ -167,7 +169,7 @@ export function createFakeCalendarProvider(
     },
 
     async createEvent(_auth, calendarId, input) {
-      const id = googleEventIdFor(input.bookingId);
+      const id = calendarEventIdFor(input);
       if ((await find(calendarId, id)) !== undefined) throw new ProviderConflictError();
       const event = await upsert(calendarId, {
         id,
@@ -182,6 +184,7 @@ export function createFakeCalendarProvider(
         meetingUrl: input.conference === 'google_meet' ? `https://meet.fake/${id}` : null,
         contentHash: eventContentHash(input),
         version: input.version,
+        ...(input.recurrence === undefined ? {} : { recurrence: input.recurrence }),
       });
       return toRef(event);
     },
@@ -201,6 +204,7 @@ export function createFakeCalendarProvider(
         meetingUrl,
         contentHash: eventContentHash(input),
         version: input.version,
+        ...(input.recurrence === undefined ? {} : { recurrence: input.recurrence }),
       });
       return toRef(event);
     },

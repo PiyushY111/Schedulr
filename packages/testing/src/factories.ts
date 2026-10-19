@@ -73,3 +73,26 @@ export async function createOwner(
   const user = await prisma.user.create({ data: { ...data, passwordHash, role: 'OWNER' } });
   return { user, password };
 }
+
+/** Phase 13: a co-host of `teamOwnerId` (verified, with a password unless `password: null`). */
+export async function createCoHost(
+  prisma: PrismaClient,
+  teamOwnerId: string,
+  overrides: OwnerOverrides & { password?: string } = {},
+): Promise<CreatedOwner> {
+  const suffix = randomBytes(SUFFIX_BYTES).toString('hex');
+  const { password, ...data } = {
+    ...buildUser({
+      email: `cohost-${suffix}@example.test`,
+      username: `cohost-${suffix}`,
+      name: `Co-host ${suffix}`,
+    }),
+    emailVerifiedAt: new Date(),
+    ...overrides,
+  };
+  const passwordHash = await argon2.hash(password, TEST_ARGON2_OPTIONS);
+  const user = await prisma.user.create({
+    data: { ...data, passwordHash, role: 'CO_HOST', teamOwner: { connect: { id: teamOwnerId } } },
+  });
+  return { user, password };
+}

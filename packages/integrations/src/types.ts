@@ -90,6 +90,12 @@ export interface CalendarEventInput {
   location: string | null;
   conference: 'google_meet' | null;
   sendUpdates: SendUpdates;
+  /**
+   * Phase 13 M5: a recurring series' event (D6): its id derives from the series and it carries
+   * the rule (`RRULE:…`, `EXDATE;TZID=…`). `bookingId` is then the series' first date.
+   */
+  seriesId?: string | undefined;
+  recurrence?: readonly string[] | undefined;
 }
 
 /** Phase 9 M7 (decision D3): owner-blocked time, written as a busy event on the destination. */

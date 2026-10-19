@@ -59,7 +59,8 @@ export function createShareRepository(prisma: Database) {
 
     async profileCard(username: string): Promise<ProfileCard | null> {
       return prisma.user.findFirst({
-        where: { username, emailVerifiedAt: { not: null } },
+        // Phase 13 (D1): co-hosts have no public page to share.
+        where: { username, emailVerifiedAt: { not: null }, role: 'OWNER', deactivatedAt: null },
         select: { username: true, name: true, bio: true },
       });
     },

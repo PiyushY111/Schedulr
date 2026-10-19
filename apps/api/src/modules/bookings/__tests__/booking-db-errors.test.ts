@@ -2,7 +2,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, inject } from 'v
 
 import { createPrismaClient } from '@scheduler/db';
 import type { PrismaClient } from '@scheduler/db';
-import { createBooking, createEventType, createOwner, truncateAll } from '@scheduler/testing';
+import {
+  createBooking,
+  createCoHost,
+  createEventType,
+  createOwner,
+  truncateAll,
+} from '@scheduler/testing';
 
 import { ValidationError } from '../../../lib/errors';
 import {
@@ -10,6 +16,7 @@ import {
   SlotTakenError,
   translateBookingWriteError,
 } from '../booking-db-errors';
+import { createBookingHostsRepository } from '../booking-hosts.repository';
 
 let prisma: PrismaClient;
 let ids: { hostId: string; eventTypeId: string };
@@ -43,6 +50,28 @@ describe('translateBookingWriteError', () => {
     expect(await failureOf(createBooking(prisma, ids, { startUtc: at('10:15') }))).toBeInstanceOf(
       SlotTakenError,
     );
+  });
+
+  it('maps an overlap introduced by moving a booking (host row trigger) to SlotTakenError', async () => {
+    const moving = await createBooking(prisma, ids, { startUtc: at('09:00') });
+    await createBooking(prisma, ids, { startUtc: at('10:00') });
+
+    const move = prisma.booking.update({
+      where: { id: moving.id },
+      data: { startUtc: at('10:15'), endUtc: at('10:45') },
+    });
+
+    expect(await failureOf(move)).toBeInstanceOf(SlotTakenError);
+  });
+
+  it('maps adding a busy host to a booking (Phase 13) to SlotTakenError', async () => {
+    const { user: coHost } = await createCoHost(prisma, ids.hostId);
+    await createBooking(prisma, { ...ids, hostId: coHost.id }, { startUtc: at('10:00') });
+    const booking = await createBooking(prisma, ids, { startUtc: at('10:15') });
+
+    const add = createBookingHostsRepository(prisma).addHosts(booking.id, [coHost.id]);
+
+    expect(await failureOf(add)).toBeInstanceOf(SlotTakenError);
   });
 
   it('maps a reused idempotency key (23505) to IdempotencyConflictError', async () => {

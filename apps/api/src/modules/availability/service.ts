@@ -1,6 +1,8 @@
 import {
   addDays,
   checkBookingRules,
+  computeCollectiveSlots,
+  computeRoundRobinSlots,
   computeSlots,
   fromDbInstant,
   DAY_MS,
@@ -17,6 +19,8 @@ import {
 import type {
   EngineInput,
   EpochMs,
+  IanaZone,
+  RoundRobinHost,
   GlobalRulesContext,
   Interval,
   RuleViolation,
@@ -28,7 +32,9 @@ import type { GlobalRule, SlotsResponse } from '@scheduler/shared';
 
 import type { Clock } from '../../lib/clock';
 import { fieldError, NotFoundError } from '../../lib/errors';
+import type { Logger } from '../../lib/logger';
 
+import { BusyUnknownError } from './busy-source';
 import type { BusySource } from './busy-source';
 import type { SlotsCache } from './cache';
 import { toEngineInput } from './engine-input';
@@ -53,7 +59,15 @@ export interface AvailabilityServiceDeps {
    * apply either way. Default true.
    */
   globalRulesEnabled?: boolean;
+  /** Phase 13: a collective host whose busy time is unknown hides the event's slots (logged). */
+  logger?: Pick<Logger, 'warn'>;
 }
+
+/**
+ * Phase 13: Google busy time per host, read before a booking transaction (see `busyAround`).
+ * `null`: that host's busy time is unknown (collective events then offer nothing).
+ */
+export type HostBusy = Readonly<Record<string, readonly Interval[] | null>>;
 
 /**
  * Phase 11 M2: what a single-use link changes about its event's slots. With `bounds` the link's
@@ -121,8 +135,12 @@ interface RunIgnore {
   link?: LinkScope | undefined;
   /** Read rules and bookings through this (a transaction), not the shared pool. */
   repository?: SlotsRepository | undefined;
+  /** Phase 13 M6: leave out every booking and group session (what a time would be if free). */
+  bookings?: boolean;
+  /** Phase 13 M6: the claimer's own waitlist entry (its offered seat is theirs). */
+  waitlistEntryId?: string | undefined;
   /** Busy time already fetched (so a transaction makes no Google or pool calls). */
-  google?: readonly Interval[] | undefined;
+  google?: HostBusy | undefined;
 }
 
 /** Inside a booking transaction: its own repository and the Google busy time read before it. */
@@ -134,8 +152,10 @@ export interface CheckContext {
   excludeHoldIds?: readonly string[];
   /** Phase 11 M2: the booking comes through a single-use link (its dates, focus blocks). */
   link?: LinkScope;
+  /** Phase 13 M6: booked through this waitlist entry's offer (its own held seat is free). */
+  waitlistEntryId?: string;
   repository?: SlotsRepository;
-  google?: readonly Interval[];
+  google?: HostBusy;
   /**
    * The owner confirmed "Book anyway" (Phase 9 M9 owner-created bookings): owner-wide rules,
    * vacations and pause do not refuse. Never set on invitee paths.
@@ -211,29 +231,31 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
   }
 
   /**
-   * One engine input. Busy time = Google blocks + the host's active bookings, each padded by its
-   * own event's buffers (Phase 4 D7); this event's bookings also count toward its limits, and
-   * all of the owner's bookings toward the owner-wide rules (Phase 9). `ignore` drops inputs to
-   * explain a refusal (see `check`); `ignore.bookingId` leaves out one booking (a reschedule's
-   * own old row, already superseded inside its transaction). Durable holds (Phase 11 M1) are
-   * busy time too: exact ranges with no buffers of their own, active by the clock (never by a
-   * job), so the event's buffers apply around them as around anything busy. Null without a
-   * schedule.
+   * One host's engine input. Busy time = Google blocks + every booking the host hosts (Phase 13
+   * M1: through booking_hosts), each padded by its own event's buffers (Phase 4 D7); this event's
+   * bookings also count toward its limits, and all of the host's bookings toward their owner-wide
+   * rules (Phase 9). `ignore` drops inputs to explain a refusal (see `check`); `ignore.bookingId`
+   * leaves out one booking (a reschedule's own old row, already superseded inside its
+   * transaction). Durable holds (Phase 11 M1) belong to the event's owner and go to the organizer
+   * input: exact ranges with no buffers of their own, active by the clock (never by a job), so the
+   * event's buffers apply around them as around anything busy. Null without a schedule.
    */
-  async function buildInput(
+  async function buildHostInput(
     eventType: SlotEventType,
-    requested: Interval,
+    hostId: string,
+    range: Interval,
     duration: number,
-    ignore: RunIgnore = {},
+    ignore: RunIgnore,
+    role: { organizer: boolean; collective: boolean },
   ): Promise<EngineInput | null> {
     const bounds = ignore.link?.bounds ?? null;
     const windows = ignore.link?.windows ?? null;
-    const range = bounds === null ? requested : intersect(requested, bounds);
-    if (range.end <= range.start) return null;
     // A link's own dates or windows replace the event's booking window.
     const event = bounds === null && windows === null ? eventType : withoutWindow(eventType);
     const repo = ignore.repository ?? repository;
-    const schedule = await repo.findSchedule(eventType.ownerId, eventType.settings.scheduleId);
+    // The owner books on the event's schedule; a co-host always on their own default one.
+    const scheduleId = hostId === eventType.ownerId ? eventType.settings.scheduleId : null;
+    const schedule = await repo.findSchedule(hostId, scheduleId);
     if (schedule === null) return null;
     // An invitee's day can span two host dates: load the host dates a day either side. Limits
     // count whole weeks, so bookings are read a week either side.
@@ -242,24 +264,33 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
     const firstDate = localDateOf(range.start, hostZone);
     const lastDate = localDateOf(range.end - 1, hostZone);
     const now = deps.clock.now();
-    const [overrides, google, allBookings, ruleSettings, holds] = await Promise.all([
+    const prefetched = ignore.google?.[hostId];
+    if (prefetched === null) throw new BusyUnknownError(hostId, 'free_busy_failed');
+    const seatLimit = eventType.settings.seatLimit;
+    const [overrides, google, allBookings, ruleSettings, holds, offered] = await Promise.all([
       repo.findOverrides(schedule.id, addDays(firstDate, -1), addDays(lastDate, 1)),
-      ignore.busy === true ? [] : (ignore.google ?? deps.busy.listBusy(eventType.ownerId, range)),
-      repo.findActiveBookings(eventType.ownerId, around),
+      ignore.busy === true
+        ? []
+        : (prefetched ?? deps.busy.listBusy(hostId, range, { failClosed: role.collective })),
+      repo.findActiveBookings(hostId, around),
       ignore.rules === true
         ? null
         : repo.findRuleSettings(
-            eventType.ownerId,
+            hostId,
             addDays(firstDate, -VACATION_MARGIN_DAYS),
             addDays(lastDate, VACATION_MARGIN_DAYS),
           ),
-      ignore.busy === true || ignore.holds === true
+      ignore.busy === true || ignore.holds === true || !role.organizer
         ? []
         : repo.findActiveHolds(eventType.ownerId, around, now),
+      // Phase 13 M6: a group session's seats offered to the waitlist are taken while it lasts.
+      seatLimit === null || ignore.busy === true || ignore.holds === true
+        ? []
+        : repo.findOfferedSeats(eventType.id, range, now, ignore.waitlistEntryId),
     ]);
-    const kept = allBookings.filter((b) => b.id !== ignore.bookingId);
+    const kept = allBookings.filter((b) => b.id !== ignore.bookingId && ignore.bookings !== true);
+    const offeredAt = new Map(offered.map((seats) => [seats.start, seats.count]));
     // Phase 12: a GROUP event's own sessions go to the engine apart (joinable while seats last).
-    const seatLimit = eventType.settings.seatLimit;
     const isSession = (b: SlotBooking) =>
       seatLimit !== null && b.eventTypeId === eventType.id && b.seatLimit !== null;
     const sessions = ignore.busy === true ? [] : kept.filter(isSession);
@@ -297,7 +328,10 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
               sessions: sessions.map((b) => ({
                 start: b.start,
                 end: b.end,
-                seatsLeft: (b.seatLimit ?? 0) - b.seatsTaken,
+                seatsLeft: Math.max(
+                  0,
+                  (b.seatLimit ?? 0) - b.seatsTaken - (offeredAt.get(b.start) ?? 0),
+                ),
               })),
             },
           };
@@ -305,14 +339,115 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
     return full;
   }
 
+  /** Every host's input with their id, the organizer first, and the event's kind. */
+  interface HostInputs {
+    kind: SlotEventType['kind'];
+    hosts: RoundRobinHost[];
+  }
+
+  /**
+   * Every host's input, the organizer first (Phase 13: one for a one-host event). Null when
+   * nothing can be offered: no hosts, a host without a schedule, or (collective) a host whose busy
+   * time is unknown (fail closed: never offer a time someone may not have). Round robin drops
+   * just that host (logged): the others can still take the booking.
+   */
+  async function buildInputs(
+    eventType: SlotEventType,
+    requested: Interval,
+    duration: number,
+    ignore: RunIgnore = {},
+  ): Promise<HostInputs | null> {
+    const bounds = ignore.link?.bounds ?? null;
+    const range = bounds === null ? requested : intersect(requested, bounds);
+    if (range.end <= range.start || eventType.hosts.length === 0) return null;
+    const collective = eventType.kind === 'COLLECTIVE';
+    const roundRobin = eventType.kind === 'ROUND_ROBIN';
+    const unknown = (error: BusyUnknownError) => {
+      deps.logger?.warn(
+        { eventTypeId: eventType.id, hostId: error.userId, reason: error.reason },
+        roundRobin
+          ? 'A round-robin host has unknown busy time; leaving them out'
+          : 'A collective host has unknown busy time; hiding the event slots',
+      );
+    };
+    const one = async (hostId: string, index: number) => {
+      try {
+        const input = await buildHostInput(eventType, hostId, range, duration, ignore, {
+          organizer: index === 0,
+          collective: collective || roundRobin,
+        });
+        return input === null ? null : { hostId, input };
+      } catch (error) {
+        if (!(error instanceof BusyUnknownError)) throw error;
+        unknown(error);
+        if (roundRobin) return null;
+        throw error;
+      }
+    };
+    try {
+      const built = await Promise.all(eventType.hosts.map(one));
+      const hosts = built.filter((host) => host !== null);
+      if (hosts.length === 0 || (!roundRobin && hosts.length !== built.length)) return null;
+      return { kind: eventType.kind, hosts };
+    } catch (error) {
+      if (error instanceof BusyUnknownError) return null;
+      throw error;
+    }
+  }
+
+  /**
+   * One host: the Phase 4 engine; several: the intersection (collective, M2) or the union with
+   * who can take each slot (round robin, M3).
+   */
+  const slotsOf = ({ kind, hosts }: HostInputs): Slot[] => {
+    const [only] = hosts;
+    if (hosts.length === 1 && only !== undefined) return computeSlots(only.input);
+    if (kind === 'ROUND_ROBIN') {
+      return computeRoundRobinSlots({ hosts }).map(({ hostIds: _hostIds, ...slot }) => slot);
+    }
+    return computeCollectiveSlots({ hosts: hosts.map((host) => host.input) });
+  };
+
+  const withoutRules = (built: HostInputs): HostInputs => ({
+    ...built,
+    hosts: built.hosts.map((host) => ({
+      ...host,
+      input: { ...host.input, globalRules: undefined },
+    })),
+  });
+
+  /** The first owner-wide rule of any host that refuses `candidate`. */
+  function ruleRefusing(built: HostInputs, candidate: Interval): RuleViolation | null {
+    for (const { input } of built.hosts) {
+      if (input.globalRules === undefined) continue;
+      const rule = checkBookingRules(candidate, input.globalRules);
+      if (rule !== null) return rule;
+    }
+    return null;
+  }
+
+  /** A booking transaction's check context, as `buildInputs` takes it. */
+  const usingOf = (context: CheckContext): RunIgnore => ({
+    bookingId: context.excludeBookingId,
+    holdIds: [
+      ...(context.excludeHoldId === undefined ? [] : [context.excludeHoldId]),
+      ...(context.excludeHoldIds ?? []),
+    ],
+    link: context.link,
+    repository: context.repository,
+    google: context.google,
+    rules: context.overrideRules === true,
+    waitlistEntryId: context.waitlistEntryId,
+  });
+
   async function run(
     eventType: SlotEventType,
     range: Interval,
     duration: number,
     ignore: RunIgnore = {},
   ): Promise<Slot[]> {
-    const input = await buildInput(eventType, range, duration, ignore);
-    return input === null ? [] : computeSlots(input);
+    const inputs = await buildInputs(eventType, range, duration, ignore);
+    return inputs === null ? [] : slotsOf(inputs);
   }
 
   const toDays = (slots: readonly Slot[], tz: SlotsQuery['tz']) =>
@@ -330,14 +465,48 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
     end: startOfLocalDay(addDays(to, 1), tz),
   });
 
+  /**
+   * Phase 13 M6: the times a waitlist can wait for — offered once bookings, sessions, holds and
+   * limits are left out, but not offered now (taken, full, held for an offer, a full day).
+   */
+  async function fullOf(
+    eventType: SlotEventType,
+    range: Interval,
+    duration: number,
+    offered: readonly Slot[],
+    tz: SlotsQuery['tz'],
+  ) {
+    const free = new Set(offered.map((slot) => slot.start));
+    const unbooked = await run(eventType, range, duration, {
+      bookings: true,
+      holds: true,
+      limits: true,
+    });
+    return groupByLocalDate(
+      unbooked.filter((slot) => !free.has(slot.start)),
+      tz,
+    ).map((day) => ({
+      date: day.date,
+      slots: day.slots.map((slot) => ({ start: toIsoUtc(slot.start), end: toIsoUtc(slot.end) })),
+    }));
+  }
+
   async function compute(
     eventType: SlotEventType,
     query: SlotsQuery,
     duration: number,
     link?: LinkScope,
   ): Promise<SlotsResponse> {
-    const days = toDays(await run(eventType, queryRange(query), duration, { link }), query.tz);
-    return { timeZone: query.tz, duration, days };
+    const range = queryRange(query);
+    const slots = await run(eventType, range, duration, { link });
+    const days = toDays(slots, query.tz);
+    const waitlist =
+      link === undefined &&
+      eventType.settings.waitlistEnabled &&
+      (eventType.kind === 'ONE_ON_ONE' || eventType.kind === 'GROUP');
+    if (!waitlist) return { timeZone: query.tz, duration, days };
+    const full = await fullOf(eventType, range, duration, slots, query.tz);
+    return { timeZone: query.tz, duration, days, full };
   }
 
   /**
@@ -349,17 +518,17 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
     query: SlotsQuery,
     duration: number,
   ): Promise<SlotsResponse> {
-    const input = await buildInput(eventType, queryRange(query), duration);
-    if (input === null) return { timeZone: query.tz, duration, days: [], unavailable: [] };
-    const days = toDays(computeSlots(input), query.tz);
-    const context = input.globalRules;
-    if (context === undefined) return { timeZone: query.tz, duration, days, unavailable: [] };
+    const inputs = await buildInputs(eventType, queryRange(query), duration);
+    if (inputs === null) return { timeZone: query.tz, duration, days: [], unavailable: [] };
+    const days = toDays(slotsOf(inputs), query.tz);
+    if (inputs.hosts.every(({ input }) => input.globalRules === undefined))
+      return { timeZone: query.tz, duration, days, unavailable: [] };
     const offered = new Set(days.map((day) => day.date));
-    const unruled = groupByLocalDate(computeSlots({ ...input, globalRules: undefined }), query.tz);
+    const unruled = groupByLocalDate(slotsOf(withoutRules(inputs)), query.tz);
     const unavailable = unruled.flatMap((day) => {
       const [first] = day.slots;
       if (offered.has(day.date) || first === undefined) return [];
-      const reason = checkBookingRules(first, context);
+      const reason = ruleRefusing(inputs, first);
       return reason === null ? [] : [{ date: day.date, reason }];
     });
     return { timeZone: query.tz, duration, days, unavailable };
@@ -387,15 +556,20 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
   async function cached(eventType: SlotEventType, query: SlotsQuery, link?: LinkScope) {
     const duration = durationFor(eventType, query.duration);
     const ownerId = eventType.ownerId;
-    const lookup = await deps.cache?.lookup({
-      ownerId,
-      eventTypeId: eventType.id,
-      duration,
-      timeZone: query.tz,
-      from: query.from,
-      to: query.to,
-      variant: link === undefined ? undefined : `link:${link.id}`,
-    });
+    const lookup = await deps.cache?.lookup(
+      {
+        ownerId,
+        eventTypeId: eventType.id,
+        duration,
+        timeZone: query.tz,
+        from: query.from,
+        to: query.to,
+        variant: link === undefined ? undefined : `link:${link.id}`,
+      },
+      eventType.kind === 'COLLECTIVE' || eventType.kind === 'ROUND_ROBIN'
+        ? eventType.hosts
+        : undefined,
+    );
     if (lookup?.value) return { result: lookup.value, cache: 'HIT' as const, ownerId };
     const result = await compute(eventType, query, duration, link);
     if (lookup?.key) await deps.cache?.store(lookup.key, result);
@@ -475,28 +649,14 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
       duration: number,
       context: CheckContext = {},
     ): Promise<SlotCheck> {
-      const using = {
-        bookingId: context.excludeBookingId,
-        holdIds: [
-          ...(context.excludeHoldId === undefined ? [] : [context.excludeHoldId]),
-          ...(context.excludeHoldIds ?? []),
-        ],
-        link: context.link,
-        repository: context.repository,
-        google: context.google,
-        rules: context.overrideRules === true,
-      };
-      const input = await buildInput(eventType, aroundRange(start, duration), duration, using);
-      if (input === null) return 'unavailable';
-      if (offers(computeSlots(input), start)) return 'ok';
-      // Offered without the owner-wide stage: a rule (or vacation / pause) is what refuses it.
-      if (input.globalRules !== undefined) {
-        const unruled = { ...input, globalRules: undefined };
-        if (offers(computeSlots(unruled), start)) {
-          const rule = checkBookingRules(
-            { start, end: start + duration * MINUTE_MS },
-            input.globalRules,
-          );
+      const using = usingOf(context);
+      const inputs = await buildInputs(eventType, aroundRange(start, duration), duration, using);
+      if (inputs === null) return 'unavailable';
+      if (offers(slotsOf(inputs), start)) return 'ok';
+      // Offered without the owner-wide stage: a rule (or vacation / pause) of some host refuses it.
+      if (inputs.hosts.some(({ input }) => input.globalRules !== undefined)) {
+        if (offers(slotsOf(withoutRules(inputs)), start)) {
+          const rule = ruleRefusing(inputs, { start, end: start + duration * MINUTE_MS });
           if (rule !== null) return { rule };
         }
       }
@@ -517,14 +677,63 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
     },
 
     /**
+     * Phase 13 M3: who of a round-robin event's hosts can take `start` right now (free, within
+     * their own rules and the event's), read like `check` (inside the booking transaction).
+     * Empty for other kinds, or when nobody can.
+     */
+    async roundRobinCandidates(
+      eventType: SlotEventType,
+      start: EpochMs,
+      duration: number,
+      context: CheckContext = {},
+    ): Promise<string[]> {
+      if (eventType.kind !== 'ROUND_ROBIN') return [];
+      const built = await buildInputs(
+        eventType,
+        aroundRange(start, duration),
+        duration,
+        usingOf(context),
+      );
+      if (built === null) return [];
+      const slot = computeRoundRobinSlots(built).find((candidate) => candidate.start === start);
+      return slot?.hostIds ?? [];
+    },
+
+    /**
      * Google busy time around `start`, read *before* a booking transaction: inside it every read
      * goes through the transaction, so waiting transactions can never starve the pool.
      */
-    busyAround: (eventType: SlotEventType, start: EpochMs, duration: number) =>
-      deps.busy.listBusy(eventType.ownerId, {
-        start: start - DAY_MS,
-        end: start + duration * MINUTE_MS + DAY_MS,
-      }),
+    async busyAround(
+      eventType: SlotEventType,
+      start: EpochMs,
+      duration: number,
+    ): Promise<HostBusy> {
+      const range = { start: start - DAY_MS, end: start + duration * MINUTE_MS + DAY_MS };
+      // Multi-host: an unknown host is null (collective hides the slot; round robin skips them).
+      const failClosed = eventType.kind === 'COLLECTIVE' || eventType.kind === 'ROUND_ROBIN';
+      const entries = await Promise.all(
+        eventType.hosts.map(async (hostId) => {
+          try {
+            return [hostId, await deps.busy.listBusy(hostId, range, { failClosed })] as const;
+          } catch (error) {
+            if (error instanceof BusyUnknownError) return [hostId, null] as const;
+            throw error;
+          }
+        }),
+      );
+      return Object.fromEntries(entries);
+    },
+
+    /**
+     * Phase 13 M5: the zone a series keeps its wall time in — the event's fixed zone, else the
+     * schedule the owner offers it on. Null without a schedule (nothing can be booked).
+     */
+    async seriesZone(eventType: SlotEventType): Promise<IanaZone | null> {
+      const { timeZoneMode, fixedTimeZone, scheduleId } = eventType.settings;
+      if (timeZoneMode === 'FIXED' && fixedTimeZone !== null) return parseZone(fixedTimeZone);
+      const schedule = await repository.findSchedule(eventType.ownerId, scheduleId);
+      return schedule === null ? null : parseZone(schedule.timeZone);
+    },
 
     /** Any live event type of the owner, active or not (reschedules of existing bookings). */
     async eventTypeFor(ownerId: string, eventTypeId: string): Promise<SlotEventType | null> {

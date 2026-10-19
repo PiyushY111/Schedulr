@@ -101,9 +101,11 @@ export function createAuthService({
       });
     }
 
-    const user = await users.findByEmail(email);
+    const found = await users.findByEmail(email);
+    // Phase 13: a removed co-host looks like an unknown account (still hashed, same timing).
+    const user = found?.deactivatedAt === null ? found : null;
     // Always runs argon2 (dummy hash when there is no password) so timing reveals nothing.
-    if (user === null || !(await hasher.verify(user.passwordHash, password))) {
+    if (!(await hasher.verify(user?.passwordHash ?? null, password)) || user === null) {
       await lockout.recordFailure(key);
       logger.info({ event: 'auth.login_failed', emailHash: key }, 'Login failed');
       throw invalidCredentials();

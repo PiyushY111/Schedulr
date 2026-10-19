@@ -10,8 +10,11 @@ export const DURATION_MAX = 720;
 export const DURATIONS_MAX_COUNT = 6;
 export const EVENT_VISIBILITIES = ['PUBLIC', 'SECRET'] as const;
 export const DEFAULT_EVENT_COLOR = '#2563eb';
-/** Phase 12: GROUP follows `settings.seats` (saving seats makes the event GROUP). */
-export const EVENT_KINDS = ['ONE_ON_ONE', 'GROUP'] as const;
+/**
+ * Phase 12: GROUP follows `settings.seats` (saving seats makes the event GROUP). Phase 13: the
+ * multi-host kinds are set through `PUT /event-types/:id/hosts`.
+ */
+export const EVENT_KINDS = ['ONE_ON_ONE', 'GROUP', 'COLLECTIVE', 'ROUND_ROBIN'] as const;
 /** Upper bound for a reorder request; far above any real owner's event count. */
 export const MAX_EVENT_TYPES = 500;
 
@@ -26,6 +29,13 @@ const durations = z
   .array(duration)
   .min(1, 'Choose at least one duration')
   .max(DURATIONS_MAX_COUNT, `Choose at most ${String(DURATIONS_MAX_COUNT)} durations`);
+
+/** Phase 13 M4: `/:username/r/:formSlug` is a routing form, so no event may be called `r`. */
+export const RESERVED_EVENT_SLUGS: ReadonlySet<string> = new Set(['r']);
+const eventSlug = slug.refine(
+  (value) => !RESERVED_EVENT_SLUGS.has(value),
+  'This link name is reserved',
+);
 
 const title = z.string().trim().min(1, 'Add a title').max(120, 'Use at most 120 characters');
 const description = z.string().trim().max(5000, 'Use at most 5000 characters');
@@ -70,7 +80,7 @@ export const eventTypeCreateSchema = z
   .strictObject({
     title,
     /** Derived from the title when omitted. */
-    slug: slug.optional(),
+    slug: eventSlug.optional(),
     description: description.optional(),
     durations,
     defaultDuration: z.number().int(),
@@ -88,7 +98,7 @@ export const eventTypeCreateSchema = z
 export const eventTypeUpdateSchema = z
   .strictObject({
     title: title.optional(),
-    slug: slug.optional(),
+    slug: eventSlug.optional(),
     description: description.nullable().optional(),
     durations: durations.optional(),
     defaultDuration: z.number().int().optional(),

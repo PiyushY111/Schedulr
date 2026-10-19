@@ -63,6 +63,24 @@ export function viewForAttendee(
   };
 }
 
+/**
+ * Phase 13 M2: the owner-side view as a collective booking's co-host reads it: their own name,
+ * address, zone and time format in the host fields (the organizer's otherwise). Unknown host:
+ * the view as it is.
+ */
+export function viewForHost(view: EffectsView, userId: string): EffectsView {
+  const host = view.coHosts.find((candidate) => candidate.userId === userId);
+  if (host === undefined) return view;
+  return {
+    ...view,
+    hostName: host.name,
+    hostEmail: host.email,
+    hostTimeZone: host.timeZone,
+    hostTimeFormat: host.timeFormat,
+    ownerChannels: host.channels,
+  };
+}
+
 export const inviteeOf = (view: EffectsView) =>
   view.attendees.find((attendee) => !attendee.isGuest) ?? view.attendees[0];
 
@@ -100,6 +118,19 @@ export const answersOf = (view: EffectsView) =>
     value: Array.isArray(answer.value) ? answer.value.join(', ') : String(answer.value),
   }));
 
+/**
+ * Phase 13 M5: the series dates an email is about (`seriesBookingIds`: a booked series, or the
+ * dates "all future" took away), where each is now.
+ */
+export function seriesDataOf(view: EffectsView, payload: BookingEmailPayload) {
+  const ids = new Set(payload.seriesBookingIds ?? []);
+  if (ids.size === 0 || view.series === null) return {};
+  const occurrences = view.series.dates
+    .filter((date) => ids.has(date.holderId))
+    .map((date) => ({ startUtc: toIsoUtc(date.holderStart), endUtc: toIsoUtc(date.holderEnd) }));
+  return occurrences.length === 0 ? {} : { series: { frequency: view.series.freq, occurrences } };
+}
+
 /** Invitee mail is "<host> via <sender>" and replies go to the host; owner mail replies go to the invitee. */
 export function senderOf(view: EffectsView, forOwner: boolean, senderName: string) {
   return forOwner
@@ -108,10 +139,19 @@ export function senderOf(view: EffectsView, forOwner: boolean, senderName: strin
 }
 
 /** Each recipient's emails dedupe apart; Phase 12 group emails are keyed by the attendee. */
-function audienceKeyOf({ audience, to, attendeeId }: BookingEmailPayload): DedupeAudience {
+function audienceKeyOf({
+  audience,
+  to,
+  attendeeId,
+  hostUserId,
+  kind,
+}: BookingEmailPayload): DedupeAudience {
   if (audience === 'guest') return `guest:${to.toLowerCase()}`;
   if (audience === 'attendee') return `attendee:${attendeeId ?? to.toLowerCase()}`;
   if (audience === 'owner' && attendeeId !== undefined) return `owner:${attendeeId}`;
+  // Phase 13: a co-host's own copy; each host of a reassignment (old and new) by address.
+  if (audience === 'owner' && hostUserId !== undefined) return `owner:h${hostUserId}`;
+  if (audience === 'owner' && kind === 'reassigned') return `owner:${to.toLowerCase()}`;
   return audience;
 }
 
@@ -127,7 +167,7 @@ export function bookingEmailInput({
 }: BookingEmailContext): SendEmailInput<TemplateKey> {
   const forOwner = payload.audience === 'owner';
   const invitee = inviteeOf(view);
-  const meeting = meetingOf(view, forOwner);
+  const meeting = { ...meetingOf(view, forOwner), ...seriesDataOf(view, payload) };
   const owner = {
     audience: 'owner',
     bookingUrl: `${settings.webUrl}/app/bookings?booking=${view.uid}`,
@@ -255,6 +295,32 @@ export function bookingEmailInput({
           rebookUrl: `${settings.webUrl}/${view.hostUsername}/${view.eventSlug}`,
         },
       };
+    case 'reassigned':
+      // The view's host is the new one: they get the confirmation; the old host, "moved to …".
+      return payload.to.toLowerCase() === view.hostEmail.toLowerCase()
+        ? {
+            ...envelope,
+            template: 'booking.confirmed.owner',
+            dedupeKey: bookingDedupeKey.reassigned(view.id, sequence, audienceKey),
+            data: {
+              ...meeting,
+              bookingUrl: owner.bookingUrl,
+              inviteeEmail: owner.inviteeEmail,
+              answers: answersOf(view),
+            },
+          }
+        : {
+            ...envelope,
+            to: { email: payload.to },
+            calendar: undefined,
+            template: 'booking.host-changed',
+            dedupeKey: bookingDedupeKey.reassigned(view.id, sequence, audienceKey),
+            data: {
+              ...meeting,
+              ...owner,
+              previousHostName: payload.previousHostName ?? payload.to,
+            },
+          };
     case 'details-updated':
       return {
         ...envelope,

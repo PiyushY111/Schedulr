@@ -12,6 +12,8 @@ import type { PublicBookingsController } from './public.controller';
 export interface PublicBookingLimiters {
   /** Booking attempts per client IP. */
   createIp: PolicyLimiter;
+  /** Phase 13 M5: series previews per client IP. */
+  previewIp: PolicyLimiter;
   /** The `.ics` link is a capability like the manage link: same counters. */
   manage: ManageLimiters;
 }
@@ -32,6 +34,11 @@ export function publicBookingRoutes(
     '/bookings/:username/:eventSlug',
     rateLimit(limiters.createIp, ipKey),
     controller.create,
+  );
+  router.post(
+    '/series/:username/:eventSlug/preview',
+    rateLimit(limiters.previewIp, ipKey),
+    controller.previewSeries,
   );
   router.get(
     '/bookings/:uid/ics',
