@@ -85,6 +85,8 @@ export const POLICIES = {
   /** Phase 13 M4: the public routing form page, and its submissions (each stores a row). */
   publicRoutingViewIp: policy('public-routing-view-ip', 60, MINUTE_MS, 'open'),
   publicRoutingSubmitIp: policy('public-routing-submit-ip', 10, 10 * MINUTE_MS, 'closed'),
+  /** Phase 13 M5: a series' preview checks up to 24 dates (read-only, so it fails open). */
+  publicSeriesPreviewIp: policy('public-series-preview-ip', 30, MINUTE_MS, 'open'),
   /** Reserved for Phase 9 Google push callbacks (keyed by channel ID). */
   webhooksIn: policy('webhooks-in', 120, MINUTE_MS, 'closed'),
 

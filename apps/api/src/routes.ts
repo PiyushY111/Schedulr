@@ -210,6 +210,7 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
     '/public',
     publicBookingRoutes(createPublicBookingsController(services.bookings, services.ics), {
       createIp: limits.publicBookingCreateIp,
+      previewIp: limits.publicSeriesPreviewIp,
       manage: manageLimiters,
     }),
   );

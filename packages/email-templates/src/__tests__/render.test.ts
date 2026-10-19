@@ -45,6 +45,33 @@ describe('every registry key', () => {
 describe('booking emails', () => {
   const confirmed = fixtures['booking.confirmed.invitee'];
 
+  it('list a series’ dates, each in the reader’s zone, and say so in the subject', async () => {
+    const series = {
+      frequency: 'WEEKLY' as const,
+      occurrences: [
+        { startUtc: '2026-10-06T04:30:00Z', endUtc: '2026-10-06T05:00:00Z' },
+        { startUtc: '2026-10-13T04:30:00Z', endUtc: '2026-10-13T05:00:00Z' },
+      ],
+    };
+
+    const { subject, text } = await renderTemplate('booking.confirmed.invitee', {
+      ...confirmed,
+      series,
+    });
+    const cancelled = await renderTemplate('booking.cancelled', {
+      ...fixtures['booking.cancelled'],
+      series,
+    });
+
+    expect(subject).toBe(
+      `${(await renderTemplate('booking.confirmed.invitee', confirmed)).subject} (2 weekly meetings)`,
+    );
+    expect(text).toContain('Weekly · 2 meetings');
+    expect(text).toContain('Tue, 13 Oct 2026');
+    expect(cancelled.subject).toMatch(/\(2 weekly meetings\)$/);
+    expect(cancelled.text).toContain('Tue, 6 Oct 2026');
+  });
+
   it('stay under budget with a 2,000-character description', async () => {
     const { html } = await renderTemplate('booking.confirmed.invitee', {
       ...confirmed,

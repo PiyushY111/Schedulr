@@ -22,6 +22,7 @@ export const DEFAULT_EVENT_SETTINGS: EventSettings = {
   followUp: { enabled: false, offsetMin: 60, feedback: { mode: 'BUILTIN' } },
   seats: null,
   approval: { required: false, expiryHours: 24 },
+  recurring: { enabled: false, allowedFreqs: ['WEEKLY'], maxCount: 6 },
 };
 
 const settings = (patch: Partial<EventSettings>): EventSettings => ({
@@ -110,6 +111,14 @@ export const EVENT_SETTINGS_ROUND_TRIP: readonly (readonly [string, EventSetting
   ['a group of 2', settings({ seats: { limit: 2, showAttendees: false } })],
   ['a group of 500 that shows attendees', settings({ seats: { limit: 500, showAttendees: true } })],
   ['approval within 2 hours', settings({ approval: { required: true, expiryHours: 2 } })],
+  [
+    'a series weekly or biweekly, up to 24 times',
+    settings({ recurring: { enabled: true, allowedFreqs: ['BIWEEKLY', 'WEEKLY'], maxCount: 24 } }),
+  ],
+  [
+    'repeating switched off, with its choices kept',
+    settings({ recurring: { enabled: false, allowedFreqs: ['BIWEEKLY'], maxCount: 2 } }),
+  ],
   [
     'a policy with some nulls',
     settings({

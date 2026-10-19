@@ -57,6 +57,33 @@ function Location({ meeting }: { meeting: MeetingData }) {
   );
 }
 
+const FREQUENCY_LABEL = { WEEKLY: 'Weekly', BIWEEKLY: 'Every 2 weeks' } as const;
+
+/** Phase 13 M5: a series' dates, each in the recipient's zone. */
+function SeriesDates({ meeting }: { meeting: MeetingData }) {
+  const { series } = meeting;
+  if (series === undefined) return null;
+  const options = { timeFormat: meeting.timeFormat, locale: meeting.locale };
+  const count = series.occurrences.length;
+  return (
+    <>
+      <Text className="email-muted" style={labelStyle}>
+        {`${FREQUENCY_LABEL[series.frequency]} · ${String(count)} ${count === 1 ? 'meeting' : 'meetings'}`}
+      </Text>
+      {series.occurrences.map((occurrence) => (
+        <Text key={occurrence.startUtc} className="email-text" style={valueStyle}>
+          {formatMeetingTime(
+            occurrence.startUtc,
+            occurrence.endUtc,
+            meeting.recipientTimeZone,
+            options,
+          )}
+        </Text>
+      ))}
+    </>
+  );
+}
+
 /** What, when (in the recipient's zone, with the zone name) and where. */
 export function MeetingCard({ meeting, previous, showLocation = true }: MeetingCardProps) {
   const options = { timeFormat: meeting.timeFormat, locale: meeting.locale };
@@ -109,6 +136,7 @@ export function MeetingCard({ meeting, previous, showLocation = true }: MeetingC
       <Text className="email-text" style={valueStyle}>
         {when}
       </Text>
+      {meeting.series === undefined ? null : <SeriesDates meeting={meeting} />}
       {showLocation ? (
         <>
           <Text className="email-muted" style={labelStyle}>

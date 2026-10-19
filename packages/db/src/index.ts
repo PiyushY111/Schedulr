@@ -48,6 +48,8 @@ export {
   SingleUseLinkKind,
   RoutingMatch,
   RoutingTargetType,
+  RecurrenceFreq,
+  SeriesStatus,
 } from './generated/prisma/client';
 export type {
   AvailabilityRule,

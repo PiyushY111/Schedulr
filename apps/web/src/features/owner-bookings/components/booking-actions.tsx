@@ -240,13 +240,16 @@ export function BookingActionsMenu({ booking }: { booking: BookingDetail }) {
               Request reschedule
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem
-            onSelect={() => {
-              setDialog('location');
-            }}
-          >
-            Edit location
-          </DropdownMenuItem>
+          {/* Phase 13 M5: a series' dates share one calendar event, and so one place. */}
+          {booking.series === null && (
+            <DropdownMenuItem
+              onSelect={() => {
+                setDialog('location');
+              }}
+            >
+              Edit location
+            </DropdownMenuItem>
+          )}
           {!group && (
             <DropdownMenuItem
               onSelect={() => {

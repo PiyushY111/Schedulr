@@ -2,7 +2,7 @@ import { UnrecoverableError } from 'bullmq';
 import type { Job } from 'bullmq';
 
 import type { SendEmail } from '@scheduler/email-engine';
-import { bookingIcs } from '@scheduler/integrations';
+import { bookingIcs, seriesIcs, seriesTimesOf } from '@scheduler/integrations';
 import type { BookingEmailPayload } from '@scheduler/jobs';
 import { resolveLocation } from '@scheduler/shared';
 import type { TokenCipher } from '@scheduler/shared/crypto';
@@ -86,7 +86,67 @@ function rescheduleTokenOf(deps: BookingEmailDeps, payload: BookingEmailPayload)
   return deps.cipher.decrypt(link, `booking:${payload.bookingId}:reschedule`);
 }
 
-function calendarFor(deps: BookingEmailDeps, view: EffectsView, manageUrl: string | null) {
+const LIVE: ReadonlySet<string> = new Set(['CONFIRMED', 'PENDING']);
+
+/**
+ * Phase 13 M5: a date of a series (or a detached one) invites to the whole series — one calendar
+ * object with its EXDATEs and moved dates, cancelled only when the whole series is.
+ */
+function seriesCalendarFor(
+  deps: Pick<BookingEmailDeps, 'clock' | 'settings'>,
+  view: EffectsView,
+  series: NonNullable<EffectsView['series']>,
+  single: { locationText: string | null; invitee: { name: string; email: string } },
+  guests: { name: string; email: string }[],
+  manageUrl: string | null,
+) {
+  const ics = seriesIcs(
+    {
+      uid: view.uid,
+      icsUid: series.icsUid,
+      icsSequence: series.icsSequence,
+      status: series.status,
+      timeZone: series.timeZone,
+      freq: series.freq,
+      count: series.count,
+      until: series.until,
+      ...seriesTimesOf(
+        series.dates.map((date) => ({
+          ruleStart: date.ruleStart,
+          ruleEnd: date.ruleEnd,
+          holderStart: date.holderStart,
+          holderEnd: date.holderEnd,
+          live: LIVE.has(date.holderStatus),
+          moved: date.moved,
+        })),
+      ),
+      title: view.title,
+      hostName: view.hostName,
+      invitee: single.invitee,
+      guests,
+      locationText: single.locationText,
+      meetingUrl: series.meetingUrl ?? view.meetingUrl,
+    },
+    {
+      organizerEmail: deps.settings.organizerEmail,
+      apiHost: new URL(deps.settings.apiUrl).hostname,
+      webUrl: deps.settings.webUrl,
+      manageUrl,
+      now: deps.clock.now(),
+    },
+  );
+  return {
+    method: series.status === 'CANCELLED' ? ('CANCEL' as const) : ('REQUEST' as const),
+    ics,
+  };
+}
+
+/** The invite a booking email carries (Phase 13 M5: a series date's is the whole series). */
+export function calendarFor(
+  deps: Pick<BookingEmailDeps, 'clock' | 'settings'>,
+  view: EffectsView,
+  manageUrl: string | null,
+) {
   const [invitee, ...others] = view.attendees;
   const where = resolveLocation(
     view.location.location,
@@ -97,6 +157,17 @@ function calendarFor(deps: BookingEmailDeps, view: EffectsView, manageUrl: strin
     },
     'invitee',
   );
+  const guests = others.filter((a) => a.isGuest).map(({ name, email }) => ({ name, email }));
+  const person = { name: invitee?.name ?? '', email: invitee?.email ?? '' };
+  if (view.series !== null)
+    return seriesCalendarFor(
+      deps,
+      view,
+      view.series,
+      { locationText: where.text, invitee: person },
+      guests,
+      manageUrl,
+    );
   const ics = bookingIcs(
     {
       uid: view.uid,
@@ -169,8 +240,11 @@ export function createBookingEmailHandler(deps: BookingEmailDeps) {
     }
     const cancelling = payload.kind === 'cancelled' || payload.kind === 'reschedule-requested';
     // One group attendee leaving makes nobody else's mail stale; a cancelled session does.
-    if (cancelling && (session.seatLimit === null || session.status === 'CANCELLED'))
-      await deps.cancelPending(view.id, STALE_ON_CANCEL, now);
+    if (cancelling && (session.seatLimit === null || session.status === 'CANCELLED')) {
+      // Phase 13 M5: "all future" makes every cancelled date's pending mail stale.
+      for (const bookingId of new Set([view.id, ...(payload.seriesBookingIds ?? [])]))
+        await deps.cancelPending(bookingId, STALE_ON_CANCEL, now);
+    }
 
     const manageUrl = manageUrlOf(deps, payload);
     const history = { kind: payload.kind, audience: payload.audience, version: payload.version };

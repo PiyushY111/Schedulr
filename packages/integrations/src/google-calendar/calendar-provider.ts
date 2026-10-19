@@ -19,7 +19,7 @@ import type {
   FreeBusyResult,
 } from '../types';
 
-import { googleBlockEventIdFor, googleEventIdFor } from './event-id';
+import { calendarEventIdFor, googleBlockEventIdFor } from './event-id';
 import { createGoogleFetch } from './http';
 import type { GoogleFetchOptions } from './http';
 import { bookingVersionOf, createListEventChanges } from './list-changes';
@@ -42,6 +42,9 @@ export function eventContentHash(input: CalendarEventInput): string {
     input;
   const content = JSON.stringify([
     bookingId,
+    // Phase 13 M5: a series' rule is content too (a cancelled date changes its EXDATEs). Single
+    // bookings hash exactly as before.
+    ...(input.seriesId === undefined ? [] : [input.seriesId, input.recurrence ?? []]),
     summary,
     description,
     start,
@@ -65,9 +68,11 @@ function eventBody(input: CalendarEventInput) {
       ...(displayName === undefined ? {} : { displayName }),
     })),
     ...(input.location === null ? {} : { location: input.location }),
+    ...(input.recurrence === undefined ? {} : { recurrence: [...input.recurrence] }),
     extendedProperties: {
       private: {
         schedulerBookingId: input.bookingId,
+        ...(input.seriesId === undefined ? {} : { schedulerSeriesId: input.seriesId }),
         schedulerVersion: String(input.version),
         schedulerHash: eventContentHash(input),
       },
@@ -235,10 +240,15 @@ export function createGoogleCalendarProvider(options: GoogleFetchOptions = {}): 
       const event = await eventRequest(auth, 'POST', `${calendarPath(calendarId)}/events`, {
         query: { conferenceDataVersion: '1', sendUpdates: input.sendUpdates },
         body: {
-          id: googleEventIdFor(input.bookingId),
+          id: calendarEventIdFor(input),
           ...eventBody(input),
           ...(input.conference === 'google_meet'
-            ? { conferenceData: googleMeet.createRequest(input.bookingId, input.version) }
+            ? {
+                conferenceData: googleMeet.createRequest(
+                  input.seriesId ?? input.bookingId,
+                  input.version,
+                ),
+              }
             : {}),
         },
       });
@@ -253,7 +263,12 @@ export function createGoogleCalendarProvider(options: GoogleFetchOptions = {}): 
           status: 'confirmed',
           ...eventBody(input),
           ...(options.addConference === true
-            ? { conferenceData: googleMeet.createRequest(input.bookingId, input.version) }
+            ? {
+                conferenceData: googleMeet.createRequest(
+                  input.seriesId ?? input.bookingId,
+                  input.version,
+                ),
+              }
             : {}),
         },
       });

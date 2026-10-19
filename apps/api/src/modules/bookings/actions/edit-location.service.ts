@@ -1,7 +1,7 @@
 import { ErrorCode } from '@scheduler/shared';
 import type { EditLocation } from '@scheduler/shared';
 
-import { AppError, fieldError } from '../../../lib/errors';
+import { AppError, ConflictError, fieldError } from '../../../lib/errors';
 
 import { notUpcoming, stillThere } from './context';
 import type { BookingActionDeps } from './context';
@@ -28,6 +28,10 @@ export function createEditLocation(deps: EditLocationDeps) {
     const booking = await deps.owned(hostId, uid);
     const now = deps.clock.now();
     if (booking.status !== 'CONFIRMED' || booking.end <= now) throw notUpcoming();
+    // Phase 13 M5: every date of a series shares one Google event (and its place).
+    if (booking.seriesId !== null) {
+      throw new ConflictError('The place of a series is the same for all its dates');
+    }
     if (location.kind === 'ask_invitee') {
       throw fieldError(['location'], 'Choose where the meeting happens');
     }

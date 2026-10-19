@@ -50,6 +50,7 @@ const FULL: EventSettings = {
   },
   seats: null,
   approval: { required: false, expiryHours: 24 },
+  recurring: { enabled: false, allowedFreqs: ['WEEKLY'], maxCount: 6 },
 };
 
 interface Captured {
@@ -562,6 +563,60 @@ describe('approvals (Phase 12 M2)', () => {
     await user.click(save());
 
     expect(await screen.findByText('Wait at most 7 days (168 hours)')).toBeInTheDocument();
+    expect(captured.put).toEqual([]);
+  });
+});
+
+describe('recurring series (Phase 13 M5)', () => {
+  it('lets invitees book weekly or every two weeks, up to 12 meetings', async () => {
+    const { user, captured } = await open(defaultSettings, 'invitee');
+
+    await user.click(screen.getByRole('switch', { name: 'Let invitees book a recurring series' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Every 2 weeks' }));
+    const most = screen.getByLabelText(/Most meetings in one series/);
+    await user.clear(most);
+    await user.type(most, '12');
+    await user.click(save());
+
+    await waitFor(() => {
+      expect(captured.put).toEqual([
+        {
+          ...defaultSettings,
+          recurring: { enabled: true, allowedFreqs: ['WEEKLY', 'BIWEEKLY'], maxCount: 12 },
+        },
+      ]);
+    });
+  });
+
+  it('needs a frequency, and at most 24 meetings', async () => {
+    const { user, captured } = await open(
+      { ...defaultSettings, recurring: { enabled: true, allowedFreqs: ['WEEKLY'], maxCount: 6 } },
+      'invitee',
+    );
+
+    await user.click(screen.getByRole('checkbox', { name: 'Weekly' }));
+    const most = screen.getByLabelText(/Most meetings in one series/);
+    await user.clear(most);
+    await user.type(most, '30');
+    await user.click(save());
+
+    expect(await screen.findByText('Choose at least one frequency')).toBeInTheDocument();
+    expect(screen.getByText('Allow at most 24 meetings')).toBeInTheDocument();
+    expect(captured.put).toEqual([]);
+  });
+
+  it('says why an event that needs approval cannot repeat', async () => {
+    const { user, captured } = await open(
+      { ...defaultSettings, approval: { required: true, expiryHours: 24 } },
+      'invitee',
+    );
+
+    await user.click(screen.getByRole('switch', { name: 'Let invitees book a recurring series' }));
+    await user.click(save());
+
+    expect(
+      await screen.findByText('Events that need your approval cannot be booked as a series'),
+    ).toBeInTheDocument();
     expect(captured.put).toEqual([]);
   });
 });

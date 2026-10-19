@@ -1,6 +1,7 @@
 import type { RequestHandler, Response } from 'express';
 
 import { apiSuccess, IDEMPOTENCY_KEY_HEADER } from '@scheduler/shared';
+import type { SeriesCancel } from '@scheduler/shared';
 
 import type { SlotsQuery } from '../availability/schemas';
 
@@ -37,6 +38,16 @@ export function createManageController(manage: ManageService) {
     res.json(apiSuccess(result));
   };
 
+  /** Phase 13 M5: cancel one date of the invitee's series, or every later one. */
+  const cancelSeries: RequestHandler = async (req, res) => {
+    const result = await manage.cancelSeries(
+      tokenOf(req.params.token),
+      req.valid.body as SeriesCancel,
+    );
+    privately(res);
+    res.json(apiSuccess(result));
+  };
+
   /** Phase 11: reschedule slots through the manage token (hidden and link events too). */
   const slots: RequestHandler = async (req, res) => {
     const result = await manage.slots(tokenOf(req.params.token), req.valid.query as SlotsQuery);
@@ -44,7 +55,7 @@ export function createManageController(manage: ManageService) {
     res.json(apiSuccess(result));
   };
 
-  return { view, reschedule, cancel, slots };
+  return { view, reschedule, cancel, cancelSeries, slots };
 }
 
 export type ManageController = ReturnType<typeof createManageController>;

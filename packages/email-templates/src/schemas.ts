@@ -44,6 +44,19 @@ const meetingFields = {
   description: z.string().max(5000).optional(),
   hostAvatarUrl: imageUrlSchema.optional(),
   icsUrl: linkSchema.optional(),
+  /**
+   * Phase 13 M5: the email is about these dates of a recurring series (a booked series, or the
+   * dates an "all future" cancellation took away); the card lists them.
+   */
+  series: z
+    .strictObject({
+      frequency: z.enum(['WEEKLY', 'BIWEEKLY']),
+      occurrences: z
+        .array(z.strictObject({ startUtc: instantSchema, endUtc: instantSchema }))
+        .min(1)
+        .max(24),
+    })
+    .optional(),
 };
 
 /** RFC 3339 instant → epoch ms, or NaN (the field's own schema reports the format error). */

@@ -36,12 +36,16 @@ export const PUBLIC_ROUTES = new Set([
   'POST /public/holds',
   // Booking (Phase 6 M4): anyone may book; Idempotency-Key and a per-IP limit guard it.
   'POST /public/bookings/:username/:eventSlug',
+  // Phase 13 M5: which dates of a series are free (read-only), rate limited per IP.
+  'POST /public/series/:username/:eventSlug/preview',
   // The invitee's calendar file (M6): the ICS token in the query is the credential.
   'GET /public/bookings/:uid/ics',
   // The invitee's manage link (M7): the token in the path is the credential.
   'GET /public/manage/:token',
   'POST /public/manage/:token/reschedule',
   'POST /public/manage/:token/cancel',
+  // Phase 13 M5: cancel one date of the series, or every later one (same token as above).
+  'POST /public/manage/:token/series/cancel',
   // Reschedule slots (Phase 11): the manage token is the credential; works for hidden events.
   'GET /public/manage/:token/slots',
   'DELETE /public/holds/:holdId',

@@ -78,6 +78,16 @@ const withWhom = (data: {
   inviteeName: string;
 }) => (data.audience === 'invitee' ? data.hostName : data.inviteeName);
 
+/** Phase 13 M5: ` (6 weekly meetings)` when the email is about a series' dates. */
+const seriesNote = (data: {
+  series?: { frequency: string; occurrences: unknown[] } | undefined;
+}) => {
+  if (data.series === undefined) return '';
+  const count = data.series.occurrences.length;
+  const how = data.series.frequency === 'WEEKLY' ? 'weekly' : 'biweekly';
+  return ` (${String(count)} ${how} ${count === 1 ? 'meeting' : 'meetings'})`;
+};
+
 const meetingCount = (count: number, none: string) =>
   count === 0 ? none : count === 1 ? '1 meeting' : `${String(count)} meetings`;
 
@@ -86,13 +96,13 @@ export const registry = {
     BookingConfirmedInvitee,
     schemas.bookingConfirmedInviteeSchema,
     'TRANSACTIONAL',
-    (d) => `Confirmed: ${d.eventTitle} with ${d.hostName}`,
+    (d) => `Confirmed: ${d.eventTitle} with ${d.hostName}${seriesNote(d)}`,
   ),
   'booking.confirmed.owner': def(
     BookingConfirmedOwner,
     schemas.bookingConfirmedOwnerSchema,
     'TRANSACTIONAL',
-    (d) => `New booking: ${d.inviteeName} — ${d.eventTitle}`,
+    (d) => `New booking: ${d.inviteeName} — ${d.eventTitle}${seriesNote(d)}`,
   ),
   'booking.rescheduled': def(
     BookingRescheduled,
@@ -104,7 +114,7 @@ export const registry = {
     BookingCancelled,
     schemas.bookingCancelledSchema,
     'TRANSACTIONAL',
-    (d) => `Cancelled: ${d.eventTitle} with ${withWhom(d)}`,
+    (d) => `Cancelled: ${d.eventTitle} with ${withWhom(d)}${seriesNote(d)}`,
   ),
   'booking.host-changed': def(
     BookingHostChanged,

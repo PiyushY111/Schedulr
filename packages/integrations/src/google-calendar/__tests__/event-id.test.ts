@@ -1,7 +1,12 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { googleBlockEventIdFor, googleEventIdFor } from '../event-id';
+import {
+  calendarEventIdFor,
+  googleBlockEventIdFor,
+  googleEventIdFor,
+  googleSeriesEventIdFor,
+} from '../event-id';
 
 const BASE32HEX = /^[a-v0-9]{5,1024}$/;
 
@@ -33,5 +38,25 @@ describe('googleBlockEventIdFor', () => {
       }),
       { numRuns: 200 },
     );
+  });
+});
+
+describe('googleSeriesEventIdFor', () => {
+  it('is base32hex and never collides with a booking id for the same uuid', () => {
+    fc.assert(
+      fc.property(fc.uuid(), (id) => {
+        expect(googleSeriesEventIdFor(id)).toMatch(BASE32HEX);
+        expect(googleSeriesEventIdFor(id)).not.toBe(googleEventIdFor(id));
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it('is what a series event is keyed by', () => {
+    const bookingId = '0b1c8a1e-3f7e-4c1a-9b7a-2a4f8f7b9c10';
+    const seriesId = '7a1c8a1e-3f7e-4c1a-9b7a-2a4f8f7b9c10';
+
+    expect(calendarEventIdFor({ bookingId })).toBe(googleEventIdFor(bookingId));
+    expect(calendarEventIdFor({ bookingId, seriesId })).toBe(googleSeriesEventIdFor(seriesId));
   });
 });

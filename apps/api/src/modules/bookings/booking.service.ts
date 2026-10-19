@@ -63,6 +63,7 @@ import { groupJoinOf, joinGroupSession } from './group/join-session.service';
 import type { IdempotencyStore } from './idempotency';
 import { requestHashOf } from './idempotency';
 import { encryptLinks, newTokens } from './links';
+import { checkRecurrence, createSeriesBooking } from './recurring/book-series.service';
 import { assignRoundRobinHost, retryingRoundRobin } from './round-robin/assign';
 import { newBookingUid } from './uid';
 
@@ -76,6 +77,7 @@ export interface BookingServiceDeps {
     | 'busyAround'
     | 'eventTypeFor'
     | 'roundRobinCandidates'
+    | 'seriesZone'
   >;
   questions: { publicFor(eventTypeId: string): Promise<PublicQuestion[]> };
   /** Releases the booker's soft hold (never fails the booking). */
@@ -184,6 +186,7 @@ const ROUTED_LINK_TTL_MS = 24 * 60 * 60_000;
 
 export function createBookingService(deps: BookingServiceDeps) {
   const { bookings, availability, idempotency } = deps;
+  const series = createSeriesBooking(deps);
 
   /** The alternatives shown with a 409 (computed after the transaction rolled back). */
   async function alternatives(
@@ -243,7 +246,7 @@ export function createBookingService(deps: BookingServiceDeps) {
       questions: PublicQuestion[];
       location: BookableEvent['locations'][number] | null;
     },
-    ids: { uid: string; key: string; hash: string; tokens: NewBooking['tokens'] },
+    ids: { uid: string; key: string | null; hash: string | null; tokens: NewBooking['tokens'] },
   ): NewBooking {
     const start = fromIsoUtc(request.startUtc);
     const labels = new Map(context.questions.map((question) => [question.id, question.label]));
@@ -342,6 +345,52 @@ export function createBookingService(deps: BookingServiceDeps) {
     await deps.afterCommit?.();
   }
 
+  /**
+   * Phase 13 M5: a series (every date or none). The key was acquired and the bot check passed;
+   * the key is released here whatever happens.
+   */
+  async function bookSeries(
+    context: {
+      eventType: SlotEventType;
+      event: BookableEvent;
+      questions: PublicQuestion[];
+      location: BookableEvent['locations'][number] | null;
+      request: BookingRequest;
+      recurrence: NonNullable<BookingRequest['recurrence']>;
+    },
+    { key, hash, holdSession }: { key: string; hash: string; holdSession: string | null },
+  ): Promise<BookingConfirmation> {
+    const { eventType, request } = context;
+    let booked: Awaited<ReturnType<typeof series.book>>;
+    try {
+      booked = await series.book({
+        eventType,
+        request,
+        recurrence: context.recurrence,
+        key,
+        hash,
+        rowFor: (ids) => newBooking(request, context, { ...ids, tokens: [] }),
+      });
+    } catch (error) {
+      if (error instanceof IdempotencyConflictError) {
+        const winner = await bookings.findByIdempotencyKey(key);
+        if (winner !== null) return await replayOrRefuse(key, hash, winner);
+      }
+      throw error;
+    } finally {
+      await idempotency.release(key);
+    }
+    const stored = await bookings.findByIdempotencyKey(key);
+    if (stored === null) throw new Error('A committed series was not found by its key');
+    const confirmation = confirmationOf(stored, {
+      manageUrl: manageUrlOf(deps.links, booked.links.manage),
+      icsUrl: icsUrlOf(deps.links, booked.uid, booked.links.ics),
+    });
+    await idempotency.remember(key, confirmation);
+    await afterCommit(hostPlanOf(eventType).lockIds, request, holdSession);
+    return confirmation;
+  }
+
   /** The one booking path (Phase 6), for an event by slug or through a single-use link. */
   async function book(
     { eventType, username, slug, link, snippet = null }: BookingTarget,
@@ -372,6 +421,13 @@ export function createBookingService(deps: BookingServiceDeps) {
 
     const existing = await bookings.findByIdempotencyKey(key.data);
     if (existing !== null) return replayOrRefuse(key.data, hash, existing);
+    // Phase 13 M5: refused before the bot check, so a wrong choice never spends its token.
+    if (request.recurrence !== undefined) {
+      checkRecurrence(eventType, request.recurrence, {
+        viaLink: link !== null || snippet !== null || consumeHold !== undefined,
+        rescheduleRequest: request.rescheduleRequestToken !== undefined,
+      });
+    }
     // After the replay check: retrying the request that used the link gets its booking back.
     if (link !== null) checkLink(link, fromIsoUtc(request.startUtc), request.durationMin);
     if (snippet !== null) checkSnippet(snippet, fromIsoUtc(request.startUtc), request.durationMin);
@@ -388,6 +444,13 @@ export function createBookingService(deps: BookingServiceDeps) {
     } catch (error) {
       await idempotency.release(key.data);
       throw error;
+    }
+
+    if (request.recurrence !== undefined) {
+      return bookSeries(
+        { eventType, event, questions, location, request, recurrence: request.recurrence },
+        { key: key.data, hash, holdSession },
+      );
     }
 
     const start = fromIsoUtc(request.startUtc);
@@ -547,6 +610,11 @@ export function createBookingService(deps: BookingServiceDeps) {
   }
 
   return {
+    /** Phase 13 M5 `POST /public/series/:username/:eventSlug/preview`. */
+    async previewSeries(username: string, slug: string, body: unknown) {
+      return series.preview(await availability.publicEventType(username, slug), body);
+    },
+
     /**
      * `POST /public/bookings/:username/:eventSlug`. Idempotent by key; the transaction holds the
      * host lock, re-checks the slot, and the exclusion constraint is the final word on overlaps.

@@ -101,3 +101,21 @@ export type {
   RescheduleRequestView,
   ResendConfirmation,
 } from './owner-actions';
+export {
+  recurrenceRequestSchema,
+  seriesCancelSchema,
+  seriesDatesOf,
+  seriesPreviewRequestSchema,
+} from './series';
+export type {
+  RecurrenceRequest,
+  SeriesCancel,
+  SeriesConflictDetails,
+  SeriesMemberLike,
+  SeriesOccurrenceView,
+  SeriesPreview,
+  SeriesPreviewOccurrence,
+  SeriesPreviewRequest,
+  SeriesRefusal,
+  SeriesView,
+} from './series';

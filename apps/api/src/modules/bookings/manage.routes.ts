@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import type { Request, RequestHandler } from 'express';
 
+import { seriesCancelSchema } from '@scheduler/shared';
+
 import { ipKey } from '../../lib/ip';
 import { readOnly } from '../../lib/rate-limit/policies';
 import { rateLimit } from '../../middleware/rate-limit';
@@ -53,5 +55,11 @@ export function manageRoutes(controller: ManageController, limiters: ManageLimit
     controller.reschedule,
   );
   router.post('/manage/:token/cancel', ...manageLimits(limiters, pathToken), controller.cancel);
+  router.post(
+    '/manage/:token/series/cancel',
+    ...manageLimits(limiters, pathToken),
+    validate({ body: seriesCancelSchema }),
+    controller.cancelSeries,
+  );
   return router;
 }

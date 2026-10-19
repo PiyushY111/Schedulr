@@ -64,6 +64,7 @@ const detail = (overrides: Partial<BookingDetail> = {}): BookingDetail => ({
   singleUseLinkId: null,
   host: { userId: '11111111-1111-4111-8111-111111111111', name: 'Jane Doe' },
   reassignable: false,
+  series: null,
   chain: [],
   history: [{ type: 'CREATED', actor: 'invitee', at: '2026-10-01T10:00:00Z', detail: null }],
   emails: [],

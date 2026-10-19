@@ -1,4 +1,4 @@
-import { CalendarDays, CheckCircle2, Globe, Hourglass, MapPin, User } from 'lucide-react';
+import { CalendarDays, CheckCircle2, Globe, Hourglass, MapPin, Repeat, User } from 'lucide-react';
 import { useLocation, useParams } from 'react-router-dom';
 
 import type { BookingLocationView } from '@scheduler/shared';
@@ -6,10 +6,12 @@ import { Card, CardContent } from '@scheduler/ui';
 
 import { AddToCalendar } from '../../features/booking/components/add-to-calendar.tsx';
 import { BookingSteps } from '../../features/booking/components/booking-steps.tsx';
+import { SeriesDateList } from '../../features/booking/components/recurring-options.tsx';
 import { usePreferredTimeFormat } from '../../features/booking/hooks/use-time-format.ts';
 import { safeHttpUrl } from '../../features/booking/lib/calendar-links.ts';
 import { loadConfirmation } from '../../features/booking/lib/confirmation-store.ts';
 import { browserLocale, zoneWithOffset } from '../../features/booking/lib/format.ts';
+import { FREQUENCY_LABELS } from '../../features/booking/lib/series.ts';
 import { describeWhen } from '../../features/booking/lib/when.ts';
 import { useEmbed } from '../../features/embed/embed-context.ts';
 import { isValidZone, parseZone } from '../../lib/time.ts';
@@ -132,6 +134,26 @@ export function ConfirmedRoute() {
                 <span className="block text-muted-foreground">{zoneWithOffset(zone)}</span>
               </dd>
             </div>
+            {confirmation.series !== undefined && (
+              <div className="flex gap-2">
+                <dt>
+                  <Repeat className="h-4 w-4 text-muted-foreground" aria-label="Repeats" />
+                </dt>
+                <dd className="space-y-1">
+                  <p>
+                    {FREQUENCY_LABELS[confirmation.series.freq]},{' '}
+                    {confirmation.series.occurrences.length} meetings
+                  </p>
+                  <SeriesDateList
+                    label="Every date of this series"
+                    dates={confirmation.series.occurrences}
+                    zone={zone}
+                    hour12={hour12}
+                    locale={locale}
+                  />
+                </dd>
+              </div>
+            )}
             {hostWhen && hostZone && (
               <div className="flex gap-2">
                 <dt>

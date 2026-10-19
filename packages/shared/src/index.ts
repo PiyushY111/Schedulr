@@ -128,10 +128,18 @@ export {
   REMINDER_LIMITS,
   SEAT_LIMITS,
   APPROVAL_EXPIRY_LIMITS,
+  DEFAULT_RECURRING,
+  RECURRENCE_FREQS,
+  RECURRING_LIMITS,
   SLOT_STEPS,
   toSettingsRow,
 } from './schemas/event-settings';
-export type { EventSettings, EventSettingsInput, SettingsRow } from './schemas/event-settings';
+export type {
+  EventSettings,
+  EventSettingsInput,
+  RecurrenceFrequency,
+  SettingsRow,
+} from './schemas/event-settings';
 export {
   isoWeekdaySchema,
   MAX_RANGES_PER_DAY,

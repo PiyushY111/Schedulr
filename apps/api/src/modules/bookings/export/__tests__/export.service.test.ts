@@ -39,6 +39,9 @@ const row = (index: number, overrides: Partial<OwnerBookingRow> = {}): OwnerBook
   cancelledAt: null,
   seatLimit: null,
   seatsTaken: 0,
+  seriesId: null,
+  occurrenceIndex: null,
+  recurrenceId: null,
   createdAt: Date.UTC(2026, 9, 1, 9),
   attendees: [
     {

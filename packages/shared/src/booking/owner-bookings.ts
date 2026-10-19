@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { isoDate } from '../schemas/common';
 
 import type { BookingLocationView } from './create-request';
+import type { SeriesView } from './series';
 
 /** `pending`: Phase 12 M2 requests waiting for the owner's approval. */
 export const BOOKING_TABS = ['upcoming', 'past', 'cancelled', 'pending'] as const;
@@ -40,6 +41,8 @@ export const bookingNotesSchema = z.strictObject({
 
 export const ownerCancelSchema = z.strictObject({
   reason: z.string().trim().max(1000, 'Use at most 1000 characters').optional(),
+  /** Phase 13 M5: a series booking — this date only, or it and every later one. */
+  scope: z.enum(['one', 'future']).default('one'),
 });
 
 /** Phase 9 M3: the owner's answer to a needs-attention flag. */
@@ -143,6 +146,8 @@ export interface BookingDetail extends BookingListItem {
   host: { userId: string; name: string };
   /** Phase 13 M3: a live, upcoming round-robin booking the owner may move to another host. */
   reassignable: boolean;
+  /** Phase 13 M5: the series it belongs to (null: a single booking). */
+  series: SeriesView | null;
 }
 
 /** Phase 13 M3 `POST /bookings/:uid/reassign`: a chosen host, or the next one by round robin. */

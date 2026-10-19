@@ -19,6 +19,7 @@ import {
 import type {
   EngineInput,
   EpochMs,
+  IanaZone,
   RoundRobinHost,
   GlobalRulesContext,
   Interval,
@@ -672,6 +673,17 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
         }),
       );
       return Object.fromEntries(entries);
+    },
+
+    /**
+     * Phase 13 M5: the zone a series keeps its wall time in — the event's fixed zone, else the
+     * schedule the owner offers it on. Null without a schedule (nothing can be booked).
+     */
+    async seriesZone(eventType: SlotEventType): Promise<IanaZone | null> {
+      const { timeZoneMode, fixedTimeZone, scheduleId } = eventType.settings;
+      if (timeZoneMode === 'FIXED' && fixedTimeZone !== null) return parseZone(fixedTimeZone);
+      const schedule = await repository.findSchedule(eventType.ownerId, scheduleId);
+      return schedule === null ? null : parseZone(schedule.timeZone);
     },
 
     /** Any live event type of the owner, active or not (reschedules of existing bookings). */

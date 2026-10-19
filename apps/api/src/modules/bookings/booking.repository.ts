@@ -28,6 +28,8 @@ import { createGroupTx } from './group/group.repository';
 import type { GroupTx } from './group/group.repository';
 import { snapshotOf } from './location-snapshot';
 import type { LocationSnapshot } from './location-snapshot';
+import { createSeriesTx, touchSeries } from './recurring/series.repository';
+import type { SeriesTx } from './recurring/series.repository';
 import type { RoundRobinTx } from './round-robin/round-robin.repository';
 import { createRoundRobinTx } from './round-robin/round-robin.repository';
 import type { NewTokenRow } from './token-rows';
@@ -58,6 +60,8 @@ export interface StoredConfirmation {
   hostName: string;
   /** Phase 12 M2: PENDING while the request waits (the booking's, or a group joiner's own). */
   status: 'CONFIRMED' | 'PENDING';
+  /** Phase 13 M5: the series' dates as booked (null: a single booking). */
+  series: { freq: 'WEEKLY' | 'BIWEEKLY'; occurrences: { start: EpochMs; end: EpochMs }[] } | null;
 }
 
 export type { NewTokenRow } from './token-rows';
@@ -78,8 +82,9 @@ export interface NewBooking {
   inviteeTimeZone: string;
   title: string;
   location: LocationSnapshot;
-  idempotencyKey: string;
-  requestHash: string;
+  /** Null for a series' later dates (the series' key is on its first). */
+  idempotencyKey: string | null;
+  requestHash: string | null;
   invitee: { name: string; email: string; timeZone: string };
   guests: string[];
   answers: { questionId: string; value: Prisma.InputJsonValue; labelSnapshot: string }[];
@@ -98,6 +103,11 @@ export interface NewBooking {
   guestNames?: Readonly<Record<string, string>>;
   /** Who made it, for the history (default: the invitee). */
   actor?: 'owner' | 'invitee';
+  /**
+   * Phase 13 M5: a date of a series (`index`), or a detached one (index null, its original
+   * start as `recurrenceId`).
+   */
+  series?: { id: string; index: number | null; recurrenceId?: EpochMs | null };
   /** Set for a reschedule: the new row continues the old one's chain (same UID and event). */
   chain?: {
     rescheduledFromId: string;
@@ -117,6 +127,8 @@ export interface BookingTx {
   group: GroupTx;
   /** Phase 13 M3: round-robin assignment (locks, fairness counts, reassignment). */
   roundRobin: RoundRobinTx;
+  /** Phase 13 M5: recurring series. */
+  series: SeriesTx;
   /**
    * Phase 13 M4: records the booking on the routing submission whose token hash this is —
    * only an unlinked one of this event's owner, sent to this event, within `since`.
@@ -240,6 +252,16 @@ const confirmationSelect = {
   status: true,
   host: { select: { name: true } },
   eventType: { select: { settings: { select: { redirectUrl: true } } } },
+  series: {
+    select: {
+      freq: true,
+      bookings: {
+        where: { occurrenceIndex: { not: null } },
+        orderBy: { occurrenceIndex: 'asc' },
+        select: { startUtc: true, endUtc: true },
+      },
+    },
+  },
 } as const;
 
 type ConfirmationRow = Prisma.BookingGetPayload<{ select: typeof confirmationSelect }>;
@@ -256,6 +278,16 @@ const toConfirmation = (row: ConfirmationRow): StoredConfirmation => ({
   redirectUrl: row.eventType.settings?.redirectUrl ?? null,
   hostName: row.host.name,
   status: row.status === 'PENDING' ? 'PENDING' : 'CONFIRMED',
+  series:
+    row.series === null
+      ? null
+      : {
+          freq: row.series.freq,
+          occurrences: row.series.bookings.map((booking) => ({
+            start: fromDbInstant(booking.startUtc),
+            end: fromDbInstant(booking.endUtc),
+          })),
+        },
 });
 
 /** A booking with what the invitee pages, .ics files and emails need. */
@@ -310,6 +342,11 @@ export interface BookingRecord {
   }[];
   /** Phase 12 M2: a PENDING booking's request expiry. */
   approvalExpiresAt?: EpochMs | null;
+  /** Phase 13 M5: the series it belongs to; `occurrenceIndex` null for a detached date. */
+  seriesId: string | null;
+  occurrenceIndex: number | null;
+  /** Phase 13 M5: a detached date's original start. */
+  recurrenceId: EpochMs | null;
   /** `attendeeId`: Phase 12, whose answer in a group session (null otherwise). */
   answers: {
     questionId: string;
@@ -386,6 +423,9 @@ export const recordSelect = {
   seatLimit: true,
   seatsTaken: true,
   approvalExpiresAt: true,
+  seriesId: true,
+  occurrenceIndex: true,
+  recurrenceIdUtc: true,
   host: { select: { name: true } },
   // The public page is the event owner's (a collective booking's organizer may be a co-host).
   eventType: { select: { slug: true, kind: true, owner: { select: { username: true } } } },
@@ -442,6 +482,9 @@ export const toRecord = (row: RecordRow): BookingRecord => ({
   seatLimit: row.seatLimit,
   seatsTaken: row.seatsTaken,
   approvalExpiresAt: instantOrNull(row.approvalExpiresAt),
+  seriesId: row.seriesId,
+  occurrenceIndex: row.occurrenceIndex,
+  recurrenceId: instantOrNull(row.recurrenceIdUtc),
   attendees: row.attendees.map(({ approvalExpiresAt, ...attendee }) => ({
     ...attendee,
     approvalExpiresAt: instantOrNull(approvalExpiresAt),
@@ -618,6 +661,8 @@ export function createBookingRepository(prisma: Database, logger?: Logger) {
     async withHostLock<T>(
       hostIds: string | readonly string[],
       work: (tx: BookingTx) => Promise<T>,
+      /** Phase 13 M5: a series checks up to 24 dates in one transaction. */
+      { timeoutMs = TX_TIMEOUT_MS }: { timeoutMs?: number } = {},
     ): Promise<T> {
       // Phase 13 M2: a collective booking holds every host's lock, always in the same (sorted)
       // order, so two bookings sharing hosts can never deadlock.
@@ -628,7 +673,7 @@ export function createBookingRepository(prisma: Database, logger?: Logger) {
             for (const id of ids) await lockHost(tx, id);
             return work(bookingTx(tx));
           },
-          { timeout: TX_TIMEOUT_MS },
+          { timeout: timeoutMs },
         );
       } catch (error) {
         throw translateBookingWriteError(error, logger);
@@ -645,6 +690,7 @@ function bookingTx(tx: Prisma.TransactionClient): BookingTx {
     holds: createDurableHoldStore(tx),
     group: createGroupTx(tx),
     roundRobin: createRoundRobinTx(tx),
+    series: createSeriesTx(tx),
     async linkRoutingSubmission({ tokenHash, bookingId, eventTypeId, ownerId, since }) {
       const { count } = await tx.routingSubmission.updateMany({
         where: {
@@ -722,6 +768,12 @@ function bookingTx(tx: Prisma.TransactionClient): BookingTx {
           singleUseLinkId: booking.singleUseLinkId ?? null,
           pollId: booking.pollId ?? null,
           shareSnippetId: booking.shareSnippetId ?? null,
+          seriesId: booking.series?.id ?? null,
+          occurrenceIndex: booking.series?.index ?? null,
+          recurrenceIdUtc:
+            booking.series?.recurrenceId === undefined || booking.series.recurrenceId === null
+              ? null
+              : toDbInstant(booking.series.recurrenceId),
           idempotencyKey: booking.idempotencyKey,
           requestHash: booking.requestHash,
           attendees: {
@@ -769,13 +821,16 @@ function bookingTx(tx: Prisma.TransactionClient): BookingTx {
     },
 
     async supersede(bookingId) {
-      await tx.booking.update({
+      const { seriesId } = await tx.booking.update({
         where: { id: bookingId },
         data: {
           status: 'RESCHEDULED',
           events: { create: { type: 'RESCHEDULED', actor: 'invitee' } },
         },
+        select: { seriesId: true },
       });
+      // Phase 13 M5: a moved date leaves the series' rule (its new booking is inserted next).
+      if (seriesId !== null) await touchSeries(tx, seriesId, { settle: false });
     },
 
     async revokeTokens(bookingId, purposes, now) {
@@ -786,7 +841,7 @@ function bookingTx(tx: Prisma.TransactionClient): BookingTx {
     },
 
     async cancel(bookingId, { reason, by, now }) {
-      await tx.booking.update({
+      const { seriesId } = await tx.booking.update({
         where: { id: bookingId },
         data: {
           status: 'CANCELLED',
@@ -803,7 +858,11 @@ function bookingTx(tx: Prisma.TransactionClient): BookingTx {
             },
           },
         },
+        select: { seriesId: true },
       });
+      // Phase 13 M5: every path that cancels a date (invitee, owner, reschedule request) also
+      // changes the series' calendar object; the last live date cancels the series.
+      if (seriesId !== null) await touchSeries(tx, seriesId, { settle: true });
     },
 
     async outbox(type, payload) {

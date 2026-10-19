@@ -144,6 +144,7 @@ export function createPublicService({
         redirectUrl: settings.redirectUrl,
         seats: settings.seats,
         requiresApproval: settings.approval.required,
+        recurring: settings.recurring,
       },
     };
   }

@@ -97,8 +97,8 @@ model User {
   createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  teamOwner       User?            @relation("TeamMembers", fields: [teamOwnerId], references: [id], onDelete: SetNull)
-  coHosts         User[]           @relation("TeamMembers")
+  teamOwner       User?             @relation("TeamMembers", fields: [teamOwnerId], references: [id], onDelete: SetNull)
+  coHosts         User[]            @relation("TeamMembers")
   teamInvites     TeamInvite[]
   /// Phase 13 M1: every booking this user hosts (organizer or not).
   bookingHosts    BookingHost[]
@@ -106,6 +106,8 @@ model User {
   hostAssignments HostAssignment[]
   /// Phase 13 M4: routing forms that send invitees to an event, a URL or a message.
   routingForms    RoutingForm[]
+  /// Phase 13 M5: recurring series this user organizes.
+  recurringSeries RecurringSeries[]
 
   sessions               Session[]
   verificationTokens     VerificationToken[]
@@ -277,54 +279,61 @@ model EventType {
   singleUseLinks        SingleUseLink[]
   polls                 Poll[]
   shareSnippets         ShareSnippet[]
+  /// Phase 13 M5.
+  recurringSeries       RecurringSeries[]
 
   @@index([ownerId, position])
   @@map("event_types")
 }
 
 model EventTypeSettings {
-  eventTypeId            String       @id @map("event_type_id") @db.Uuid
-  bufferBeforeMin        Int          @default(0) @map("buffer_before_min")
-  bufferAfterMin         Int          @default(0) @map("buffer_after_min")
-  minNoticeMin           Int          @default(240) @map("min_notice_min")
-  windowType             WindowType   @default(ROLLING) @map("window_type")
-  windowRollingDays      Int?         @default(60) @map("window_rolling_days")
-  windowBusinessDays     Boolean      @default(false) @map("window_business_days")
-  windowStartDate        DateTime?    @map("window_start_date") @db.Date
-  windowEndDate          DateTime?    @map("window_end_date") @db.Date
+  eventTypeId            String           @id @map("event_type_id") @db.Uuid
+  bufferBeforeMin        Int              @default(0) @map("buffer_before_min")
+  bufferAfterMin         Int              @default(0) @map("buffer_after_min")
+  minNoticeMin           Int              @default(240) @map("min_notice_min")
+  windowType             WindowType       @default(ROLLING) @map("window_type")
+  windowRollingDays      Int?             @default(60) @map("window_rolling_days")
+  windowBusinessDays     Boolean          @default(false) @map("window_business_days")
+  windowStartDate        DateTime?        @map("window_start_date") @db.Date
+  windowEndDate          DateTime?        @map("window_end_date") @db.Date
   /// Null = step by the booked duration.
-  slotStepMin            Int?         @map("slot_step_min")
-  dailyLimit             Int?         @map("daily_limit")
-  weeklyLimit            Int?         @map("weekly_limit")
+  slotStepMin            Int?             @map("slot_step_min")
+  dailyLimit             Int?             @map("daily_limit")
+  weeklyLimit            Int?             @map("weekly_limit")
   /// Null = the owner's default schedule.
-  scheduleId             String?      @map("schedule_id") @db.Uuid
-  allowGuests            Boolean      @default(false) @map("allow_guests")
-  maxGuests              Int          @default(0) @map("max_guests")
-  redirectUrl            String?      @map("redirect_url") @db.VarChar(2048)
-  timeZoneMode           TimeZoneMode @default(INVITEE) @map("time_zone_mode")
-  fixedTimeZone          String?      @map("fixed_time_zone")
-  rescheduleMinNoticeMin Int?         @map("reschedule_min_notice_min")
-  cancelMinNoticeMin     Int?         @map("cancel_min_notice_min")
-  maxReschedules         Int?         @map("max_reschedules")
+  scheduleId             String?          @map("schedule_id") @db.Uuid
+  allowGuests            Boolean          @default(false) @map("allow_guests")
+  maxGuests              Int              @default(0) @map("max_guests")
+  redirectUrl            String?          @map("redirect_url") @db.VarChar(2048)
+  timeZoneMode           TimeZoneMode     @default(INVITEE) @map("time_zone_mode")
+  fixedTimeZone          String?          @map("fixed_time_zone")
+  rescheduleMinNoticeMin Int?             @map("reschedule_min_notice_min")
+  cancelMinNoticeMin     Int?             @map("cancel_min_notice_min")
+  maxReschedules         Int?             @map("max_reschedules")
   /// Phase 7 (decision D9): minutes before the start; 5 … 10080, at most 5 (raw check constraint).
-  reminderOffsetsMin     Int[]        @default([1440, 60]) @map("reminder_offsets_min")
-  remindInvitee          Boolean      @default(true) @map("remind_invitee")
-  remindOwner            Boolean      @default(true) @map("remind_owner")
+  reminderOffsetsMin     Int[]            @default([1440, 60]) @map("reminder_offsets_min")
+  remindInvitee          Boolean          @default(true) @map("remind_invitee")
+  remindOwner            Boolean          @default(true) @map("remind_owner")
   /// Phase 10 M3: post-meeting follow-up email, minutes after the end (0 … 10080, raw check).
-  followUpEnabled        Boolean      @default(false) @map("follow_up_enabled")
-  followUpOffsetMin      Int          @default(60) @map("follow_up_offset_min")
+  followUpEnabled        Boolean          @default(false) @map("follow_up_enabled")
+  followUpOffsetMin      Int              @default(60) @map("follow_up_offset_min")
   /// Phase 10 D3: the built-in feedback page, or an external https URL (raw check).
-  feedbackMode           FeedbackMode @default(BUILTIN) @map("feedback_mode")
-  feedbackUrl            String?      @map("feedback_url") @db.VarChar(2048)
+  feedbackMode           FeedbackMode     @default(BUILTIN) @map("feedback_mode")
+  feedbackUrl            String?          @map("feedback_url") @db.VarChar(2048)
   /// Phase 12: seats per session; set exactly when the event is GROUP (2 … 500, raw check).
-  seatLimit              Int?         @map("seat_limit")
+  seatLimit              Int?             @map("seat_limit")
   /// Phase 12: invitees see who else joined (first names only); private by default.
-  showAttendees          Boolean      @default(false) @map("show_attendees")
+  showAttendees          Boolean          @default(false) @map("show_attendees")
   /// Phase 12 M2: bookings wait for the owner's approval.
-  requiresApproval       Boolean      @default(false) @map("requires_approval")
+  requiresApproval       Boolean          @default(false) @map("requires_approval")
   /// Phase 12 M2 (D7): an unanswered request expires after this many hours (1 … 168, raw check).
-  approvalExpiryHours    Int          @default(24) @map("approval_expiry_hours")
-  updatedAt              DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  approvalExpiryHours    Int              @default(24) @map("approval_expiry_hours")
+  /// Phase 13 M5: invitees may book a series (never with seats or approval: raw check).
+  recurringEnabled       Boolean          @default(false) @map("recurring_enabled")
+  recurringFreqs         RecurrenceFreq[] @default([WEEKLY]) @map("recurring_freqs")
+  /// Phase 13 M5: the longest series an invitee may book (2 … 24, raw check).
+  recurringMaxCount      Int              @default(6) @map("recurring_max_count")
+  updatedAt              DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   eventType EventType @relation(fields: [eventTypeId], references: [id], onDelete: Cascade)
   schedule  Schedule? @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
@@ -697,6 +706,12 @@ model Booking {
   decidedAt                 DateTime?             @map("decided_at") @db.Timestamptz(3)
   /// 'owner' | 'system'
   decidedBy                 String?               @map("decided_by")
+  /// Phase 13 M5: the recurring series this booking belongs to (null: a single booking).
+  seriesId                  String?               @map("series_id") @db.Uuid
+  /// Phase 13 M5: which date of the rule (0-based); null for a detached (rescheduled) one.
+  occurrenceIndex           Int?                  @map("occurrence_index")
+  /// Phase 13 M5: a detached occurrence's original start (its RECURRENCE-ID).
+  recurrenceIdUtc           DateTime?             @map("recurrence_id_utc") @db.Timestamptz(3)
   createdAt                 DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                 DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -705,6 +720,7 @@ model Booking {
   attendees               Attendee[]
   /// Phase 13 M4: the routing form submission this booking came from.
   routingSubmission       RoutingSubmission?
+  series                  RecurringSeries?   @relation(fields: [seriesId], references: [id])
   /// Phase 13 M1: the organizer row is written by a trigger; collective events add HOST rows.
   hosts                   BookingHost[]
   answers                 Answer[]
@@ -725,6 +741,8 @@ model Booking {
   finalizedPoll           Poll?              @relation("PollBooking")
   takenShareSnippets      ShareSnippet[]     @relation("ShareSnippetBooking")
 
+  /// Phase 13 M5: one booking per date of a series.
+  @@unique([seriesId, occurrenceIndex])
   @@index([hostId, startUtc])
   @@index([hostId, status, startUtc])
   @@index([icsUid])
@@ -735,7 +753,62 @@ model Booking {
   @@index([shareSnippetId])
   /// Phase 13 M3: round-robin fairness counts (an event's bookings per organizer).
   @@index([eventTypeId, hostId, createdAt])
+  @@index([seriesId])
   @@map("bookings")
+}
+
+/// Phase 13 M5: weekly or biweekly occurrences of one booking (decision D6: one Google event).
+enum RecurrenceFreq {
+  WEEKLY
+  BIWEEKLY
+
+  @@map("recurrence_freq")
+}
+
+enum SeriesStatus {
+  ACTIVE
+  CANCELLED
+
+  @@map("series_status")
+}
+
+/// Phase 13 M5: a recurring booking. Each date is a Booking (`seriesId`, `occurrenceIndex`), booked
+/// all-or-nothing; the series keeps the rule, the calendar UID and the Google event.
+model RecurringSeries {
+  id              String         @id @default(uuid()) @db.Uuid
+  eventTypeId     String         @map("event_type_id") @db.Uuid
+  /// The organizer of every date (round robin: the one host free on all of them).
+  organizerId     String         @map("organizer_id") @db.Uuid
+  freq            RecurrenceFreq
+  /// Dates in the rule as booked (2 … 24, raw check).
+  count           Int
+  /// The rule as booked (`FREQ=WEEKLY;INTERVAL=n;COUNT=c`).
+  rrule           String         @db.VarChar(200)
+  /// The IANA zone the wall time is kept in (the host schedule's, or the event's fixed zone).
+  timeZone        String         @map("time_zone")
+  /// The first date's wall time in that zone, `2026-10-19T10:00`.
+  startLocal      String         @map("start_local") @db.VarChar(16)
+  status          SeriesStatus   @default(ACTIVE)
+  /// Set once later dates were cancelled: the last one kept (the rule's UNTIL).
+  untilUtc        DateTime?      @map("until_utc") @db.Timestamptz(3)
+  /// The calendar object of the whole series (.ics UID); bumped SEQUENCE on every change.
+  icsUid          String         @unique @map("ics_uid")
+  icsSequence     Int            @default(0) @map("ics_sequence")
+  /// Bumped on every change of any date; the series' calendar writes compare it.
+  version         Int            @default(1)
+  /// The recurring Google event (D6) and its Meet link.
+  externalEventId String?        @map("external_event_id")
+  meetingUrl      String?        @map("meeting_url")
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  eventType EventType @relation(fields: [eventTypeId], references: [id])
+  organizer User      @relation(fields: [organizerId], references: [id])
+  bookings  Booking[]
+
+  @@index([organizerId])
+  @@index([eventTypeId])
+  @@map("recurring_series")
 }
 
 /// Phase 9: why a booking needs the owner's attention after a change made in Google.

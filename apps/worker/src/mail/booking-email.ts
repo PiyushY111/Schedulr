@@ -118,6 +118,19 @@ export const answersOf = (view: EffectsView) =>
     value: Array.isArray(answer.value) ? answer.value.join(', ') : String(answer.value),
   }));
 
+/**
+ * Phase 13 M5: the series dates an email is about (`seriesBookingIds`: a booked series, or the
+ * dates "all future" took away), where each is now.
+ */
+export function seriesDataOf(view: EffectsView, payload: BookingEmailPayload) {
+  const ids = new Set(payload.seriesBookingIds ?? []);
+  if (ids.size === 0 || view.series === null) return {};
+  const occurrences = view.series.dates
+    .filter((date) => ids.has(date.holderId))
+    .map((date) => ({ startUtc: toIsoUtc(date.holderStart), endUtc: toIsoUtc(date.holderEnd) }));
+  return occurrences.length === 0 ? {} : { series: { frequency: view.series.freq, occurrences } };
+}
+
 /** Invitee mail is "<host> via <sender>" and replies go to the host; owner mail replies go to the invitee. */
 export function senderOf(view: EffectsView, forOwner: boolean, senderName: string) {
   return forOwner
@@ -154,7 +167,7 @@ export function bookingEmailInput({
 }: BookingEmailContext): SendEmailInput<TemplateKey> {
   const forOwner = payload.audience === 'owner';
   const invitee = inviteeOf(view);
-  const meeting = meetingOf(view, forOwner);
+  const meeting = { ...meetingOf(view, forOwner), ...seriesDataOf(view, payload) };
   const owner = {
     audience: 'owner',
     bookingUrl: `${settings.webUrl}/app/bookings?booking=${view.uid}`,

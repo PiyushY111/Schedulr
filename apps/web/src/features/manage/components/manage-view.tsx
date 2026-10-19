@@ -15,6 +15,7 @@ import { POLICY_REASONS } from '../policy.ts';
 
 import { CancelDialog } from './cancel-dialog.tsx';
 import { RescheduleFlow } from './reschedule-flow.tsx';
+import { SeriesPanel } from './series-panel.tsx';
 
 const RESCHEDULE_PARAM = 'reschedule';
 
@@ -94,6 +95,16 @@ export function ManageBooking({ token, view }: { token: string; view: ManageView
           </li>
         </ul>
         <StatusNote view={view} />
+        {view.series !== null && !rescheduling && (
+          <SeriesPanel
+            token={token}
+            series={view.series}
+            uid={view.uid}
+            zone={zone}
+            hour12={format === '12'}
+            locale={locale}
+          />
+        )}
         {active && !rescheduling && (
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1">

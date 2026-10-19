@@ -60,6 +60,8 @@ const session = (overrides: Partial<EffectsView> = {}): EffectsView => ({
   calendarFailed: false,
   feedback: { mode: 'BUILTIN', url: null },
   coHosts: [],
+  occurrenceIndex: null,
+  series: null,
   ...overrides,
 });
 

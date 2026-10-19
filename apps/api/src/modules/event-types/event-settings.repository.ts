@@ -41,6 +41,9 @@ export const SETTINGS_FIELDS = {
   showAttendees: true,
   requiresApproval: true,
   approvalExpiryHours: true,
+  recurringEnabled: true,
+  recurringFreqs: true,
+  recurringMaxCount: true,
 } as const satisfies Prisma.EventTypeSettingsSelect;
 
 type SettingsColumns = Omit<EventTypeSettings, 'eventTypeId' | 'updatedAt'>;

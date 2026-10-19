@@ -13,6 +13,8 @@ export interface DestinationResolver {
 
 export interface WriteResult {
   bookingId: string;
+  /** Phase 13 M5: the write was a series' event (recorded on the series). */
+  seriesId?: string | undefined;
   version: number;
   externalEventId: string;
   calendarExternalId: string;
@@ -27,5 +29,10 @@ export interface WriteResult {
  */
 export interface WriteResultSink {
   recorded(result: WriteResult): Promise<void>;
-  failed(failure: { bookingId: string; version: number; error: string }): Promise<void>;
+  failed(failure: {
+    bookingId: string;
+    seriesId?: string | undefined;
+    version: number;
+    error: string;
+  }): Promise<void>;
 }

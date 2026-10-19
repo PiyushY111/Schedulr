@@ -97,6 +97,7 @@ export function publicEventFixture(
       redirectUrl: null,
       seats: null,
       requiresApproval: false,
+      recurring: { enabled: false, allowedFreqs: ['WEEKLY'], maxCount: 6 },
       ...overrides,
     },
   };
@@ -128,6 +129,7 @@ export const defaultSettings: EventSettings = {
   followUp: { enabled: false, offsetMin: 60, feedback: { mode: 'BUILTIN' } },
   seats: null,
   approval: { required: false, expiryHours: 24 },
+  recurring: { enabled: false, allowedFreqs: ['WEEKLY'], maxCount: 6 },
 };
 
 let eventTypeCount = 0;

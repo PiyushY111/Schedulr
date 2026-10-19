@@ -200,6 +200,9 @@ export function draftEventType(ownerId: string, durationMin: number): SlotEventT
       showAttendees: false,
       requiresApproval: false,
       approvalExpiryHours: 24,
+      recurringEnabled: false,
+      recurringFreqs: ['WEEKLY'],
+      recurringMaxCount: 6,
     },
   };
 }

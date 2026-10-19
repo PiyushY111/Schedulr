@@ -41,6 +41,10 @@ export function createReassignService(deps: ReassignServiceDeps) {
     if (row.eventKind !== 'ROUND_ROBIN') {
       throw new ConflictError('Only round-robin bookings can be reassigned');
     }
+    // Phase 13 M5: a series has one organizer and one Google event for all of its dates.
+    if (row.seriesId !== null) {
+      throw new ConflictError('The dates of a series keep their host; they cannot be reassigned');
+    }
     if (!LIVE.has(row.status) || row.end <= clock.now()) {
       throw new ConflictError('Only upcoming bookings can be reassigned');
     }

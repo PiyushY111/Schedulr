@@ -86,6 +86,8 @@ export const ErrorCode = {
   ACCOUNT_HAS_TEAM_MEMBERS: 'ACCOUNT_HAS_TEAM_MEMBERS',
   /** 409: a routing form field is still used by rules (details.rules, details.fallback). */
   FIELD_IN_USE: 'FIELD_IN_USE',
+  /** 409: a date of a recurring series is not free; nothing was booked (details.conflicts). */
+  SERIES_CONFLICT: 'SERIES_CONFLICT',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

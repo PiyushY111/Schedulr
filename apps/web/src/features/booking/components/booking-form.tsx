@@ -10,6 +10,7 @@ import type {
   BookingRequest,
   BotCheck,
   PublicEventPage,
+  RecurrenceRequest,
 } from '@scheduler/shared';
 import { Button, Label, Textarea } from '@scheduler/ui';
 
@@ -24,6 +25,7 @@ import { nextSlotsOf, useCreateBooking } from '../api/bookings.ts';
 import type { NextSlot } from '../api/bookings.ts';
 import { publicEventQuery, publicLinkQuery, publicSnippetQuery } from '../api/queries.ts';
 import { useRescheduleRequest } from '../api/reschedule-request.ts';
+import { seriesConflictsOf } from '../api/series.ts';
 import { redirectTarget } from '../lib/calendar-links.ts';
 import { saveConfirmation } from '../lib/confirmation-store.ts';
 import type { ConfirmedBooking } from '../lib/confirmation-store.ts';
@@ -40,10 +42,12 @@ import { forgetHold } from '../lib/hold-store.ts';
 import type { StoredHold } from '../lib/hold-store.ts';
 import { AttemptKey } from '../lib/idempotency.ts';
 import { leavePage, leaveTopPage } from '../lib/leave-page.ts';
+import { describeWhen } from '../lib/when.ts';
 
 import { GuestEmailsField } from './guest-emails-field.tsx';
 import { HoneypotField } from './honeypot-field.tsx';
 import { QuestionField } from './question-field.tsx';
+import { RecurringOptions } from './recurring-options.tsx';
 import { SlotTakenDialog } from './slot-taken-dialog.tsx';
 import { TurnstileWidget } from './turnstile-widget.tsx';
 
@@ -93,10 +97,14 @@ function hasFieldIssues(error: ApiError): boolean {
   return issuesOf(error).length > 0 || Object.keys(serverFieldErrors(error)).length > 0;
 }
 
-function submitLabel(pending: boolean, retrySeconds: number): string {
+function submitLabel(
+  pending: boolean,
+  retrySeconds: number,
+  recurrence: RecurrenceRequest | null,
+): string {
   if (pending) return 'Booking…';
   if (retrySeconds > 0) return `Try again in ${String(retrySeconds)}s`;
-  return 'Book';
+  return recurrence === null ? 'Book' : `Book ${String(recurrence.count)} meetings`;
 }
 
 /**
@@ -145,6 +153,16 @@ export function BookingForm({
   /** Phase 13 M4: a routed link's opaque token (`rs`): the booking links its submission. */
   const routingToken = params.get('rs');
   const rescheduleRequest = useRescheduleRequest(requestToken);
+  // Phase 13 M5: a series is booked on the event's own page only (not a private link or a
+  // "pick a new time" request).
+  const canRepeat =
+    event.recurring.enabled &&
+    linkToken === undefined &&
+    snippetToken === undefined &&
+    requestToken === null;
+  const [chosenRecurrence, setRecurrence] = React.useState<RecurrenceRequest | null>(null);
+  const recurrence = canRepeat ? chosenRecurrence : null;
+  const [seriesBookable, setSeriesBookable] = React.useState<boolean | null>(null);
   const requestData = rescheduleRequest.data;
   React.useEffect(() => {
     // Fill in the cancelled booking's details once they arrive, unless the invitee started typing.
@@ -237,6 +255,7 @@ export function BookingForm({
         ? {}
         : { rescheduleRequestToken: requestToken }),
       ...(routingToken === null || routingToken === '' ? {} : { routingToken }),
+      ...(recurrence === null ? {} : { recurrence }),
       form: values.form,
     };
     const idempotencyKey = attempt.current.for(body);
@@ -265,7 +284,18 @@ export function BookingForm({
       const startError = serverFieldErrors(error).startUtc;
       if (LINK_GONE.has(error.code)) setFormError(`${error.message}.`);
       else if (startError !== undefined) setFormError(`${startError}.`);
-      else if (error.code === 'SLOT_TAKEN' || error.code === 'SEATS_FULL')
+      else if (error.code === 'SERIES_CONFLICT') {
+        const dates = seriesConflictsOf(error.details).map(({ startUtc: at }) => {
+          const when = describeWhen(at, at, zone, hour12, locale);
+          return when.day;
+        });
+        setFormError(
+          `Nothing was booked: ${dates.length > 0 ? dates.join(', ') : 'some dates'} ${dates.length === 1 ? 'is' : 'are'} no longer free. Choose fewer meetings or another time.`,
+        );
+        void queryClient.invalidateQueries({
+          queryKey: ['public', host.username, event.slug, 'series-preview'],
+        });
+      } else if (error.code === 'SLOT_TAKEN' || error.code === 'SEATS_FULL')
         setTaken(nextSlotsOf(error.details));
       else if (GONE.has(error.code)) setFormError(`${error.message} Please pick another time.`);
       else if (error.code === 'RATE_LIMITED') {
@@ -377,6 +407,19 @@ export function BookingForm({
           <p className="text-sm text-destructive">{formState.errors.form.notes.message}</p>
         )}
       </div>
+      {canRepeat && (
+        <RecurringOptions
+          page={page}
+          startUtc={startUtc}
+          duration={duration}
+          zone={zone}
+          hour12={hour12}
+          locale={locale}
+          value={recurrence}
+          onChange={setRecurrence}
+          onBookable={setSeriesBookable}
+        />
+      )}
       {botCheck !== null && <HoneypotField ref={honeypot} />}
       {turnstileSiteKey !== null && (
         <TurnstileWidget
@@ -390,10 +433,13 @@ export function BookingForm({
         type="submit"
         className="w-full"
         disabled={
-          create.isPending || retrySeconds > 0 || (needsTurnstile && turnstileToken === null)
+          create.isPending ||
+          retrySeconds > 0 ||
+          (needsTurnstile && turnstileToken === null) ||
+          (recurrence !== null && seriesBookable === false)
         }
       >
-        {submitLabel(create.isPending, retrySeconds)}
+        {submitLabel(create.isPending, retrySeconds, recurrence)}
       </Button>
       <SlotTakenDialog
         open={taken !== undefined}

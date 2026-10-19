@@ -133,6 +133,55 @@ afterEach(() => {
   server.resetHandlers();
 });
 
+describe('a recurring series (Phase 13 M5)', () => {
+  const SERIES = '5e1c8a1e-3f7e-4c1a-9b7a-2a4f8f7b9c10';
+  const SERIES_EVENT = 'srs5e1c8a1e3f7e4c1a9b7a2a4f8f7b9c10';
+  const seriesSnapshot = (recurrence: string[], version = 1): CalendarWriteSnapshot => ({
+    ...snapshot({ recurrence }, version),
+    seriesId: SERIES,
+  });
+
+  it('writes one event keyed by the series, with the rule, and records it as the series’', async () => {
+    await writer().upsert(seriesSnapshot(['RRULE:FREQ=WEEKLY;INTERVAL=1;COUNT=6']));
+
+    expect(google.inserts[0]?.body).toMatchObject({
+      id: SERIES_EVENT,
+      recurrence: ['RRULE:FREQ=WEEKLY;INTERVAL=1;COUNT=6'],
+      extendedProperties: { private: { schedulerBookingId: BOOKING, schedulerSeriesId: SERIES } },
+    });
+    expect(recorded[0]).toMatchObject({ seriesId: SERIES, externalEventId: SERIES_EVENT });
+    expect(pollMeet).toHaveBeenCalledWith(expect.objectContaining({ seriesId: SERIES }));
+  });
+
+  it('a cancelled date rewrites the same event with its EXDATE', async () => {
+    await writer().upsert(seriesSnapshot(['RRULE:FREQ=WEEKLY;INTERVAL=1;COUNT=6']));
+
+    await writer().upsert(
+      seriesSnapshot(
+        ['RRULE:FREQ=WEEKLY;INTERVAL=1;COUNT=6', 'EXDATE;TZID=Europe/London:20261013T110000'],
+        2,
+      ),
+    );
+
+    expect(google.inserts).toHaveLength(1);
+    expect(google.patches).toHaveLength(1);
+    expect(google.patches[0]?.body).toMatchObject({
+      recurrence: [
+        'RRULE:FREQ=WEEKLY;INTERVAL=1;COUNT=6',
+        'EXDATE;TZID=Europe/London:20261013T110000',
+      ],
+    });
+  });
+
+  it('cancels the series’ event, not a date’s', async () => {
+    await writer().upsert(seriesSnapshot(['RRULE:FREQ=WEEKLY;INTERVAL=1;COUNT=6']));
+
+    await writer().cancel({ bookingId: BOOKING, seriesId: SERIES, version: 2, userId: ownerId });
+
+    expect(google.events.get(SERIES_EVENT)?.status).toBe('cancelled');
+  });
+});
+
 describe('upsert-event', () => {
   it('creates the event with the deterministic id, our private props and no invites', async () => {
     const result = await writer().upsert(snapshot());

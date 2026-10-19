@@ -102,6 +102,7 @@ import type { BookingActions } from './modules/bookings/owner.controller';
 import { createOwnerBookingRepository } from './modules/bookings/owner.repository';
 import { createOwnerBookingService } from './modules/bookings/owner.service';
 import type { OwnerBookingService } from './modules/bookings/owner.service';
+import { createSeriesRepository } from './modules/bookings/recurring/series.repository';
 import { createReassignService } from './modules/bookings/round-robin/reassign.service';
 import type { ReassignService } from './modules/bookings/round-robin/reassign.service';
 import { createRoundRobinRepository } from './modules/bookings/round-robin/round-robin.repository';
@@ -693,8 +694,10 @@ export function buildServices(deps: AppDeps): AppServices {
   });
 
   const approvalJobsQueue = approvalJobsQueueFrom(deps);
+  const seriesRepository = createSeriesRepository(prisma);
   const bookingDeps: BookingServiceDeps & ManageServiceDeps = {
     bookings: bookingRepository,
+    series: seriesRepository,
     availability,
     singleUseLinks,
     shareSnippets,
@@ -814,6 +817,7 @@ export function buildServices(deps: AppDeps): AppServices {
     }),
     ics: createIcsService({
       bookings: bookingRepository,
+      series: seriesRepository,
       clock,
       settings: {
         organizerEmail: env.BOOKING_ORGANIZER_EMAIL,
@@ -879,6 +883,7 @@ export function buildServices(deps: AppDeps): AppServices {
     ownerBookings: createOwnerBookingService({
       repository: ownerBookingRepository,
       manage,
+      series: seriesRepository,
       clock,
       ...(bookingDeps.afterCommit === undefined ? {} : { afterCommit: bookingDeps.afterCommit }),
     }),

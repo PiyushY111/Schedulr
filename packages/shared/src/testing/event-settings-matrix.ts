@@ -21,6 +21,7 @@ export const VALID_EVENT_SETTINGS: EventSettingsInput = {
   followUp: { enabled: false, offsetMin: 60, feedback: { mode: 'BUILTIN' } },
   seats: null,
   approval: { required: false, expiryHours: 24 },
+  recurring: { enabled: false, allowedFreqs: ['WEEKLY'], maxCount: 6 },
 };
 
 export const MATRIX_SCHEDULE_ID = '0b1c8a1e-3f7e-4c1a-9b7a-2a4f8f7b9c10';
@@ -379,5 +380,72 @@ export const EVENT_SETTINGS_MATRIX: EventSettingsMatrixRow[] = [
     input: { seats: { limit: 10, showAttendees: false }, guests: { allow: true, max: 2 } },
     valid: false,
     path: ['guests'],
+  },
+  {
+    name: 'a series weekly or biweekly, up to 24 times',
+    input: { recurring: { enabled: true, allowedFreqs: ['WEEKLY', 'BIWEEKLY'], maxCount: 24 } },
+    valid: true,
+  },
+  {
+    name: 'a series of at most 1',
+    input: { recurring: { enabled: true, allowedFreqs: ['WEEKLY'], maxCount: 1 } },
+    valid: false,
+    path: ['recurring', 'maxCount'],
+  },
+  {
+    name: 'a series of 25',
+    input: { recurring: { enabled: true, allowedFreqs: ['WEEKLY'], maxCount: 25 } },
+    valid: false,
+    path: ['recurring', 'maxCount'],
+  },
+  {
+    name: 'a series without a frequency',
+    input: { recurring: { enabled: true, allowedFreqs: [], maxCount: 6 } },
+    valid: false,
+    path: ['recurring', 'allowedFreqs'],
+  },
+  {
+    name: 'a frequency listed twice',
+    input: { recurring: { enabled: true, allowedFreqs: ['WEEKLY', 'WEEKLY'], maxCount: 6 } },
+    valid: false,
+    path: ['recurring', 'allowedFreqs'],
+  },
+  {
+    name: 'a monthly series',
+    input: { recurring: { enabled: true, allowedFreqs: ['MONTHLY'], maxCount: 6 } },
+    valid: false,
+    path: ['recurring', 'allowedFreqs', 0],
+  },
+  {
+    name: 'a repeating group event',
+    input: {
+      seats: { limit: 10, showAttendees: false },
+      recurring: { enabled: true, allowedFreqs: ['WEEKLY'], maxCount: 6 },
+    },
+    valid: false,
+    path: ['recurring'],
+  },
+  {
+    name: 'a repeating event that needs approval',
+    input: {
+      approval: { required: true, expiryHours: 24 },
+      recurring: { enabled: true, allowedFreqs: ['WEEKLY'], maxCount: 6 },
+    },
+    valid: false,
+    path: ['recurring'],
+  },
+  {
+    name: 'a group event with repeating switched off',
+    input: {
+      seats: { limit: 10, showAttendees: false },
+      recurring: { enabled: false, allowedFreqs: ['WEEKLY'], maxCount: 6 },
+    },
+    valid: true,
+  },
+  {
+    name: 'recurring left out',
+    input: { recurring: undefined },
+    valid: false,
+    path: ['recurring'],
   },
 ];

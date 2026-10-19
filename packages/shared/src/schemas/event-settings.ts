@@ -144,6 +144,28 @@ const approval = z.strictObject(
   { error: 'Choose whether you approve each booking' },
 );
 
+/** Phase 13 M5: how often a series repeats (monthly and custom rules are out of scope). */
+export const RECURRENCE_FREQS = ['WEEKLY', 'BIWEEKLY'] as const;
+export type RecurrenceFrequency = (typeof RECURRENCE_FREQS)[number];
+/** Mirrors `event_type_settings_recurring_max_count` and the series count check. */
+export const RECURRING_LIMITS = { minCount: 2, maxCount: 24 } as const;
+export const DEFAULT_RECURRING = { enabled: false, allowedFreqs: ['WEEKLY' as const], maxCount: 6 };
+
+/** Phase 13 M5: invitees may book the same time weekly or every other week, up to `maxCount`. */
+const recurring = z.strictObject(
+  {
+    enabled: z.boolean({ error: 'Choose whether people can book a series' }),
+    allowedFreqs: z
+      .array(z.enum(RECURRENCE_FREQS, { error: 'Choose weekly or every two weeks' }))
+      .min(1, 'Choose at least one frequency')
+      .refine((freqs) => new Set(freqs).size === freqs.length, 'Choose each frequency once'),
+    maxCount: whole()
+      .min(RECURRING_LIMITS.minCount, 'Allow at least 2 meetings')
+      .max(RECURRING_LIMITS.maxCount, 'Allow at most 24 meetings'),
+  },
+  { error: 'Choose whether people can book a series' },
+);
+
 /**
  * The full settings object (PUT semantics). Nested unions make invalid combinations
  * unrepresentable; `toSettingsRow` / `fromSettingsRow` flatten to and from the table columns.
@@ -179,6 +201,8 @@ export const eventSettingsSchema = z
       seats,
       /** Phase 12 M2: requests wait for the owner's approval. */
       approval,
+      /** Phase 13 M5: recurring bookings. */
+      recurring,
     },
     unknownKeys(UNKNOWN_SETTING),
   )
@@ -189,6 +213,20 @@ export const eventSettingsSchema = z
         code: 'custom',
         path: ['guests'],
         message: 'Group events have no guests: each person books their own seat',
+      });
+    }
+    // Phase 13 M5: a series is one invitee's meetings; groups and requests are out of scope.
+    if (settings.recurring.enabled && settings.seats !== null) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['recurring'],
+        message: 'Group events cannot be booked as a series',
+      });
+    } else if (settings.recurring.enabled && settings.approval.required) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['recurring'],
+        message: 'Events that need your approval cannot be booked as a series',
       });
     }
     if (
@@ -240,6 +278,9 @@ export interface SettingsRow {
   showAttendees: boolean;
   requiresApproval: boolean;
   approvalExpiryHours: number;
+  recurringEnabled: boolean;
+  recurringFreqs: RecurrenceFrequency[];
+  recurringMaxCount: number;
 }
 
 function windowColumns(settingsWindow: EventSettings['window']) {
@@ -300,6 +341,9 @@ export function toSettingsRow(settings: EventSettings): SettingsRow {
     showAttendees: settings.seats?.showAttendees ?? false,
     requiresApproval: settings.approval.required,
     approvalExpiryHours: settings.approval.expiryHours,
+    recurringEnabled: settings.recurring.enabled,
+    recurringFreqs: [...settings.recurring.allowedFreqs],
+    recurringMaxCount: settings.recurring.maxCount,
   };
 }
 
@@ -350,5 +394,10 @@ export function fromSettingsRow(row: SettingsRow): EventSettings {
     seats:
       row.seatLimit === null ? null : { limit: row.seatLimit, showAttendees: row.showAttendees },
     approval: { required: row.requiresApproval, expiryHours: row.approvalExpiryHours },
+    recurring: {
+      enabled: row.recurringEnabled,
+      allowedFreqs: [...row.recurringFreqs],
+      maxCount: row.recurringMaxCount,
+    },
   };
 }

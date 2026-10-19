@@ -201,6 +201,7 @@ describe('GET /public/:username/:eventSlug', () => {
         redirectUrl: 'https://example.com/thanks',
         seats: null,
         requiresApproval: false,
+        recurring: { enabled: false, allowedFreqs: ['WEEKLY'], maxCount: 6 },
       },
     });
     expect(keysOf(res.body.data).filter((key) => FORBIDDEN_KEYS.includes(key))).toEqual([]);
