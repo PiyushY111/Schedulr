@@ -55,6 +55,9 @@ export const HISTORY_LABELS: Readonly<Partial<Record<string, string>>> = {
   ATTENDEE_ADDED: 'Someone joined',
   ATTENDEE_CANCELLED: 'Someone gave up their seat',
   ATTENDEE_MOVED: 'Someone moved to another time',
+  APPROVED: 'Request approved',
+  DECLINED: 'Request declined',
+  EXPIRED: 'Request expired',
 };
 
 export const isActive = (status: BookingListItem['status']): boolean =>

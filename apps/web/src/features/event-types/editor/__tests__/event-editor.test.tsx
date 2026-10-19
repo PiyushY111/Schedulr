@@ -49,6 +49,7 @@ const FULL: EventSettings = {
     feedback: { mode: 'EXTERNAL', url: 'https://example.com/feedback' },
   },
   seats: null,
+  approval: { required: false, expiryHours: 24 },
 };
 
 interface Captured {
@@ -529,5 +530,38 @@ describe('group events (Phase 12)', () => {
     await waitFor(() => {
       expect(captured.put).toEqual([defaultSettings]);
     });
+  });
+});
+
+describe('approvals (Phase 12 M2)', () => {
+  it('turns on approval with a 48-hour expiry', async () => {
+    const { user, captured } = await open(defaultSettings, 'invitee');
+
+    await user.click(screen.getByRole('switch', { name: 'Requires approval' }));
+    const hours = screen.getByLabelText(/Hours before an unanswered request expires/);
+    await user.clear(hours);
+    await user.type(hours, '48');
+    await user.click(save());
+
+    await waitFor(() => {
+      expect(captured.put).toEqual([
+        { ...defaultSettings, approval: { required: true, expiryHours: 48 } },
+      ]);
+    });
+  });
+
+  it('refuses an expiry over a week', async () => {
+    const { user, captured } = await open(
+      { ...defaultSettings, approval: { required: true, expiryHours: 24 } },
+      'invitee',
+    );
+
+    const hours = screen.getByLabelText(/Hours before an unanswered request expires/);
+    await user.clear(hours);
+    await user.type(hours, '200');
+    await user.click(save());
+
+    expect(await screen.findByText('Wait at most 7 days (168 hours)')).toBeInTheDocument();
+    expect(captured.put).toEqual([]);
   });
 });

@@ -6,6 +6,7 @@ import type { EffectSinks, ReminderEffect } from './effect-sinks';
 import { fanOutAttendeeEvent, isAttendeeEvent } from './group-fan-out';
 import type { LoadView } from './group-fan-out';
 import type { EffectsView, OutboxRow } from './repository';
+import { fanOutRequestEvent, isRequestEvent } from './request-fan-out';
 
 export type { EffectSinks, ReminderEffect } from './effect-sinks';
 export { calendarSnapshotOf } from './calendar-snapshot';
@@ -127,6 +128,11 @@ export async function fanOut(
   if (!isBookingEventType(type)) throw new UnknownDomainEventError(`Unknown domain event ${type}`);
   if (isAttendeeEvent(type)) {
     if (!(await fanOutAttendeeEvent({ ...row, type }, view, sinks, load)))
+      throw new UnknownDomainEventError(`Malformed ${type} payload`);
+    return;
+  }
+  if (isRequestEvent(type)) {
+    if (!(await fanOutRequestEvent({ ...row, type }, view, sinks)))
       throw new UnknownDomainEventError(`Malformed ${type} payload`);
     return;
   }

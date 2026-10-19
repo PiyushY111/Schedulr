@@ -130,6 +130,20 @@ const seats = z
   )
   .nullable();
 
+/** Phase 12 M2: hours an unanswered request waits (mirrors `event_type_settings_approval_expiry`). */
+export const APPROVAL_EXPIRY_LIMITS = { minHours: 1, maxHours: 168, defaultHours: 24 } as const;
+
+/** Phase 12 M2: bookings wait for the owner's yes; unanswered ones expire after `expiryHours`. */
+const approval = z.strictObject(
+  {
+    required: z.boolean({ error: 'Choose whether you approve each booking' }),
+    expiryHours: whole()
+      .min(APPROVAL_EXPIRY_LIMITS.minHours, 'Wait at least 1 hour')
+      .max(APPROVAL_EXPIRY_LIMITS.maxHours, 'Wait at most 7 days (168 hours)'),
+  },
+  { error: 'Choose whether you approve each booking' },
+);
+
 /**
  * The full settings object (PUT semantics). Nested unions make invalid combinations
  * unrepresentable; `toSettingsRow` / `fromSettingsRow` flatten to and from the table columns.
@@ -163,6 +177,8 @@ export const eventSettingsSchema = z
       followUp,
       /** Phase 12: a group event's seats; null = one-on-one. */
       seats,
+      /** Phase 12 M2: requests wait for the owner's approval. */
+      approval,
     },
     unknownKeys(UNKNOWN_SETTING),
   )
@@ -222,6 +238,8 @@ export interface SettingsRow {
   feedbackUrl: string | null;
   seatLimit: number | null;
   showAttendees: boolean;
+  requiresApproval: boolean;
+  approvalExpiryHours: number;
 }
 
 function windowColumns(settingsWindow: EventSettings['window']) {
@@ -280,6 +298,8 @@ export function toSettingsRow(settings: EventSettings): SettingsRow {
       settings.followUp.feedback.mode === 'EXTERNAL' ? settings.followUp.feedback.url : null,
     seatLimit: settings.seats?.limit ?? null,
     showAttendees: settings.seats?.showAttendees ?? false,
+    requiresApproval: settings.approval.required,
+    approvalExpiryHours: settings.approval.expiryHours,
   };
 }
 
@@ -329,5 +349,6 @@ export function fromSettingsRow(row: SettingsRow): EventSettings {
     },
     seats:
       row.seatLimit === null ? null : { limit: row.seatLimit, showAttendees: row.showAttendees },
+    approval: { required: row.requiresApproval, expiryHours: row.approvalExpiryHours },
   };
 }

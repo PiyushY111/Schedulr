@@ -10,6 +10,7 @@ export const SCHEDULER_IDS = {
   HOLIDAYS_YEARLY: 'maintenance:holidays-yearly',
   PURGE_SLOT_HOLDS: 'maintenance:purge-slot-holds',
   RETIRE_ONE_OFFS: 'maintenance:retire-one-offs',
+  APPROVAL_SWEEP: 'maintenance:approval-sweep',
 } as const;
 
 export async function registerSchedulers(maintenanceQueue: Queue, logger: Logger): Promise<void> {
@@ -79,6 +80,13 @@ export async function registerSchedulers(maintenanceQueue: Queue, logger: Logger
     SCHEDULER_IDS.RETIRE_ONE_OFFS,
     { pattern: '45 4 * * *', tz: 'UTC' },
     { name: 'retire-one-offs', data: {} },
+  );
+
+  // 9. Every 10 minutes: expire overdue requests whose expiry job was lost (Phase 12 M2)
+  await maintenanceQueue.upsertJobScheduler(
+    SCHEDULER_IDS.APPROVAL_SWEEP,
+    { every: 10 * 60 * 1000 },
+    { name: 'approval-sweep', data: {} },
   );
 
   logger.info(

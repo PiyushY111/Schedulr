@@ -35,6 +35,7 @@ const snippetPage = (
 
 const confirmation: BookingConfirmation = {
   uid: 'bk_snip1',
+  status: 'CONFIRMED',
   startUtc: SLOT,
   endUtc: '2026-10-15T05:00:00Z',
   timeZone: 'Asia/Kolkata',

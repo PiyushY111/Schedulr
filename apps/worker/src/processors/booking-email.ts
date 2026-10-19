@@ -54,6 +54,26 @@ function manageUrlOf(deps: BookingEmailDeps, payload: BookingEmailPayload): stri
   return `${deps.settings.webUrl}/manage/${token}`;
 }
 
+/** Phase 12 M2: the owner's approve / decline pages, from the tokens encrypted in the outbox. */
+function decisionUrlsOf(deps: BookingEmailDeps, payload: BookingEmailPayload) {
+  const approve = payload.links?.approve;
+  const decline = payload.links?.decline;
+  if (payload.kind !== 'approval-requested' || approve === undefined || decline === undefined)
+    return null;
+  const url = (token: string) => `${deps.settings.webUrl}/a/${token}`;
+  return {
+    approveUrl: url(deps.cipher.decrypt(approve, `booking:${payload.bookingId}:approve`)),
+    declineUrl: url(deps.cipher.decrypt(decline, `booking:${payload.bookingId}:decline`)),
+  };
+}
+
+/** Requests are not meetings yet: no calendar invite, nothing to wait for or make stale. */
+const REQUEST_KINDS: ReadonlySet<string> = new Set([
+  'request-received',
+  'approval-requested',
+  'request-declined',
+]);
+
 /** Phase 10 M3: the RESCHEDULE_REQUEST token, encrypted in the outbox like the manage link. */
 function rescheduleTokenOf(deps: BookingEmailDeps, payload: BookingEmailPayload): string | null {
   const link = payload.links?.reschedule;
@@ -135,6 +155,7 @@ export function createBookingEmailHandler(deps: BookingEmailDeps) {
     if (
       payload.kind !== 'cancelled' &&
       payload.kind !== 'reschedule-requested' &&
+      !REQUEST_KINDS.has(payload.kind) &&
       waitingForMeet(view, now)
     ) {
       throw new WaitingForMeetLinkError('Meet link not ready');
@@ -152,8 +173,11 @@ export function createBookingEmailHandler(deps: BookingEmailDeps) {
           payload,
           view,
           manageUrl,
+          decisionUrls: decisionUrlsOf(deps, payload),
           rescheduleToken: rescheduleTokenOf(deps, payload),
-          calendar: calendarFor(deps, view, manageUrl),
+          calendar: REQUEST_KINDS.has(payload.kind)
+            ? undefined
+            : calendarFor(deps, view, manageUrl),
           settings: { webUrl: deps.settings.webUrl, senderName: deps.settings.senderName },
         }),
       );

@@ -11,6 +11,8 @@ import type {
   BookingDetail,
   BookingListItem,
   BookingTab,
+  BulkApproval,
+  BulkApprovalResult,
 } from '@scheduler/shared';
 
 import { apiClient } from '../../../lib/api-client.ts';
@@ -137,6 +139,42 @@ export const useMarkNoShow = (uid: string) =>
       noShow,
     }),
   );
+
+/** Phase 12 M2: one request (a booking, or one group attendee) approved or declined. */
+export interface DecisionInput {
+  attendeeId?: string | undefined;
+  reason?: string | undefined;
+}
+
+const decisionPath = (base: string, attendeeId: string | undefined, action: string) =>
+  attendeeId === undefined
+    ? `${base}/${action}`
+    : `${base}/attendees/${encodeURIComponent(attendeeId)}/${action}`;
+
+export const useApproveRequest = (uid: string) =>
+  useBookingAction(uid, (base, { attendeeId }: DecisionInput) =>
+    apiClient.post<BookingDetail>(decisionPath(base, attendeeId, 'approve'), {}),
+  );
+
+export const useDeclineRequest = (uid: string) =>
+  useBookingAction(uid, (base, { attendeeId, reason }: DecisionInput) =>
+    apiClient.post<BookingDetail>(
+      decisionPath(base, attendeeId, 'decline'),
+      reason === undefined ? {} : { reason },
+    ),
+  );
+
+/** Phase 12 M2: up to 50 requests at once; each item says whether it worked. */
+export function useBulkDecision() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: BulkApproval) =>
+      apiClient.post<BulkApprovalResult[]>('/bookings/approvals', input),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: BOOKINGS_KEY });
+    },
+  });
+}
 
 /** Phase 12: give one group attendee's seat back (they get an email; the last seat ends it). */
 export const useCancelAttendee = (uid: string) =>

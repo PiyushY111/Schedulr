@@ -55,6 +55,7 @@ export interface ManageServiceDeps extends Pick<
   | 'links'
   | 'cipher'
   | 'singleUseLinks'
+  | 'approvalJobs'
 > {
   availability: Pick<
     AvailabilityService,
@@ -77,9 +78,16 @@ const alreadyRescheduled = () =>
 
 const notFound = () => new NotFoundError('Not found');
 
+/** Phase 12 M2: a request can be withdrawn until its start, whatever the cancel policy says. */
+const withdrawRule = (record: BookingRecord, now: EpochMs) =>
+  now >= record.start ? ('started' as const) : null;
+
 export function viewOf(record: BookingRecord, eventType: SlotEventType, now: EpochMs): ManageView {
   const rescheduleRule = rescheduleBlockedBy(record, eventType.settings, now);
-  const cancelRule = cancelBlockedBy(record, eventType.settings, now);
+  const cancelRule =
+    record.status === 'PENDING'
+      ? withdrawRule(record, now)
+      : cancelBlockedBy(record, eventType.settings, now);
   return {
     uid: record.uid,
     status: record.status,
@@ -214,9 +222,11 @@ export function createManageService(deps: ManageServiceDeps) {
       const current = await tx.lockBooking(bookingId);
       if (current === null) throw notFound();
       if (current.status === 'CANCELLED') return 'unchanged' as const;
-      if (current.status !== 'CONFIRMED') throw policyViolation('not_active');
+      // Phase 12 M2: a PENDING request may be withdrawn (or cancelled by the owner) too.
+      const pending = current.status === 'PENDING';
+      if (current.status !== 'CONFIRMED' && !pending) throw policyViolation('not_active');
       if (policy !== undefined) {
-        const rule = cancelBlockedBy(current, policy, now);
+        const rule = pending ? withdrawRule(current, now) : cancelBlockedBy(current, policy, now);
         if (rule !== null) throw policyViolation(rule);
       }
       await tx.cancel(current.id, { reason, by, now });
@@ -228,7 +238,10 @@ export function createManageService(deps: ManageServiceDeps) {
       });
       return 'cancelled' as const;
     });
-    if (outcome === 'cancelled') await changed(hostId);
+    if (outcome === 'cancelled') {
+      await deps.approvalJobs?.cancel({ bookingId });
+      await changed(hostId);
+    }
     const after = await bookings.findById(bookingId);
     if (after === null) throw notFound();
     return after;
@@ -259,7 +272,11 @@ export function createManageService(deps: ManageServiceDeps) {
         ...(policy === undefined ? {} : { policy }),
       }),
     );
-    if (outcome === 'cancelled') await changed(hostId);
+    if (outcome === 'cancelled') {
+      const session = await bookings.findAttendeeBooking(attendeeId);
+      if (session !== null) await deps.approvalJobs?.cancel({ bookingId: session.id, attendeeId });
+      await changed(hostId);
+    }
     const attendeeBooking = await bookings.findAttendeeBooking(attendeeId);
     if (attendeeBooking === null) throw notFound();
     return attendeeBooking;

@@ -40,6 +40,7 @@ export function confirmationOf(
 ): BookingConfirmation {
   return {
     uid: stored.uid,
+    status: stored.status,
     startUtc: toIsoUtc(stored.start),
     endUtc: toIsoUtc(stored.end),
     timeZone: stored.inviteeTimeZone,

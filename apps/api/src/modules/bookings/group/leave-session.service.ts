@@ -37,8 +37,11 @@ export async function cancelSeat(
   const session = await tx.group.lockSessionById(attendee.bookingId);
   if (session === null) throw new NotFoundError('Not found');
   if (!isActiveSeat(attendee)) return 'unchanged';
-  if (session.status !== 'CONFIRMED') throw refuse('not_active');
-  if (policy !== undefined) {
+  // Phase 12 M2: a PENDING attendee withdraws their request (the session may itself be PENDING).
+  const pending = attendee.status === 'PENDING';
+  if (session.status !== 'CONFIRMED' && !pending) throw refuse('not_active');
+  if (pending && now >= session.start) throw refuse('started');
+  if (policy !== undefined && !pending) {
     const rule = cancelBlockedBy(
       { status: session.status, start: session.start, rescheduleCount: attendee.rescheduleCount },
       policy,

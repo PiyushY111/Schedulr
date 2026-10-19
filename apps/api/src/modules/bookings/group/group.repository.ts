@@ -3,6 +3,7 @@ import { fromDbInstant, toDbInstant } from '@scheduler/scheduling';
 import type { EpochMs } from '@scheduler/scheduling';
 
 import type { LocationSnapshot } from '../location-snapshot';
+import type { NewTokenRow } from '../token-rows';
 
 /** A group session row, locked for this transaction (`FOR UPDATE`). */
 export interface LockedSession {
@@ -28,6 +29,8 @@ export interface NewSession {
   title: string;
   location: LocationSnapshot;
   seatLimit: number;
+  /** Phase 12 M2: opened by a request; PENDING until its first attendee is approved. */
+  approvalExpiresAt?: EpochMs | null;
 }
 
 export interface NewAttendee {
@@ -38,7 +41,9 @@ export interface NewAttendee {
   requestHash: string | null;
   rescheduleCount?: number;
   answers: { questionId: string; value: Prisma.InputJsonValue; labelSnapshot: string }[];
-  tokens: { purpose: 'MANAGE' | 'ICS'; tokenHash: string; expiresAt: EpochMs }[];
+  tokens: NewTokenRow[];
+  /** Phase 12 M2: a request waiting for the owner until this instant (status PENDING). */
+  approvalExpiresAt?: EpochMs | null;
 }
 
 /** One attendee of a group session, with what cancelling or moving them needs. */
@@ -166,6 +171,9 @@ export function createGroupTx(tx: Prisma.TransactionClient): GroupTx {
           location: session.location as unknown as Prisma.InputJsonValue,
           icsUid: session.uid,
           seatLimit: session.seatLimit,
+          ...(session.approvalExpiresAt === undefined || session.approvalExpiresAt === null
+            ? {}
+            : { status: 'PENDING', approvalExpiresAt: toDbInstant(session.approvalExpiresAt) }),
           events: { create: { type: 'CREATED', actor: 'invitee' } },
         },
         select: { id: true },
@@ -182,6 +190,9 @@ export function createGroupTx(tx: Prisma.TransactionClient): GroupTx {
           idempotencyKey: attendee.idempotencyKey,
           requestHash: attendee.requestHash,
           rescheduleCount: attendee.rescheduleCount ?? 0,
+          ...(attendee.approvalExpiresAt === undefined || attendee.approvalExpiresAt === null
+            ? {}
+            : { status: 'PENDING', approvalExpiresAt: toDbInstant(attendee.approvalExpiresAt) }),
         },
         select: { id: true },
       });

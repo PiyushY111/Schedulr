@@ -107,13 +107,13 @@ describe('PENDING bookings hold time', () => {
     await createBooking(
       prisma,
       { hostId, eventTypeId },
-      { startUtc: at('10:00'), status: 'PENDING' },
+      { startUtc: at('10:00'), status: 'PENDING', approvalExpiresAt: at('09:00') },
     );
 
     const second = createBooking(
       prisma,
       { hostId, eventTypeId },
-      { startUtc: at('10:15'), status: 'PENDING' },
+      { startUtc: at('10:15'), status: 'PENDING', approvalExpiresAt: at('09:00') },
     );
 
     expect(await sqlState(second)).toBe(EXCLUSION);

@@ -9,7 +9,6 @@ import { rescheduleBlockedBy } from '../policy';
 import type { PolicyRule, PolicySettings } from '../policy';
 
 import type { NewAttendee, NewSession } from './group.repository';
-import { isActiveSeat } from './leave-session.service';
 
 export interface SeatMove {
   attendeeId: string;
@@ -50,13 +49,15 @@ export async function moveSeat(
   if (attendee === null) throw new NotFoundError('Not found');
   const from = await tx.group.lockSessionById(attendee.bookingId);
   if (from === null) throw new NotFoundError('Not found');
-  const rule = isActiveSeat(attendee)
-    ? rescheduleBlockedBy(
-        { status: from.status, start: from.start, rescheduleCount: attendee.rescheduleCount },
-        move.policy,
-        move.now,
-      )
-    : 'not_active';
+  // Phase 12 M2: a request waiting for approval cannot move; withdraw it and ask again.
+  const rule =
+    attendee.status === 'CONFIRMED'
+      ? rescheduleBlockedBy(
+          { status: from.status, start: from.start, rescheduleCount: attendee.rescheduleCount },
+          move.policy,
+          move.now,
+        )
+      : 'not_active';
   if (rule !== null) throw move.refuse(rule);
   if (from.start === move.start) throw new AlreadyJoinedError();
 

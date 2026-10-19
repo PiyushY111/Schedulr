@@ -32,6 +32,8 @@ const view: EffectsView = {
   eventSlug: 'intro',
   previous: null,
   departed: [],
+  pending: [],
+  approvalExpiresAt: null,
   seatLimit: null,
   seatsTaken: 0,
   showAttendees: false,
@@ -193,5 +195,50 @@ describe('group sessions (Phase 12)', () => {
     });
 
     expect(input.dedupeKey).toBe(`booking:${BOOKING}:rescheduled:3:attendee:${ann.id}`);
+  });
+});
+
+describe('requests (Phase 12 M2)', () => {
+  const pendingView: EffectsView = {
+    ...view,
+    status: 'PENDING',
+    approvalExpiresAt: view.start - 3_600_000,
+  };
+  const input = (
+    kind: 'request-received' | 'approval-requested' | 'request-declined',
+    extra = {},
+  ) =>
+    bookingEmailInput({
+      payload: { ...payload, kind, ...extra },
+      view: pendingView,
+      manageUrl: 'https://app.test/manage/t',
+      decisionUrls: { approveUrl: 'https://app.test/a/yes', declineUrl: 'https://app.test/a/no' },
+      rescheduleToken: null,
+      calendar,
+      settings,
+    });
+
+  it('carry no calendar invite (a request is not a meeting yet)', () => {
+    for (const kind of ['request-received', 'approval-requested', 'request-declined'] as const)
+      expect(input(kind).calendar).toBeUndefined();
+  });
+
+  it('ask the owner with both one-click links and the expiry', () => {
+    expect(input('approval-requested', { audience: 'owner' })).toMatchObject({
+      template: 'booking.approval-requested',
+      dedupeKey: `booking:${BOOKING}:approval-requested:owner`,
+      data: {
+        approveUrl: 'https://app.test/a/yes',
+        declineUrl: 'https://app.test/a/no',
+        expiresAt: '2026-10-06T08:00:00Z',
+      },
+    });
+  });
+
+  it('tell the invitee about an expiry, with a way to ask again', () => {
+    expect(input('request-declined', { expired: true })).toMatchObject({
+      template: 'booking.request-declined',
+      data: { expired: true, rebookUrl: 'https://app.test/jane/intro' },
+    });
   });
 });

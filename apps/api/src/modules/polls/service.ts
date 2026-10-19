@@ -196,6 +196,8 @@ export function draftEventType(ownerId: string, durationMin: number): SlotEventT
       feedbackUrl: null,
       seatLimit: null,
       showAttendees: false,
+      requiresApproval: false,
+      approvalExpiryHours: 24,
     },
   };
 }

@@ -20,6 +20,13 @@ export const bookingDedupeKey = {
   /** Phase 10 M3: the owner asked the invitee to pick a new time (once per booking). */
   rescheduleRequested: (bookingId: string, audience: DedupeAudience) =>
     `booking:${bookingId}:reschedule-requested:${audience}`,
+  /** Phase 12 M2: a request's "sent", "approve?" and "declined/expired" emails, once each. */
+  requestReceived: (bookingId: string, audience: DedupeAudience) =>
+    `booking:${bookingId}:request-received:${audience}`,
+  approvalRequested: (bookingId: string, audience: DedupeAudience) =>
+    `booking:${bookingId}:approval-requested:${audience}`,
+  requestDeclined: (bookingId: string, audience: DedupeAudience) =>
+    `booking:${bookingId}:request-declined:${audience}`,
   /** Phase 10 M3: a location change, once per ICS sequence. */
   detailsUpdated: (bookingId: string, sequence: number, audience: DedupeAudience) =>
     `booking:${bookingId}:details:${String(sequence)}:${audience}`,

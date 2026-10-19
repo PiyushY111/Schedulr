@@ -49,7 +49,9 @@ async function tellAttendeeAndOwner(
   },
   sinks: EffectSinks,
 ) {
-  const attendee = [...view.attendees, ...view.departed].find((a) => a.id === change.attendeeId);
+  const attendee = [...view.attendees, ...view.pending, ...view.departed].find(
+    (a) => a.id === change.attendeeId,
+  );
   const base = {
     bookingId: view.id,
     version: change.version,
@@ -90,6 +92,8 @@ async function attendeeAdded(
     },
     sinks,
   );
+  // M2: the first approved attendee confirms a waiting session (idempotent otherwise).
+  await sinks.reminders({ action: 'schedule', bookingId: view.id });
 }
 
 async function attendeeCancelled(

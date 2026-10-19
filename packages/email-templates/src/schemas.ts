@@ -139,6 +139,30 @@ export const bookingRescheduleRequestedSchema = meeting({
   ownerMessage: z.string().trim().max(1000).optional(),
 });
 
+/** Phase 12 M2, to the invitee: the request is sent; the host confirms it (or it expires). */
+export const bookingRequestReceivedSchema = meeting({
+  /** Withdraw the request. */
+  manageUrl: linkSchema.optional(),
+  expiresAt: instantSchema,
+});
+
+/** Phase 12 M2, to the owner: approve or decline with one click (each opens a confirm page). */
+export const bookingApprovalRequestedSchema = meeting({
+  inviteeEmail: z.email(),
+  approveUrl: linkSchema,
+  declineUrl: linkSchema,
+  bookingUrl: linkSchema,
+  expiresAt: instantSchema,
+  answers: z.array(answerSchema).max(50).default([]),
+});
+
+/** Phase 12 M2, to the invitee: the host declined (with an optional note), or nobody answered. */
+export const bookingRequestDeclinedSchema = meeting({
+  expired: z.boolean(),
+  ownerMessage: z.string().trim().max(1000).optional(),
+  rebookUrl: linkSchema.optional(),
+});
+
 /**
  * Phase 9 M3: the booking's Google event was moved or deleted outside the app. The meeting fields
  * are the booking as it stands; a moved event also carries where Google has it now.
@@ -298,6 +322,9 @@ export type BookingNeedsAttentionData = z.output<typeof bookingNeedsAttentionSch
 export type BookingReminderData = z.output<typeof bookingReminderSchema>;
 export type BookingFollowUpData = z.output<typeof bookingFollowUpSchema>;
 export type BookingRescheduleRequestedData = z.output<typeof bookingRescheduleRequestedSchema>;
+export type BookingRequestReceivedData = z.output<typeof bookingRequestReceivedSchema>;
+export type BookingApprovalRequestedData = z.output<typeof bookingApprovalRequestedSchema>;
+export type BookingRequestDeclinedData = z.output<typeof bookingRequestDeclinedSchema>;
 export type AccountActionData = z.output<typeof accountVerifyEmailSchema>;
 export type AccountEmailChangeData = z.output<typeof accountEmailChangeSchema>;
 export type AccountNoticeData = z.output<typeof accountPasswordChangedSchema>;

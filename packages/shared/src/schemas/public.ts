@@ -39,6 +39,18 @@ export interface PublicSessionAttendees {
   firstNames: string[];
 }
 
+/**
+ * Phase 12 M5 `GET /public/:username[/:eventSlug]/meta.json`: what the edge puts in `<head>` for
+ * link previews. Secret, missing and inactive events get generic text, no image and `noindex`.
+ */
+export interface ShareMeta {
+  title: string;
+  description: string;
+  image: string | null;
+  url: string;
+  noindex: boolean;
+}
+
 /** `GET /public/:username/:eventSlug`: everything the booking page needs. */
 export interface PublicEventPage {
   host: PublicHost;
@@ -52,6 +64,8 @@ export interface PublicEventPage {
     redirectUrl: string | null;
     /** Phase 12: a group event's seats per session; null for one-on-one. */
     seats: EventSettings['seats'];
+    /** Phase 12 M2: bookings are requests the host confirms. */
+    requiresApproval: boolean;
   };
   /** Phase 9 M6: set while today (owner-local) is inside a vacation; the page shows a banner. */
   vacation: PublicVacation | null;

@@ -4,6 +4,8 @@ export { ensureDefaultSchedule } from './default-schedule';
 export { ensureNotificationPreference } from './notification-preference';
 export { upsertHolidayOverrides } from './holiday-overrides';
 export type { HolidayOverrideRow } from './holiday-overrides';
+export { decideRequest, overdueRequests } from './approvals';
+export type { DecidedRequest, DecideOptions, RequestOutcome, RequestTarget } from './approvals';
 export { fromIsoDate, toIsoDate } from './iso-date';
 export { hasSchemaDrift, runMigrations } from './migrate';
 export {

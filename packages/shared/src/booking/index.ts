@@ -35,14 +35,20 @@ export { HOLD_SESSION_HEADER, holdCreateSchema, holdSessionSchema } from './hold
 export type { HoldCreate, HoldView } from './holds';
 export {
   bookingRequestSchemaFor,
+  bulkApprovalSchema,
   cancelRequestSchema,
+  declineRequestSchema,
   IDEMPOTENCY_KEY_HEADER,
   idempotencyKeySchema,
+  MAX_BULK_APPROVALS,
   sessionAttendeesQuerySchema,
   rescheduleRequestSchemaFor,
 } from './create-request';
 export type {
   BookingConfirmation,
+  BulkApproval,
+  BulkApprovalResult,
+  PublicApprovalView,
   BookingLocationView,
   BookingRequest,
   BookingRequestInput,

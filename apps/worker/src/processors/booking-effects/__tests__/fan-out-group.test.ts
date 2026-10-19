@@ -49,6 +49,8 @@ const session = (overrides: Partial<EffectsView> = {}): EffectsView => ({
   previous: null,
   attendees: [person(ANN, 'Ann'), person(BOB, 'Bob')],
   departed: [],
+  pending: [],
+  approvalExpiresAt: null,
   seatLimit: 10,
   seatsTaken: 2,
   showAttendees: false,

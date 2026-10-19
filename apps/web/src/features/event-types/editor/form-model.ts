@@ -37,7 +37,7 @@ export const TAB_FIELDS: Record<EditorTab, readonly string[]> = {
     'bufferAfterMin',
   ],
   limits: ['dailyLimit', 'weeklyLimit', 'reschedulePolicy'],
-  invitee: ['seats', 'guests', 'redirectUrl', 'timeZone'],
+  invitee: ['seats', 'approval', 'guests', 'redirectUrl', 'timeZone'],
   notifications: ['reminders', 'followUp'],
 };
 

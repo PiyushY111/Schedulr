@@ -32,6 +32,8 @@ const detail = (overrides: Partial<BookingDetail> = {}): BookingDetail => ({
   emailIssue: null,
   needsAttention: null,
   seats: null,
+  approvalExpiresAt: null,
+  pendingCount: 0,
   attendees: [
     {
       id: 'att-1',

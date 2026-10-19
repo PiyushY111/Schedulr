@@ -143,6 +143,7 @@ export function createPublicService({
         window: settings.window,
         redirectUrl: settings.redirectUrl,
         seats: settings.seats,
+        requiresApproval: settings.approval.required,
       },
     };
   }

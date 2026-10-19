@@ -39,13 +39,11 @@ export const SETTINGS_FIELDS = {
   feedbackUrl: true,
   seatLimit: true,
   showAttendees: true,
+  requiresApproval: true,
+  approvalExpiryHours: true,
 } as const satisfies Prisma.EventTypeSettingsSelect;
 
-/** Phase 12 M2 columns, not editable before approvals exist. */
-type SettingsColumns = Omit<
-  EventTypeSettings,
-  'eventTypeId' | 'updatedAt' | 'requiresApproval' | 'approvalExpiryHours'
->;
+type SettingsColumns = Omit<EventTypeSettings, 'eventTypeId' | 'updatedAt'>;
 
 /** `@db.Date` columns come back as UTC midnight; `toIsoDate` reads them without zone drift. */
 export function settingsRowOf({

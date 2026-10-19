@@ -34,6 +34,8 @@ const item = (overrides: Partial<BookingListItem> = {}): BookingListItem => ({
   emailIssue: null,
   needsAttention: MOVED,
   seats: null,
+  approvalExpiresAt: null,
+  pendingCount: 0,
   ...overrides,
 });
 

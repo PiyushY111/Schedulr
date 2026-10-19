@@ -2,7 +2,7 @@ import type { EpochMs } from '@scheduler/scheduling';
 
 import type { SlotCheck } from '../../availability/service';
 import { SeatsFullError } from '../booking-db-errors';
-import type { BookingTx } from '../booking.repository';
+import type { BookingTx, NewBooking } from '../booking.repository';
 import { refusalFor } from '../errors';
 
 import type { NewAttendee, NewSession } from './group.repository';
@@ -48,4 +48,38 @@ export async function joinGroupSession(
     request.actor,
   );
   return { bookingId, attendeeId, version, opened: existing === null };
+}
+
+/**
+ * Phase 12: a group booking request as the session it would open and the attendee it adds (the
+ * session has no idempotency key or links of its own: each attendee has theirs).
+ */
+export function groupJoinOf(
+  booking: NewBooking,
+  seatLimit: number,
+): { session: NewSession; attendee: NewAttendee } {
+  return {
+    session: {
+      uid: booking.uid,
+      eventTypeId: booking.eventTypeId,
+      hostId: booking.hostId,
+      start: booking.start,
+      end: booking.end,
+      durationMin: booking.durationMin,
+      inviteeTimeZone: booking.inviteeTimeZone,
+      title: booking.title,
+      location: booking.location,
+      seatLimit,
+      // Phase 12 M2: a session opened by a request waits for its first approval.
+      approvalExpiresAt: booking.approvalExpiresAt ?? null,
+    },
+    attendee: {
+      ...booking.invitee,
+      idempotencyKey: booking.idempotencyKey,
+      requestHash: booking.requestHash,
+      answers: booking.answers,
+      tokens: booking.tokens,
+      approvalExpiresAt: booking.approvalExpiresAt ?? null,
+    },
+  };
 }

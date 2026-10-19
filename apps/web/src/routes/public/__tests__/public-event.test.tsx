@@ -420,3 +420,12 @@ describe('group events (Phase 12)', () => {
     expect(holdRequests).toEqual([]);
   });
 });
+
+describe('approval events (Phase 12 M2)', () => {
+  it('tells the invitee the host confirms each booking', async () => {
+    serve({ page: publicEventFixture({ requiresApproval: true }) });
+    renderRoute('/jane/intro?tz=Asia/Kolkata');
+
+    expect(await screen.findByText(/Your request will be confirmed by/)).toBeInTheDocument();
+  });
+});

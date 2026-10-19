@@ -83,6 +83,7 @@ export function publicEventFixture(
       window: { type: 'ROLLING', days: 60, businessDays: false },
       redirectUrl: null,
       seats: null,
+      requiresApproval: false,
       ...overrides,
     },
   };
@@ -113,6 +114,7 @@ export const defaultSettings: EventSettings = {
   reminders: { offsetsMin: [1440, 60], invitee: true, owner: true },
   followUp: { enabled: false, offsetMin: 60, feedback: { mode: 'BUILTIN' } },
   seats: null,
+  approval: { required: false, expiryHours: 24 },
 };
 
 let eventTypeCount = 0;

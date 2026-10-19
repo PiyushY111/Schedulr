@@ -45,6 +45,7 @@ function serve(prefill: () => Response) {
       return HttpResponse.json(
         ok({
           uid: 'bk_new',
+          status: 'CONFIRMED',
           startUtc: '2026-10-09T05:00:00Z',
           endUtc: '2026-10-09T05:30:00Z',
           timeZone: 'Asia/Kolkata',

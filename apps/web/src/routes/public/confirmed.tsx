@@ -1,4 +1,4 @@
-import { CalendarDays, CheckCircle2, Globe, MapPin, User } from 'lucide-react';
+import { CalendarDays, CheckCircle2, Globe, Hourglass, MapPin, User } from 'lucide-react';
 import { useLocation, useParams } from 'react-router-dom';
 
 import type { BookingLocationView } from '@scheduler/shared';
@@ -11,6 +11,7 @@ import { safeHttpUrl } from '../../features/booking/lib/calendar-links.ts';
 import { loadConfirmation } from '../../features/booking/lib/confirmation-store.ts';
 import { browserLocale, zoneWithOffset } from '../../features/booking/lib/format.ts';
 import { describeWhen } from '../../features/booking/lib/when.ts';
+import { useEmbed } from '../../features/embed/embed-context.ts';
 import { isValidZone, parseZone } from '../../lib/time.ts';
 import { useDocumentTitle } from '../../lib/use-document-title.ts';
 
@@ -45,19 +46,30 @@ export function ConfirmedRoute() {
   const { uid = '' } = useParams<{ uid: string }>();
   const location = useLocation();
   const booked = loadConfirmation(uid, location.state as unknown);
+  const embed = useEmbed();
   const [format] = usePreferredTimeFormat();
   const locale = browserLocale();
   const hour12 = booked?.hour12 ?? format === '12';
-  useDocumentTitle('Booking confirmed');
+  // Phase 12 M2: on an approval event the booking is a request until the host says yes.
+  const requested = booked?.confirmation.status === 'PENDING';
+  useDocumentTitle(requested ? 'Request sent' : 'Booking confirmed');
 
   const heading = (
     <div className="flex flex-col items-center gap-3 text-center">
       {/* The page's one orchestrated moment: the confirmation lands. */}
       <span className="flex h-14 w-14 items-center justify-center rounded-full bg-success/10 text-success ring-8 ring-success/5 animate-in zoom-in-50 fade-in duration-500">
-        <CheckCircle2 className="h-8 w-8" aria-hidden="true" />
+        {requested ? (
+          <Hourglass className="h-8 w-8" aria-hidden="true" />
+        ) : (
+          <CheckCircle2 className="h-8 w-8" aria-hidden="true" />
+        )}
       </span>
       <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
-        {booked?.rescheduled ? 'Your booking was rescheduled' : 'You are scheduled'}
+        {requested
+          ? 'Request sent'
+          : booked?.rescheduled
+            ? 'Your booking was rescheduled'
+            : 'You are scheduled'}
       </h1>
     </div>
   );
@@ -87,6 +99,7 @@ export function ConfirmedRoute() {
       ? describeWhen(confirmation.startUtc, confirmation.endUtc, hostZone, hour12, locale)
       : undefined;
   const manage = safeHttpUrl(confirmation.manageUrl);
+  const embedded = embed !== null;
 
   return (
     <div className="mx-auto w-full max-w-xl space-y-6">
@@ -95,7 +108,9 @@ export function ConfirmedRoute() {
         <CardContent className="space-y-6 p-6 sm:p-8">
           {heading}
           <p className="text-center text-muted-foreground">
-            A calendar invitation is on its way to your email.
+            {requested
+              ? `${hostName} confirms each booking. The time is held for you, and you will get an email either way.`
+              : 'A calendar invitation is on its way to your email.'}
           </p>
           <dl className="app-sage-panel space-y-3 rounded-xl p-5 text-sm">
             <div>
@@ -142,15 +157,17 @@ export function ConfirmedRoute() {
               </dd>
             </div>
           </dl>
-          <AddToCalendar booking={confirmation} />
+          {!requested && <AddToCalendar booking={confirmation} />}
           {manage && (
             <p className="text-sm">
-              Need to make a change?{' '}
+              {requested ? 'Changed your mind?' : 'Need to make a change?'}{' '}
               <a
                 href={manage}
+                // Phase 12 M4: inside an embed the manage page opens in its own tab.
+                {...(embedded ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
                 className="font-medium text-primary underline-offset-4 hover:underline"
               >
-                Reschedule or cancel
+                {requested ? 'Withdraw the request' : 'Reschedule or cancel'}
               </a>
             </p>
           )}

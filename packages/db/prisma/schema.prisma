@@ -528,6 +528,9 @@ enum BookingTokenPurpose {
   FEEDBACK
   /// Phase 10 M3: the owner asked the invitee to pick a new time (expires after 14 days).
   RESCHEDULE_REQUEST
+  /// Phase 12 M2: the owner's one-click approve / decline links (single use, expire with the request).
+  APPROVE
+  DECLINE
 
   @@map("booking_token_purpose")
 }
@@ -551,6 +554,10 @@ enum BookingEventType {
   ATTENDEE_ADDED
   ATTENDEE_CANCELLED
   ATTENDEE_MOVED
+  /// Phase 12 M2: a request was decided (detail: { attendeeId?, reason? }).
+  APPROVED
+  DECLINED
+  EXPIRED
 
   @@map("booking_event_type")
 }
@@ -732,25 +739,27 @@ model VacationPeriod {
 }
 
 model Attendee {
-  id              String         @id @default(uuid()) @db.Uuid
-  bookingId       String         @map("booking_id") @db.Uuid
-  name            String         @db.VarChar(100)
-  email           String         @db.Citext
+  id                String         @id @default(uuid()) @db.Uuid
+  bookingId         String         @map("booking_id") @db.Uuid
+  name              String         @db.VarChar(100)
+  email             String         @db.Citext
   /// Guests get the confirmation and .ics, but no manage link (D7).
-  isGuest         Boolean        @default(false) @map("is_guest")
-  timeZone        String?        @map("time_zone")
+  isGuest           Boolean        @default(false) @map("is_guest")
+  timeZone          String?        @map("time_zone")
   /// Phase 10.
-  noShow          Boolean        @default(false) @map("no_show")
+  noShow            Boolean        @default(false) @map("no_show")
   /// Phase 12: per-attendee state in group sessions (one-on-one attendees stay CONFIRMED).
-  status          AttendeeStatus @default(CONFIRMED)
-  cancelledAt     DateTime?      @map("cancelled_at") @db.Timestamptz(3)
-  cancelReason    String?        @map("cancel_reason") @db.VarChar(1000)
+  status            AttendeeStatus @default(CONFIRMED)
+  cancelledAt       DateTime?      @map("cancelled_at") @db.Timestamptz(3)
+  cancelReason      String?        @map("cancel_reason") @db.VarChar(1000)
   /// Phase 12: a group joiner's own Idempotency-Key and request hash (the session row has none).
-  idempotencyKey  String?        @unique @map("idempotency_key")
-  requestHash     String?        @map("request_hash")
+  idempotencyKey    String?        @unique @map("idempotency_key")
+  requestHash       String?        @map("request_hash")
+  /// Phase 12 M2: a PENDING attendee's request expires at this instant.
+  approvalExpiresAt DateTime?      @map("approval_expires_at") @db.Timestamptz(3)
   /// Phase 12: how often this attendee moved to another session (the event's max applies).
-  rescheduleCount Int            @default(0) @map("reschedule_count")
-  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  rescheduleCount   Int            @default(0) @map("reschedule_count")
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
 
   booking Booking        @relation(fields: [bookingId], references: [id], onDelete: Cascade)
   tokens  BookingToken[]

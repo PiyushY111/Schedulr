@@ -72,6 +72,25 @@ function itemOf(row: OwnerBookingRow): BookingListItem {
         : { kind: row.emailIssue.kind, at: toIsoUtc(row.emailIssue.at) },
     needsAttention: attentionOf(row),
     seats: row.seatLimit === null ? null : { limit: row.seatLimit, taken: row.seatsTaken },
+    ...pendingOf(row),
+  };
+}
+
+/** Phase 12 M2: what waits for the owner — the request itself, or a group's pending attendees. */
+function pendingOf(
+  row: OwnerBookingRow,
+): Pick<BookingListItem, 'approvalExpiresAt' | 'pendingCount'> {
+  if (row.seatLimit === null) {
+    const at = row.status === 'PENDING' ? (row.approvalExpiresAt ?? null) : null;
+    return { approvalExpiresAt: at === null ? null : toIsoUtc(at), pendingCount: 0 };
+  }
+  const expiries = row.attendees
+    .filter((attendee) => attendee.status === 'PENDING')
+    .map((attendee) => attendee.approvalExpiresAt ?? Number.MAX_SAFE_INTEGER);
+  const first = expiries.length === 0 ? null : Math.min(...expiries);
+  return {
+    approvalExpiresAt: first === null ? null : toIsoUtc(first),
+    pendingCount: expiries.length,
   };
 }
 

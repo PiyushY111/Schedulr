@@ -16,9 +16,12 @@ export interface BookingEmailContext {
   payload: BookingEmailPayload;
   view: EffectsView;
   manageUrl: string | null;
+  /** Phase 12 M2: the owner's one-click links (approval-requested only). */
+  decisionUrls?: { approveUrl: string; declineUrl: string } | null;
   /** Phase 10 M3: the decrypted RESCHEDULE_REQUEST token (reschedule-requested only). */
   rescheduleToken: string | null;
-  calendar: { method: 'REQUEST' | 'CANCEL'; ics: string };
+  /** Undefined: no invite (a request is not a meeting yet). */
+  calendar: { method: 'REQUEST' | 'CANCEL'; ics: string } | undefined;
   settings: BookingEmailSettings;
 }
 
@@ -43,14 +46,19 @@ export function viewForAttendee(
   { ownStatus }: { ownStatus: boolean },
 ): EffectsView {
   const active = view.attendees.find((attendee) => attendee.id === attendeeId);
-  const attendee = active ?? view.departed.find((candidate) => candidate.id === attendeeId);
+  const waiting = view.pending.find((candidate) => candidate.id === attendeeId);
+  const attendee =
+    active ?? waiting ?? view.departed.find((candidate) => candidate.id === attendeeId);
   if (attendee === undefined) return view;
+  const own = waiting === undefined ? 'CANCELLED' : 'PENDING';
   return {
     ...view,
-    status: ownStatus && active === undefined ? 'CANCELLED' : view.status,
+    status: ownStatus && active === undefined ? own : view.status,
     inviteeTimeZone: attendee.timeZone ?? view.inviteeTimeZone,
     attendees: [attendee],
     departed: [],
+    pending: [],
+    approvalExpiresAt: attendee.approvalExpiresAt ?? view.approvalExpiresAt,
     answers: view.answers.filter((answer) => answer.attendeeId === attendeeId),
   };
 }
@@ -112,6 +120,7 @@ export function bookingEmailInput({
   payload,
   view,
   manageUrl,
+  decisionUrls = null,
   rescheduleToken,
   calendar,
   settings,
@@ -203,6 +212,47 @@ export function bookingEmailInput({
           ...meeting,
           rescheduleUrl: `${settings.webUrl}/${view.hostUsername}/${view.eventSlug}?rescheduleRequest=${encodeURIComponent(rescheduleToken ?? '')}`,
           ...(payload.message === undefined ? {} : { ownerMessage: payload.message }),
+        },
+      };
+    case 'request-received':
+      return {
+        ...envelope,
+        calendar: undefined,
+        template: 'booking.request-received',
+        dedupeKey: bookingDedupeKey.requestReceived(view.id, audienceKey),
+        data: {
+          ...meeting,
+          ...inviteeLinks,
+          expiresAt: toIsoUtc(view.approvalExpiresAt ?? view.start),
+        },
+      };
+    case 'approval-requested':
+      return {
+        ...envelope,
+        calendar: undefined,
+        template: 'booking.approval-requested',
+        dedupeKey: bookingDedupeKey.approvalRequested(view.id, audienceKey),
+        data: {
+          ...meeting,
+          inviteeEmail: owner.inviteeEmail,
+          bookingUrl: owner.bookingUrl,
+          approveUrl: decisionUrls?.approveUrl ?? owner.bookingUrl,
+          declineUrl: decisionUrls?.declineUrl ?? owner.bookingUrl,
+          expiresAt: toIsoUtc(view.approvalExpiresAt ?? view.start),
+          answers: answersOf(view),
+        },
+      };
+    case 'request-declined':
+      return {
+        ...envelope,
+        calendar: undefined,
+        template: 'booking.request-declined',
+        dedupeKey: bookingDedupeKey.requestDeclined(view.id, audienceKey),
+        data: {
+          ...meeting,
+          expired: payload.expired === true,
+          ...(payload.message === undefined ? {} : { ownerMessage: payload.message }),
+          rebookUrl: `${settings.webUrl}/${view.hostUsername}/${view.eventSlug}`,
         },
       };
     case 'details-updated':

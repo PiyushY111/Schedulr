@@ -15,6 +15,48 @@ export const idempotencyKeySchema = z
 const RFC_3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 const instant = z.string().regex(RFC_3339, 'Use an ISO instant, like 2026-10-05T10:00:00Z');
 
+/** Phase 12 M2: the owner's (or an approve link's) decline, with an optional note to the invitee. */
+export const declineRequestSchema = z.strictObject({
+  reason: z.string().trim().max(1000, 'Use at most 1000 characters').optional(),
+});
+
+/** Phase 12 M2 `POST /bookings/approvals`: up to 50 requests at once, each decided on its own. */
+export const MAX_BULK_APPROVALS = 50;
+export const bulkApprovalSchema = z.strictObject({
+  action: z.enum(['approve', 'decline']),
+  items: z
+    .array(z.strictObject({ uid: z.string().min(1).max(64), attendeeId: z.uuid().optional() }))
+    .min(1, 'Choose at least one request')
+    .max(MAX_BULK_APPROVALS, `Choose at most ${String(MAX_BULK_APPROVALS)} requests`),
+  reason: z.string().trim().max(1000, 'Use at most 1000 characters').optional(),
+});
+export type BulkApproval = z.infer<typeof bulkApprovalSchema>;
+
+/** One item of a bulk decision: `CONFLICT` when it was already decided, `APPROVAL_EXPIRED`, … */
+export interface BulkApprovalResult {
+  uid: string;
+  attendeeId?: string;
+  ok: boolean;
+  code?: string;
+}
+
+/**
+ * Phase 12 M2 `GET /public/approvals/:token`: what an approve/decline link would do. Reading it
+ * never changes anything (mail scanners open links); the page POSTs to act.
+ */
+export interface PublicApprovalView {
+  action: 'approve' | 'decline';
+  /** `PENDING` until decided; then what happened (the link is spent). */
+  status: 'PENDING' | 'CONFIRMED' | 'DECLINED' | 'EXPIRED' | 'CANCELLED';
+  title: string;
+  inviteeName: string;
+  startUtc: string;
+  endUtc: string;
+  /** The owner's zone, to show the time as they see it. */
+  timeZone: string;
+  expiresAt: string;
+}
+
 /** Phase 12 `GET /public/:username/:eventSlug/attendees?startUtc=`: one group session's time. */
 export const sessionAttendeesQuerySchema = z.strictObject({ startUtc: instant });
 
@@ -86,6 +128,8 @@ export interface BookingLocationView {
 /** 201 body of a booking or reschedule. */
 export interface BookingConfirmation {
   uid: string;
+  /** Phase 12 M2: PENDING = a request waiting for the owner's approval ("Request sent"). */
+  status: 'CONFIRMED' | 'PENDING';
   startUtc: string;
   endUtc: string;
   timeZone: string;

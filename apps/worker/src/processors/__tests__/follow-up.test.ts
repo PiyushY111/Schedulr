@@ -38,6 +38,8 @@ const view = (overrides: Partial<EffectsView> = {}): EffectsView => ({
   eventSlug: 'intro',
   previous: null,
   departed: [],
+  pending: [],
+  approvalExpiresAt: null,
   seatLimit: null,
   seatsTaken: 0,
   showAttendees: false,

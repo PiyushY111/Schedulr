@@ -200,6 +200,7 @@ describe('GET /public/:username/:eventSlug', () => {
         window: { type: 'ROLLING', days: 60, businessDays: false },
         redirectUrl: 'https://example.com/thanks',
         seats: null,
+        requiresApproval: false,
       },
     });
     expect(keysOf(res.body.data).filter((key) => FORBIDDEN_KEYS.includes(key))).toEqual([]);

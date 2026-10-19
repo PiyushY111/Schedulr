@@ -4,7 +4,8 @@ import { isoDate } from '../schemas/common';
 
 import type { BookingLocationView } from './create-request';
 
-export const BOOKING_TABS = ['upcoming', 'past', 'cancelled'] as const;
+/** `pending`: Phase 12 M2 requests waiting for the owner's approval. */
+export const BOOKING_TABS = ['upcoming', 'past', 'cancelled', 'pending'] as const;
 export type BookingTab = (typeof BOOKING_TABS)[number];
 
 export const MAX_BOOKINGS_PAGE = 100;
@@ -77,6 +78,13 @@ export interface BookingListItem {
    * any other booking.
    */
   seats: { limit: number; taken: number } | null;
+  /**
+   * Phase 12 M2: when the request expires — a PENDING booking, or the earliest pending attendee of
+   * a group session; null when nothing waits for the owner.
+   */
+  approvalExpiresAt: string | null;
+  /** Phase 12 M2: group attendees waiting for approval (0 for any other booking). */
+  pendingCount: number;
 }
 
 /** Phase 12: one person's place; only CONFIRMED and PENDING hold a seat. */

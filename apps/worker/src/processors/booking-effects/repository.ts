@@ -63,8 +63,12 @@ export interface EffectsView {
    * hold a seat (CONFIRMED / PENDING); those who gave theirs up are in `departed`.
    */
   attendees: EffectsAttendee[];
-  /** Phase 12: group attendees who cancelled their seat (or moved away), newest last. */
+  /** Phase 12: group attendees who cancelled, were declined, expired (or moved away). */
   departed: EffectsAttendee[];
+  /** Phase 12 M2: group attendees whose request waits for the owner (not yet in the meeting). */
+  pending: EffectsAttendee[];
+  /** Phase 12 M2: when a PENDING booking's request expires (per attendee for a group). */
+  approvalExpiresAt: EpochMs | null;
   /** Phase 12: set on a group session (its snapshot seat limit); null for any other booking. */
   seatLimit: number | null;
   seatsTaken: number;
@@ -88,6 +92,8 @@ export interface EffectsAttendee {
   isGuest: boolean;
   noShow: boolean;
   timeZone: string | null;
+  /** Phase 12 M2: a pending attendee's request expiry. */
+  approvalExpiresAt?: EpochMs | null;
 }
 
 export interface OutboxRow {
@@ -128,6 +134,7 @@ const viewSelect = {
   },
   seatLimit: true,
   seatsTaken: true,
+  approvalExpiresAt: true,
   eventType: {
     select: {
       slug: true,
@@ -144,6 +151,7 @@ const viewSelect = {
       noShow: true,
       timeZone: true,
       status: true,
+      approvalExpiresAt: true,
     },
     orderBy: [{ isGuest: 'asc' }, { createdAt: 'asc' }],
   },
@@ -152,8 +160,17 @@ const viewSelect = {
 } as const satisfies Prisma.BookingSelect;
 
 const isActive = ({ status }: { status: string }) => status === 'CONFIRMED' || status === 'PENDING';
-const attendeeOf = ({ status: _status, ...attendee }: EffectsAttendee & { status: string }) =>
-  attendee;
+const attendeeOf = ({
+  status: _status,
+  approvalExpiresAt,
+  ...attendee
+}: Omit<EffectsAttendee, 'approvalExpiresAt'> & {
+  status: string;
+  approvalExpiresAt: Date | null;
+}): EffectsAttendee => ({
+  ...attendee,
+  approvalExpiresAt: approvalExpiresAt === null ? null : fromDbInstant(approvalExpiresAt),
+});
 
 const RELAY_ATTEMPT_LIMIT = 20;
 /** 256-bit link tokens, like every other emailed token. */
@@ -234,8 +251,11 @@ export function createBookingEffectsRepository(prisma: Database, clock: Clock = 
                 start: fromDbInstant(row.rescheduledFrom.startUtc),
                 end: fromDbInstant(row.rescheduledFrom.endUtc),
               },
-        attendees: row.attendees.filter(isActive).map(attendeeOf),
+        attendees: row.attendees.filter(({ status }) => status === 'CONFIRMED').map(attendeeOf),
+        pending: row.attendees.filter(({ status }) => status === 'PENDING').map(attendeeOf),
         departed: row.attendees.filter((attendee) => !isActive(attendee)).map(attendeeOf),
+        approvalExpiresAt:
+          row.approvalExpiresAt === null ? null : fromDbInstant(row.approvalExpiresAt),
         seatLimit: row.seatLimit,
         seatsTaken: row.seatsTaken,
         showAttendees: row.eventType.settings?.showAttendees ?? false,

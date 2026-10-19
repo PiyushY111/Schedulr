@@ -8,7 +8,15 @@ import { CancelDialog } from '../../manage/components/cancel-dialog.tsx';
 import { useCancelAttendee } from '../api/queries.ts';
 import { answerText, isActive } from '../lib.ts';
 
+import { RequestDecision } from './request-decision.tsx';
+
 type Attendee = BookingDetail['attendees'][number];
+
+const LEFT_LABELS: Partial<Record<Attendee['status'], string>> = {
+  CANCELLED: 'Cancelled',
+  DECLINED: 'Declined',
+  EXPIRED: 'Expired',
+};
 
 /**
  * Phase 12: a group session's people — who holds a seat (with their answers) and who gave theirs
@@ -18,8 +26,9 @@ export function GroupAttendees({ booking }: { booking: BookingDetail }) {
   const [cancelling, setCancelling] = React.useState<Attendee | null>(null);
   const cancel = useCancelAttendee(booking.uid);
   if (booking.seats === null) return null;
-  const seated = booking.attendees.filter((attendee) => attendee.status !== 'CANCELLED');
-  const left = booking.attendees.filter((attendee) => attendee.status === 'CANCELLED');
+  const holdsSeat = (status: Attendee['status']) => status === 'CONFIRMED' || status === 'PENDING';
+  const seated = booking.attendees.filter((attendee) => holdsSeat(attendee.status));
+  const left = booking.attendees.filter((attendee) => !holdsSeat(attendee.status));
   const canCancel = isActive(booking.status);
 
   return (
@@ -40,18 +49,31 @@ export function GroupAttendees({ booking }: { booking: BookingDetail }) {
                   <p className="font-semibold">{attendee.name}</p>
                   <p className="break-all text-muted-foreground">{attendee.email}</p>
                 </div>
-                {canCancel && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="text-destructive"
-                    onClick={() => {
-                      setCancelling(attendee);
-                    }}
-                  >
-                    Cancel seat
-                  </Button>
+                {attendee.status === 'PENDING' ? (
+                  <span className="flex flex-col items-end gap-1">
+                    <Badge variant="outline">Waiting for you</Badge>
+                    <RequestDecision
+                      compact
+                      uid={booking.uid}
+                      name={attendee.name}
+                      attendeeId={attendee.id}
+                      expiresAt={null}
+                    />
+                  </span>
+                ) : (
+                  canCancel && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="text-destructive"
+                      onClick={() => {
+                        setCancelling(attendee);
+                      }}
+                    >
+                      Cancel seat
+                    </Button>
+                  )
                 )}
               </div>
               {answers.length > 0 && (
@@ -73,12 +95,12 @@ export function GroupAttendees({ booking }: { booking: BookingDetail }) {
       </ul>
       {left.length > 0 && (
         <div className="space-y-1">
-          <p className="text-sm font-medium text-muted-foreground">Gave up their seat</p>
+          <p className="text-sm font-medium text-muted-foreground">No longer coming</p>
           <ul className="space-y-1 text-sm">
             {left.map((attendee) => (
               <li key={attendee.id} className="flex items-center gap-2">
                 <span className="truncate">{attendee.name}</span>
-                <Badge variant="outline">Cancelled</Badge>
+                <Badge variant="outline">{LEFT_LABELS[attendee.status] ?? 'Cancelled'}</Badge>
               </li>
             ))}
           </ul>

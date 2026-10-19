@@ -20,6 +20,7 @@ export const VALID_EVENT_SETTINGS: EventSettingsInput = {
   reminders: { offsetsMin: [1440, 60], invitee: true, owner: true },
   followUp: { enabled: false, offsetMin: 60, feedback: { mode: 'BUILTIN' } },
   seats: null,
+  approval: { required: false, expiryHours: 24 },
 };
 
 export const MATRIX_SCHEDULE_ID = '0b1c8a1e-3f7e-4c1a-9b7a-2a4f8f7b9c10';
@@ -344,6 +345,34 @@ export const EVENT_SETTINGS_MATRIX: EventSettingsMatrixRow[] = [
     input: { seats: { limit: 10 } },
     valid: false,
     path: ['seats', 'showAttendees'],
+  },
+  {
+    name: 'approval with a 1-hour expiry',
+    input: { approval: { required: true, expiryHours: 1 } },
+    valid: true,
+  },
+  {
+    name: 'approval with a week’s expiry',
+    input: { approval: { required: true, expiryHours: 168 } },
+    valid: true,
+  },
+  {
+    name: 'an approval expiry of 0 hours',
+    input: { approval: { required: true, expiryHours: 0 } },
+    valid: false,
+    path: ['approval', 'expiryHours'],
+  },
+  {
+    name: 'an approval expiry over a week',
+    input: { approval: { required: true, expiryHours: 169 } },
+    valid: false,
+    path: ['approval', 'expiryHours'],
+  },
+  {
+    name: 'approval left out',
+    input: { approval: undefined },
+    valid: false,
+    path: ['approval'],
   },
   {
     name: 'a group that allows guests',

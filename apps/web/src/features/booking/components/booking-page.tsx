@@ -6,6 +6,7 @@ import { Card, CardContent, toast } from '@scheduler/ui';
 
 import { ApiError } from '../../../lib/api-client.ts';
 import { formErrorMessage } from '../../../lib/form-errors.ts';
+import { useBookingPaths, useEmbed } from '../../embed/embed-context.ts';
 import { SLOT_GONE_CODES, useCreateHold } from '../api/holds.ts';
 import { eventSlotsKey } from '../api/queries.ts';
 import { useBookingSearchParams } from '../hooks/use-booking-search-params.ts';
@@ -41,6 +42,8 @@ export function BookingPage({ page, link }: BookingPageProps) {
   const { host, event, vacation } = page;
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const paths = useBookingPaths();
+  const embed = useEmbed();
   const hold = useCreateHold();
   const { search, params, update } = useBookingSearchParams(event.durations);
   const fixedZone = event.timeZone.mode === 'FIXED' ? event.timeZone.zone : undefined;
@@ -64,7 +67,7 @@ export function BookingPage({ page, link }: BookingPageProps) {
     }
     // Phase 12: a group time has many seats; nobody holds it (the booking takes the seat).
     if (event.seats !== null) {
-      void navigate(`/${host.username}/${event.slug}/book?${formSearch(choice)}`);
+      void navigate(`${paths.book(host.username, event.slug)}?${formSearch(choice)}`);
       return;
     }
     const { startUtc } = choice;
@@ -73,7 +76,7 @@ export function BookingPage({ page, link }: BookingPageProps) {
       {
         onSuccess: (view) => {
           rememberHold(host.username, event.slug, { ...view, startUtc });
-          void navigate(`/${host.username}/${event.slug}/book?${formSearch(choice)}`);
+          void navigate(`${paths.book(host.username, event.slug)}?${formSearch(choice)}`);
         },
         onError: (error) => {
           if (error instanceof ApiError && SLOT_GONE_CODES.has(error.code)) {
@@ -101,7 +104,7 @@ export function BookingPage({ page, link }: BookingPageProps) {
                 {link.label === null ? 'Private link' : `Private link for ${link.label}`}
               </p>
             )}
-            <EventSummary page={page} duration={duration} />
+            {embed?.hideDetails !== true && <EventSummary page={page} duration={duration} />}
             {vacation && <VacationBanner name={host.name} vacation={vacation} />}
             <DurationPicker
               durations={event.durations}

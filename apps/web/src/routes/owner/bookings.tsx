@@ -21,6 +21,7 @@ import { bookingsQuery, exportCsvUrl } from '../../features/owner-bookings/api/q
 import { BookingDrawer } from '../../features/owner-bookings/components/booking-drawer.tsx';
 import { BookingsFilters } from '../../features/owner-bookings/components/bookings-filters.tsx';
 import { BookingsList } from '../../features/owner-bookings/components/bookings-list.tsx';
+import { PendingList } from '../../features/owner-bookings/components/pending-list.tsx';
 import { uniqueByUid } from '../../features/owner-bookings/lib.ts';
 import { useBookingsParams } from '../../features/owner-bookings/use-bookings-params.ts';
 import { formErrorMessage } from '../../lib/form-errors.ts';
@@ -30,12 +31,14 @@ const TAB_LABELS: Record<BookingTab, string> = {
   upcoming: 'Upcoming',
   past: 'Past',
   cancelled: 'Cancelled',
+  pending: 'Pending',
 };
 
 const EMPTY: Record<BookingTab, string> = {
   upcoming: 'No upcoming bookings. Share your booking page to get some.',
   past: 'No past bookings yet.',
   cancelled: 'No cancelled bookings.',
+  pending: 'Nothing waiting for your approval.',
 };
 
 /** `/app/bookings`: upcoming, past and cancelled bookings, searchable, one drawer per booking. */
@@ -155,7 +158,22 @@ export function BookingsPage() {
                       : 'Share your booking page and new meetings will show up here.'}
                   </EmptyState>
                 )}
-                {bookings.length > 0 && (
+                {bookings.length > 0 && filters.tab === 'pending' && (
+                  <PendingList
+                    bookings={bookings}
+                    zone={zone}
+                    hour12={hour12}
+                    locale={locale}
+                    onOpen={(uid) => {
+                      opener.current =
+                        document.activeElement instanceof HTMLElement
+                          ? document.activeElement
+                          : null;
+                      set({ booking: uid });
+                    }}
+                  />
+                )}
+                {bookings.length > 0 && filters.tab !== 'pending' && (
                   <BookingsList
                     bookings={bookings}
                     zone={zone}

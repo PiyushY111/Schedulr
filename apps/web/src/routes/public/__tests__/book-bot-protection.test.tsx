@@ -20,6 +20,7 @@ const BOOK = `/jane/intro/book?slot=${SLOT}&tz=Asia/Kolkata&duration=30&fmt=24`;
 
 const confirmation: BookingConfirmation = {
   uid: 'bk_abc123',
+  status: 'CONFIRMED',
   startUtc: SLOT,
   endUtc: '2026-10-09T05:30:00Z',
   timeZone: 'Asia/Kolkata',

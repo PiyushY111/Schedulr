@@ -51,7 +51,7 @@ describe('registerSchedulers', () => {
 
     const schedulers = await queue.getJobSchedulers();
 
-    expect(schedulers).toHaveLength(8);
+    expect(schedulers).toHaveLength(9);
     const keys = schedulers.map((s) => s.key).sort();
     expect(keys).toEqual(
       [
@@ -63,8 +63,11 @@ describe('registerSchedulers', () => {
         SCHEDULER_IDS.HOLIDAYS_YEARLY,
         SCHEDULER_IDS.PURGE_SLOT_HOLDS,
         SCHEDULER_IDS.RETIRE_ONE_OFFS,
+        SCHEDULER_IDS.APPROVAL_SWEEP,
       ].sort(),
     );
+    const sweep = schedulers.find((s) => s.key === SCHEDULER_IDS.APPROVAL_SWEEP);
+    expect([sweep?.every, sweep?.name]).toEqual([600_000, 'approval-sweep']);
     const holds = schedulers.find((s) => s.key === SCHEDULER_IDS.PURGE_SLOT_HOLDS);
     expect([holds?.pattern, holds?.tz, holds?.name]).toEqual([
       '30 4 * * *',

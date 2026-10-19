@@ -34,6 +34,7 @@ import { BookingHistory } from './booking-history.tsx';
 import { EmailIssueBadge } from './email-issue-badge.tsx';
 import { GroupAttendees } from './group-attendees.tsx';
 import { PrivateNotes } from './private-notes.tsx';
+import { RequestDecision } from './request-decision.tsx';
 
 interface DrawerProps {
   uid: string | undefined;
@@ -77,6 +78,13 @@ function Details({
           <BookingActionsMenu booking={booking} />
         </div>
       </div>
+      {booking.status === 'PENDING' && !group && (
+        <RequestDecision
+          uid={booking.uid}
+          name={booking.invitee.name}
+          expiresAt={booking.approvalExpiresAt}
+        />
+      )}
       <AttentionBanner
         booking={booking}
         zone={zone}
