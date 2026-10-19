@@ -97,9 +97,11 @@ model User {
   createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  teamOwner   User?        @relation("TeamMembers", fields: [teamOwnerId], references: [id], onDelete: SetNull)
-  coHosts     User[]       @relation("TeamMembers")
-  teamInvites TeamInvite[]
+  teamOwner    User?         @relation("TeamMembers", fields: [teamOwnerId], references: [id], onDelete: SetNull)
+  coHosts      User[]        @relation("TeamMembers")
+  teamInvites  TeamInvite[]
+  /// Phase 13 M1: every booking this user hosts (organizer or not).
+  bookingHosts BookingHost[]
 
   sessions               Session[]
   verificationTokens     VerificationToken[]
@@ -622,7 +624,8 @@ model Booking {
   /// Public id in URLs: 22 random base62 characters (decision D2).
   uid                       String                @unique
   eventTypeId               String                @map("event_type_id") @db.Uuid
-  /// Moves to BookingHost in Phase 13.
+  /// The organizer (emails, .ics ORGANIZER, Google destination). Phase 13 M1: every host,
+  /// organizer included, has a BookingHost row; overlaps are enforced there.
   hostId                    String                @map("host_id") @db.Uuid
   status                    BookingStatus         @default(CONFIRMED)
   startUtc                  DateTime              @map("start_utc") @db.Timestamptz(3)
@@ -686,6 +689,8 @@ model Booking {
   eventType               EventType        @relation(fields: [eventTypeId], references: [id])
   host                    User             @relation(fields: [hostId], references: [id])
   attendees               Attendee[]
+  /// Phase 13 M1: the organizer row is written by a trigger; collective events add HOST rows.
+  hosts                   BookingHost[]
   answers                 Answer[]
   tokens                  BookingToken[]
   events                  BookingEvent[]
@@ -767,6 +772,37 @@ model VacationPeriod {
 
   @@index([ownerId, startDate, endDate])
   @@map("vacation_periods")
+}
+
+/// Phase 13 M1.
+enum BookingHostRole {
+  ORGANIZER
+  HOST
+
+  @@map("booking_host_role")
+}
+
+/// Phase 13 M1: one row per host of a booking. Raw SQL (*_booking_host_expand, *_constraint):
+/// triggers on `bookings` insert the ORGANIZER row and keep start/end/active in step (D2), and
+/// `booking_host_no_overlap` (exclusion, per user, WHERE active) stops any host being
+/// double-booked. Never write start/end/active by hand: they mirror the booking.
+model BookingHost {
+  bookingId String          @map("booking_id") @db.Uuid
+  userId    String          @map("user_id") @db.Uuid
+  role      BookingHostRole @default(HOST)
+  /// Denormalised from the booking (trigger).
+  startUtc  DateTime        @map("start_utc") @db.Timestamptz(3)
+  endUtc    DateTime        @map("end_utc") @db.Timestamptz(3)
+  /// The booking's status is PENDING or CONFIRMED (trigger).
+  active    Boolean
+  createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([bookingId, userId])
+  @@index([userId, startUtc])
+  @@map("booking_hosts")
 }
 
 model Attendee {

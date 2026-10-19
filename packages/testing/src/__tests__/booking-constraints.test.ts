@@ -35,7 +35,9 @@ beforeEach(async () => {
 const book = (startUtc: string, overrides: Parameters<typeof createBooking>[2] = {}) =>
   createBooking(prisma, { hostId, eventTypeId }, { startUtc: at(startUtc), ...overrides });
 
-describe('bookings_no_overlap_per_host', () => {
+// Phase 13 M1: enforced by booking_host_no_overlap through the organizer row the insert trigger
+// writes (definition and per-user scope: booking-host.test.ts).
+describe('no double-booking of a host', () => {
   it('rejects a second active booking overlapping the first (23P01)', async () => {
     await book('10:00');
 
@@ -49,16 +51,6 @@ describe('bookings_no_overlap_per_host', () => {
 
     expect(await sqlState(book('10:30'))).toBeUndefined();
     expect(await sqlState(book('09:30'))).toBeUndefined();
-  });
-
-  it('is scoped per host (a second host cannot exist before Phase 13, so read the definition)', async () => {
-    const [row] = await prisma.$queryRaw<{ definition: string }[]>`
-      SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint
-      WHERE conname = 'bookings_no_overlap_per_host'`;
-
-    expect(row?.definition).toContain('host_id WITH =');
-    expect(row?.definition).toContain("tstzrange(start_utc, end_utc, '[)'::text) WITH &&");
-    expect(row?.definition).toMatch(/WHERE \(\(?status = ANY/);
   });
 
   it('never blocks with cancelled or superseded bookings', async () => {

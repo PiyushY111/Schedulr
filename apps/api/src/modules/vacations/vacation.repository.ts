@@ -5,6 +5,7 @@ import type { Interval } from '@scheduler/scheduling';
 import type { Database } from '../../lib/db';
 import { translateDbError } from '../../lib/db-errors';
 import type { Logger } from '../../lib/logger';
+import { hostedBy } from '../bookings/booking-hosts.repository';
 
 const VACATION_FIELDS = {
   id: true,
@@ -82,7 +83,7 @@ export function createVacationRepository(prisma: Database, logger?: Logger) {
       (
         await prisma.booking.findMany({
           where: {
-            hostId: ownerId,
+            ...hostedBy(ownerId),
             status: { in: ['PENDING', 'CONFIRMED'] },
             startUtc: { gte: toDbInstant(range.start), lt: toDbInstant(range.end) },
           },

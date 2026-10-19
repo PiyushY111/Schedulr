@@ -8,6 +8,7 @@ import { parseStoredRule } from '@scheduler/shared';
 import type { GlobalRule, SettingsRow } from '@scheduler/shared';
 
 import type { Database } from '../../lib/db';
+import { hostedBy } from '../bookings/booking-hosts.repository';
 import { SETTINGS_FIELDS, settingsRowOf } from '../event-types/event-settings.repository';
 
 export interface SlotEventType {
@@ -163,9 +164,10 @@ export function createSlotsRepository(
       }),
 
     async findActiveBookings(hostId, range) {
+      // Phase 13 M1: every booking the user hosts, organizer or not.
       const rows = await prisma.booking.findMany({
         where: {
-          hostId,
+          ...hostedBy(hostId),
           status: { in: ['PENDING', 'CONFIRMED'] },
           startUtc: { lt: toDbInstant(range.end) },
           endUtc: { gt: toDbInstant(range.start) },

@@ -6,6 +6,7 @@ import type { BookingTab } from '@scheduler/shared';
 
 import type { Database } from '../../lib/db';
 
+import { hostedBy } from './booking-hosts.repository';
 import { recordSelect, toRecord } from './booking.repository';
 import type { BookingRecord } from './booking.repository';
 import type { BookingCursor } from './cursor';
@@ -138,7 +139,8 @@ function filterWhere({
           ],
         };
   return {
-    hostId,
+    // Phase 13 M1: every booking the user hosts, organizer or not.
+    ...hostedBy(hostId),
     ...(eventTypeId === undefined ? {} : { eventTypeId }),
     ...(range === undefined
       ? {}
@@ -222,7 +224,10 @@ export function createOwnerBookingRepository(prisma: Database) {
     },
 
     async findByUid(hostId: string, uid: string): Promise<OwnerBookingRow | null> {
-      const row = await prisma.booking.findFirst({ where: { hostId, uid }, select: ownerSelect });
+      const row = await prisma.booking.findFirst({
+        where: { ...hostedBy(hostId), uid },
+        select: ownerSelect,
+      });
       return row === null ? null : toOwnerRow(row);
     },
 
@@ -291,7 +296,11 @@ export function createOwnerBookingRepository(prisma: Database) {
     /** Phase 9 M3: active bookings flagged for the owner (the "Needs attention" badge). */
     attentionCount: (hostId: string): Promise<number> =>
       prisma.booking.count({
-        where: { hostId, status: { in: ['PENDING', 'CONFIRMED'] }, needsAttention: { not: null } },
+        where: {
+          ...hostedBy(hostId),
+          status: { in: ['PENDING', 'CONFIRMED'] },
+          needsAttention: { not: null },
+        },
       }),
 
     /**

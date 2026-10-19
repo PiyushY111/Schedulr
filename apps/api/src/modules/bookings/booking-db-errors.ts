@@ -3,8 +3,15 @@ import type { RuleViolation } from '@scheduler/scheduling';
 import { dbConstraintOf, translateDbError } from '../../lib/db-errors';
 import type { Logger } from '../../lib/logger';
 
-/** The exclusion constraint that makes double-booking impossible (raw migration). */
-export const BOOKING_OVERLAP_CONSTRAINT = 'bookings_no_overlap_per_host';
+/**
+ * The exclusion constraints that make double-booking impossible (raw migrations). Phase 13 M1
+ * moved the guarantee to booking_hosts; the Phase 6 name stays mapped so a database caught
+ * between the constraint and contract migrations still answers SLOT_TAKEN.
+ */
+export const BOOKING_OVERLAP_CONSTRAINTS: ReadonlySet<string> = new Set([
+  'booking_host_no_overlap',
+  'bookings_no_overlap_per_host',
+]);
 const IDEMPOTENCY_INDEXES = new Set([
   'bookings_idempotency_key_key',
   'attendees_idempotency_key_key',
@@ -75,7 +82,9 @@ export class IdempotencyConflictError extends Error {
 export function translateBookingWriteError(error: unknown, logger?: Logger): unknown {
   const translated = translateDbError(error, logger);
   const constraint = dbConstraintOf(translated);
-  if (constraint === BOOKING_OVERLAP_CONSTRAINT) return new SlotTakenError({ cause: error });
+  if (constraint !== undefined && BOOKING_OVERLAP_CONSTRAINTS.has(constraint)) {
+    return new SlotTakenError({ cause: error });
+  }
   if (constraint !== undefined && IDEMPOTENCY_INDEXES.has(constraint))
     return new IdempotencyConflictError({ cause: error });
   if (constraint !== undefined && ATTENDEE_EMAIL_INDEXES.has(constraint))
