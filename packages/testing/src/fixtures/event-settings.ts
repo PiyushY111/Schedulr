@@ -23,6 +23,7 @@ export const DEFAULT_EVENT_SETTINGS: EventSettings = {
   seats: null,
   approval: { required: false, expiryHours: 24 },
   recurring: { enabled: false, allowedFreqs: ['WEEKLY'], maxCount: 6 },
+  waitlist: { enabled: false, maxEntries: 20 },
 };
 
 const settings = (patch: Partial<EventSettings>): EventSettings => ({
@@ -115,6 +116,8 @@ export const EVENT_SETTINGS_ROUND_TRIP: readonly (readonly [string, EventSetting
     'a series weekly or biweekly, up to 24 times',
     settings({ recurring: { enabled: true, allowedFreqs: ['BIWEEKLY', 'WEEKLY'], maxCount: 24 } }),
   ],
+  ['a waitlist of 1', settings({ waitlist: { enabled: true, maxEntries: 1 } })],
+  ['a waitlist of 100, switched off', settings({ waitlist: { enabled: false, maxEntries: 100 } })],
   [
     'repeating switched off, with its choices kept',
     settings({ recurring: { enabled: false, allowedFreqs: ['BIWEEKLY'], maxCount: 2 } }),

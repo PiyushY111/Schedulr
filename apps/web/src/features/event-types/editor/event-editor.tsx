@@ -34,6 +34,7 @@ import { InviteeOptionsTab } from './tabs/invitee-options-tab.tsx';
 import { LimitsTab } from './tabs/limits-tab.tsx';
 import { NotificationsTab } from './tabs/notifications-tab.tsx';
 import { SchedulingTab } from './tabs/scheduling-tab.tsx';
+import { WaitlistTab } from './tabs/waitlist-tab.tsx';
 
 /** Each tab's settings sit on one raised panel. */
 const PANEL = 'mt-5 rounded-xl border bg-card p-5 sm:p-6';
@@ -51,9 +52,11 @@ interface EventEditorProps {
 const QUESTIONS_TAB = 'questions';
 /** Phase 13 M2: hosts save on their own too (PUT the hosts). */
 const HOSTS_TAB = 'hosts';
-type OwnTab = typeof QUESTIONS_TAB | typeof HOSTS_TAB;
+/** Phase 13 M6: who waits for the event's full times. */
+const WAITLIST_TAB = 'waitlist';
+type OwnTab = typeof QUESTIONS_TAB | typeof HOSTS_TAB | typeof WAITLIST_TAB;
 const isOwnTab = (value: string | null): value is OwnTab =>
-  value === QUESTIONS_TAB || value === HOSTS_TAB;
+  value === QUESTIONS_TAB || value === HOSTS_TAB || value === WAITLIST_TAB;
 
 const isTab = (value: string | null): value is EditorTab =>
   EDITOR_TABS.includes(value as EditorTab);
@@ -239,6 +242,7 @@ export function EventEditor({
           })}
           <TabsTrigger value={QUESTIONS_TAB}>Questions</TabsTrigger>
           <TabsTrigger value={HOSTS_TAB}>Hosts</TabsTrigger>
+          <TabsTrigger value={WAITLIST_TAB}>Waitlist</TabsTrigger>
         </TabsList>
         <TabsContent value="details" forceMount hidden={tab !== 'details'} className={PANEL}>
           <DetailsTab form={details} username={username} meetReady={meetReady} />
@@ -270,6 +274,9 @@ export function EventEditor({
         </TabsContent>
         <TabsContent value={HOSTS_TAB} className={PANEL}>
           <HostsTab eventTypeId={eventType.id} />
+        </TabsContent>
+        <TabsContent value={WAITLIST_TAB} className={PANEL}>
+          <WaitlistTab eventTypeId={eventType.id} />
         </TabsContent>
       </Tabs>
       <div className="sticky bottom-0 -mx-4 flex items-center justify-end gap-3 border-t bg-background/95 px-4 py-3 backdrop-blur-xs sm:-mx-6 sm:px-6 lg:-mx-10 lg:px-10">

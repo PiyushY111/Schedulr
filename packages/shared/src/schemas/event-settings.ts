@@ -166,6 +166,20 @@ const recurring = z.strictObject(
   { error: 'Choose whether people can book a series' },
 );
 
+/** Phase 13 M6: people waiting per time (or day); mirrors `event_type_settings_waitlist_max`. */
+export const WAITLIST_LIMITS = { minEntries: 1, maxEntries: 100, defaultEntries: 20 } as const;
+
+/** Phase 13 M6: invitees may wait for a full time; a freed one is offered to the first. */
+const waitlist = z.strictObject(
+  {
+    enabled: z.boolean({ error: 'Choose whether people can join a waitlist' }),
+    maxEntries: whole()
+      .min(WAITLIST_LIMITS.minEntries, 'Allow at least 1 person')
+      .max(WAITLIST_LIMITS.maxEntries, 'Allow at most 100 people'),
+  },
+  { error: 'Choose whether people can join a waitlist' },
+);
+
 /**
  * The full settings object (PUT semantics). Nested unions make invalid combinations
  * unrepresentable; `toSettingsRow` / `fromSettingsRow` flatten to and from the table columns.
@@ -203,6 +217,8 @@ export const eventSettingsSchema = z
       approval,
       /** Phase 13 M5: recurring bookings. */
       recurring,
+      /** Phase 13 M6: a waitlist for full times. */
+      waitlist,
     },
     unknownKeys(UNKNOWN_SETTING),
   )
@@ -281,6 +297,8 @@ export interface SettingsRow {
   recurringEnabled: boolean;
   recurringFreqs: RecurrenceFrequency[];
   recurringMaxCount: number;
+  waitlistEnabled: boolean;
+  waitlistMaxEntries: number;
 }
 
 function windowColumns(settingsWindow: EventSettings['window']) {
@@ -344,6 +362,8 @@ export function toSettingsRow(settings: EventSettings): SettingsRow {
     recurringEnabled: settings.recurring.enabled,
     recurringFreqs: [...settings.recurring.allowedFreqs],
     recurringMaxCount: settings.recurring.maxCount,
+    waitlistEnabled: settings.waitlist.enabled,
+    waitlistMaxEntries: settings.waitlist.maxEntries,
   };
 }
 
@@ -399,5 +419,6 @@ export function fromSettingsRow(row: SettingsRow): EventSettings {
       allowedFreqs: [...row.recurringFreqs],
       maxCount: row.recurringMaxCount,
     },
+    waitlist: { enabled: row.waitlistEnabled, maxEntries: row.waitlistMaxEntries },
   };
 }

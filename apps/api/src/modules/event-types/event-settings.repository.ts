@@ -44,6 +44,8 @@ export const SETTINGS_FIELDS = {
   recurringEnabled: true,
   recurringFreqs: true,
   recurringMaxCount: true,
+  waitlistEnabled: true,
+  waitlistMaxEntries: true,
 } as const satisfies Prisma.EventTypeSettingsSelect;
 
 type SettingsColumns = Omit<EventTypeSettings, 'eventTypeId' | 'updatedAt'>;

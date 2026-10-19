@@ -21,6 +21,8 @@ import { createSlotsRepository } from '../availability/repository';
 import type { SlotsRepository } from '../availability/repository';
 import { createDurableHoldStore } from '../holds/durable.repository';
 import type { DurableHoldStore } from '../holds/durable.repository';
+import { createWaitlistTx } from '../waitlist/waitlist.repository';
+import type { WaitlistTx } from '../waitlist/waitlist.repository';
 
 import { translateBookingWriteError } from './booking-db-errors';
 import { createBookingHostsRepository } from './booking-hosts.repository';
@@ -129,6 +131,8 @@ export interface BookingTx {
   roundRobin: RoundRobinTx;
   /** Phase 13 M5: recurring series. */
   series: SeriesTx;
+  /** Phase 13 M6: waitlist offers (claimed by a booking; group seats they hold). */
+  waitlist: WaitlistTx;
   /**
    * Phase 13 M4: records the booking on the routing submission whose token hash this is —
    * only an unlinked one of this event's owner, sent to this event, within `since`.
@@ -691,6 +695,7 @@ function bookingTx(tx: Prisma.TransactionClient): BookingTx {
     group: createGroupTx(tx),
     roundRobin: createRoundRobinTx(tx),
     series: createSeriesTx(tx),
+    waitlist: createWaitlistTx(tx),
     async linkRoutingSubmission({ tokenHash, bookingId, eventTypeId, ownerId, since }) {
       const { count } = await tx.routingSubmission.updateMany({
         where: {

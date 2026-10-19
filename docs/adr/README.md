@@ -29,3 +29,5 @@ a date, and four sections: Context, Decision, Alternatives considered, Consequen
 | 0012 | [One advisory lock for holds and bookings](0012-advisory-lock-for-holds-and-bookings.md)       | Accepted   | 2026-10-16 |
 | 0013 | [Multi-user accounts with an operator admin](0013-multi-user-accounts.md)                      | Accepted   | 2026-10-16 |
 | 0014 | [S3-compatible storage for avatars and backups](0014-s3-compatible-storage.md)                 | Accepted   | 2026-10-17 |
+| 0015 | [Per-host exclusion constraint on `booking_hosts`](0015-booking-host-exclusion.md)             | Accepted   | 2026-10-20 |
+| 0016 | [Round-robin fairness: priority, weight deficit, recency](0016-round-robin-fairness.md)        | Accepted   | 2026-10-20 |

@@ -135,6 +135,10 @@ interface RunIgnore {
   link?: LinkScope | undefined;
   /** Read rules and bookings through this (a transaction), not the shared pool. */
   repository?: SlotsRepository | undefined;
+  /** Phase 13 M6: leave out every booking and group session (what a time would be if free). */
+  bookings?: boolean;
+  /** Phase 13 M6: the claimer's own waitlist entry (its offered seat is theirs). */
+  waitlistEntryId?: string | undefined;
   /** Busy time already fetched (so a transaction makes no Google or pool calls). */
   google?: HostBusy | undefined;
 }
@@ -148,6 +152,8 @@ export interface CheckContext {
   excludeHoldIds?: readonly string[];
   /** Phase 11 M2: the booking comes through a single-use link (its dates, focus blocks). */
   link?: LinkScope;
+  /** Phase 13 M6: booked through this waitlist entry's offer (its own held seat is free). */
+  waitlistEntryId?: string;
   repository?: SlotsRepository;
   google?: HostBusy;
   /**
@@ -260,7 +266,8 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
     const now = deps.clock.now();
     const prefetched = ignore.google?.[hostId];
     if (prefetched === null) throw new BusyUnknownError(hostId, 'free_busy_failed');
-    const [overrides, google, allBookings, ruleSettings, holds] = await Promise.all([
+    const seatLimit = eventType.settings.seatLimit;
+    const [overrides, google, allBookings, ruleSettings, holds, offered] = await Promise.all([
       repo.findOverrides(schedule.id, addDays(firstDate, -1), addDays(lastDate, 1)),
       ignore.busy === true
         ? []
@@ -276,10 +283,14 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
       ignore.busy === true || ignore.holds === true || !role.organizer
         ? []
         : repo.findActiveHolds(eventType.ownerId, around, now),
+      // Phase 13 M6: a group session's seats offered to the waitlist are taken while it lasts.
+      seatLimit === null || ignore.busy === true || ignore.holds === true
+        ? []
+        : repo.findOfferedSeats(eventType.id, range, now, ignore.waitlistEntryId),
     ]);
-    const kept = allBookings.filter((b) => b.id !== ignore.bookingId);
+    const kept = allBookings.filter((b) => b.id !== ignore.bookingId && ignore.bookings !== true);
+    const offeredAt = new Map(offered.map((seats) => [seats.start, seats.count]));
     // Phase 12: a GROUP event's own sessions go to the engine apart (joinable while seats last).
-    const seatLimit = eventType.settings.seatLimit;
     const isSession = (b: SlotBooking) =>
       seatLimit !== null && b.eventTypeId === eventType.id && b.seatLimit !== null;
     const sessions = ignore.busy === true ? [] : kept.filter(isSession);
@@ -317,7 +328,10 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
               sessions: sessions.map((b) => ({
                 start: b.start,
                 end: b.end,
-                seatsLeft: (b.seatLimit ?? 0) - b.seatsTaken,
+                seatsLeft: Math.max(
+                  0,
+                  (b.seatLimit ?? 0) - b.seatsTaken - (offeredAt.get(b.start) ?? 0),
+                ),
               })),
             },
           };
@@ -423,6 +437,7 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
     repository: context.repository,
     google: context.google,
     rules: context.overrideRules === true,
+    waitlistEntryId: context.waitlistEntryId,
   });
 
   async function run(
@@ -450,14 +465,48 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
     end: startOfLocalDay(addDays(to, 1), tz),
   });
 
+  /**
+   * Phase 13 M6: the times a waitlist can wait for — offered once bookings, sessions, holds and
+   * limits are left out, but not offered now (taken, full, held for an offer, a full day).
+   */
+  async function fullOf(
+    eventType: SlotEventType,
+    range: Interval,
+    duration: number,
+    offered: readonly Slot[],
+    tz: SlotsQuery['tz'],
+  ) {
+    const free = new Set(offered.map((slot) => slot.start));
+    const unbooked = await run(eventType, range, duration, {
+      bookings: true,
+      holds: true,
+      limits: true,
+    });
+    return groupByLocalDate(
+      unbooked.filter((slot) => !free.has(slot.start)),
+      tz,
+    ).map((day) => ({
+      date: day.date,
+      slots: day.slots.map((slot) => ({ start: toIsoUtc(slot.start), end: toIsoUtc(slot.end) })),
+    }));
+  }
+
   async function compute(
     eventType: SlotEventType,
     query: SlotsQuery,
     duration: number,
     link?: LinkScope,
   ): Promise<SlotsResponse> {
-    const days = toDays(await run(eventType, queryRange(query), duration, { link }), query.tz);
-    return { timeZone: query.tz, duration, days };
+    const range = queryRange(query);
+    const slots = await run(eventType, range, duration, { link });
+    const days = toDays(slots, query.tz);
+    const waitlist =
+      link === undefined &&
+      eventType.settings.waitlistEnabled &&
+      (eventType.kind === 'ONE_ON_ONE' || eventType.kind === 'GROUP');
+    if (!waitlist) return { timeZone: query.tz, duration, days };
+    const full = await fullOf(eventType, range, duration, slots, query.tz);
+    return { timeZone: query.tz, duration, days, full };
   }
 
   /**

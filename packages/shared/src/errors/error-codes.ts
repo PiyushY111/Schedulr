@@ -88,6 +88,10 @@ export const ErrorCode = {
   FIELD_IN_USE: 'FIELD_IN_USE',
   /** 409: a date of a recurring series is not free; nothing was booked (details.conflicts). */
   SERIES_CONFLICT: 'SERIES_CONFLICT',
+  /** 410: a waitlist offer's claim window passed (or it was claimed, withdrawn or removed). */
+  OFFER_EXPIRED: 'OFFER_EXPIRED',
+  /** 409: this time's waitlist has as many people as the event allows. */
+  WAITLIST_FULL: 'WAITLIST_FULL',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

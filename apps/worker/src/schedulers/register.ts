@@ -11,6 +11,7 @@ export const SCHEDULER_IDS = {
   PURGE_SLOT_HOLDS: 'maintenance:purge-slot-holds',
   RETIRE_ONE_OFFS: 'maintenance:retire-one-offs',
   APPROVAL_SWEEP: 'maintenance:approval-sweep',
+  WAITLIST_SWEEP: 'maintenance:waitlist-sweep',
 } as const;
 
 export async function registerSchedulers(maintenanceQueue: Queue, logger: Logger): Promise<void> {
@@ -87,6 +88,13 @@ export async function registerSchedulers(maintenanceQueue: Queue, logger: Logger
     SCHEDULER_IDS.APPROVAL_SWEEP,
     { every: 10 * 60 * 1000 },
     { name: 'approval-sweep', data: {} },
+  );
+
+  // 10. Every 5 minutes: expire waitlist offers whose expiry job was lost (Phase 13 M6)
+  await maintenanceQueue.upsertJobScheduler(
+    SCHEDULER_IDS.WAITLIST_SWEEP,
+    { every: 5 * 60 * 1000 },
+    { name: 'waitlist-sweep', data: {} },
   );
 
   logger.info(

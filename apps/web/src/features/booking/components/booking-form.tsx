@@ -67,10 +67,18 @@ interface BookingFormProps {
   linkToken?: string | undefined;
   /** Phase 11 M6: book `startUtc` through this snippet link (another time books normally). */
   snippetToken?: string | undefined;
+  /** Phase 13 M6: claim a waitlist offer (the time it holds, or one of that day's). */
+  waitlistToken?: string | undefined;
 }
 
 /** Phase 11 M2/M6: the single-use or snippet link can no longer book (410). */
-const LINK_GONE = new Set(['LINK_USED', 'LINK_EXPIRED', 'LINK_REVOKED', 'SNIPPET_INVALID']);
+const LINK_GONE = new Set([
+  'LINK_USED',
+  'LINK_EXPIRED',
+  'LINK_REVOKED',
+  'SNIPPET_INVALID',
+  'OFFER_EXPIRED',
+]);
 
 /** Codes meaning "this time is gone" without alternatives to offer. */
 const GONE = new Set(['SLOT_UNAVAILABLE', 'SLOT_HELD', 'BOOKING_LIMIT_REACHED']);
@@ -123,6 +131,7 @@ export function BookingForm({
   onSlotChange,
   linkToken,
   snippetToken,
+  waitlistToken,
 }: BookingFormProps) {
   const { host, event } = page;
   const botCheck = page.botCheck ?? null;
@@ -159,6 +168,7 @@ export function BookingForm({
     event.recurring.enabled &&
     linkToken === undefined &&
     snippetToken === undefined &&
+    waitlistToken === undefined &&
     requestToken === null;
   const [chosenRecurrence, setRecurrence] = React.useState<RecurrenceRequest | null>(null);
   const recurrence = canRepeat ? chosenRecurrence : null;
@@ -269,6 +279,7 @@ export function BookingForm({
         singleUseToken: linkToken,
         // The snippet link is for its own time only: an alternative books the event normally.
         shareSnippetToken: start === startUtc ? snippetToken : undefined,
+        waitlistToken,
       });
       attempt.current.settle();
       succeed(confirmation, values.form.name);

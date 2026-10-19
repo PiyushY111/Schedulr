@@ -86,6 +86,11 @@ import { teamRoutes } from './modules/team/team.routes';
 import { trackingRoutes } from './modules/tracking/tracking.routes';
 import { createVacationsController } from './modules/vacations/vacations.controller';
 import { vacationsRoutes } from './modules/vacations/vacations.routes';
+import {
+  createOwnerWaitlistController,
+  createPublicWaitlistController,
+} from './modules/waitlist/waitlist.controller';
+import { ownerWaitlistRoutes, publicWaitlistRoutes } from './modules/waitlist/waitlist.routes';
 
 /** Anonymous prefixes: all of them share the coarse per-IP ceiling (Phase 8 M1 `global-ip`). */
 export const ANONYMOUS_PREFIXES = [
@@ -161,6 +166,18 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
   );
   mount(router, '/public', publicProfileRoutes(services.publicProfile, limits.publicProfileIp));
   mount(router, '/public', publicAvatarRoutes(services.avatars, limits.publicAvatarIp));
+  // Phase 13 M6: before the snippet and single-use link routes (it passes on their
+  // `POST /bookings`) and before `/:username/…` (`w`, `waitlist` are reserved usernames).
+  mount(
+    router,
+    '/public',
+    publicWaitlistRoutes(createPublicWaitlistController(services.waitlist, services.bookings), {
+      joinIp: limits.publicWaitlistJoinIp,
+      token: limits.publicWaitlistToken,
+      ip: limits.publicWaitlistIp,
+      bookingIp: limits.publicBookingCreateIp,
+    }),
+  );
   // Phase 11 M6: before the single-use link routes (it passes on their `POST /bookings`) and
   // before `/:username/…` (`q` is a reserved username).
   mount(
@@ -289,6 +306,13 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
     requireOwner,
   );
   mount(owner, '/event-types', eventHostsRoutes(services.eventHosts), requireOwner);
+  // Phase 13 M6: an event's waitlist (owner role).
+  mount(
+    owner,
+    '/event-types',
+    ownerWaitlistRoutes(createOwnerWaitlistController(services.waitlist)),
+    requireOwner,
+  );
   mount(owner, '/routing-forms', routingFormsRoutes(services.routing), requireOwner);
   mount(
     owner,

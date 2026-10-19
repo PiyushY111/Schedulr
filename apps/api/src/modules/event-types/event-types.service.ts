@@ -64,6 +64,8 @@ export function createEventTypeService(
   eventTypes: EventTypeRepository,
   onAvailabilityChange: AvailabilityInvalidator = noInvalidation,
   meetReady: MeetReadiness = () => Promise.resolve(false),
+  /** Phase 13 M6: a deleted event's waitlist ends (offers free their holds). */
+  onDeleted: (ownerId: string, eventTypeId: string) => Promise<void> = () => Promise.resolve(),
 ) {
   const hasMeet = (locations: readonly Location[] | undefined) =>
     locations?.some((location) => location.kind === 'google_meet') ?? false;
@@ -185,6 +187,7 @@ export function createEventTypeService(
 
     async delete(ownerId: string, id: string): Promise<void> {
       if (!(await eventTypes.softDelete(ownerId, id))) throw notFound();
+      await onDeleted(ownerId, id);
       await onAvailabilityChange(ownerId);
     },
 

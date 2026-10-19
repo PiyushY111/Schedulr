@@ -119,3 +119,19 @@ export type {
   SeriesRefusal,
   SeriesView,
 } from './series';
+export {
+  WAITLIST_OFFER_MINUTES,
+  WAITLIST_TOKEN_FIELD,
+  waitlistJoinSchema,
+  waitlistTargetSchema,
+} from './waitlist';
+export type {
+  WaitlistEntryView,
+  WaitlistJoin,
+  WaitlistJoined,
+  WaitlistLeaveView,
+  WaitlistOfferView,
+  WaitlistStatus,
+  WaitlistTargetInput,
+  WaitlistTargetView,
+} from './waitlist';

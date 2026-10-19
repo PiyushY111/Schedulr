@@ -63,6 +63,7 @@ export type FakeTx = { [K in keyof BookingTx]: ReturnType<typeof vi.fn> } & {
   group: never;
   roundRobin: never;
   series: never;
+  waitlist: never;
 };
 
 export function fakeTx(current: BookingRecord | null): FakeTx {
@@ -72,6 +73,7 @@ export function fakeTx(current: BookingRecord | null): FakeTx {
     group: undefined as never,
     roundRobin: undefined as never,
     series: undefined as never,
+    waitlist: undefined as never,
     linkRoutingSubmission: vi.fn(() => Promise.resolve(false)),
     decideRequest: vi.fn(),
     requestState: vi.fn(),

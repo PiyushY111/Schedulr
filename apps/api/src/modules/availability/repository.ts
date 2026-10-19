@@ -92,6 +92,16 @@ export interface SlotsRepository {
    * (`released_at IS NULL AND expires_at > now`): expiry never waits for a job.
    */
   findActiveHolds: (ownerId: string, range: Interval, now: number) => Promise<SlotHoldInterval[]>;
+  /**
+   * Phase 13 M6: seats of the event's group sessions held for live waitlist offers, by start
+   * (`except`: the claimer's own entry, whose seat is theirs).
+   */
+  findOfferedSeats: (
+    eventTypeId: string,
+    range: Interval,
+    now: number,
+    except?: string,
+  ) => Promise<{ start: number; count: number }[]>;
 }
 
 const EVENT_SELECT = {
@@ -267,6 +277,25 @@ export function createSlotsRepository(
           endDate: toIsoDate(row.endDate),
         })),
       };
+    },
+
+    async findOfferedSeats(eventTypeId, range, now, except) {
+      const rows = await prisma.waitlistEntry.groupBy({
+        by: ['offeredSlotUtc'],
+        where: {
+          eventTypeId,
+          status: 'OFFERED',
+          offerExpiresAt: { gt: toDbInstant(now) },
+          offeredSlotUtc: { gte: toDbInstant(range.start), lt: toDbInstant(range.end) },
+          ...(except === undefined ? {} : { id: { not: except } }),
+        },
+        _count: { _all: true },
+      });
+      return rows.flatMap((row) =>
+        row.offeredSlotUtc === null
+          ? []
+          : [{ start: fromDbInstant(row.offeredSlotUtc), count: row._count._all }],
+      );
     },
 
     async findActiveHolds(ownerId, range, now) {

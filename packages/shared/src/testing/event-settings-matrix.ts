@@ -22,6 +22,7 @@ export const VALID_EVENT_SETTINGS: EventSettingsInput = {
   seats: null,
   approval: { required: false, expiryHours: 24 },
   recurring: { enabled: false, allowedFreqs: ['WEEKLY'], maxCount: 6 },
+  waitlist: { enabled: false, maxEntries: 20 },
 };
 
 export const MATRIX_SCHEDULE_ID = '0b1c8a1e-3f7e-4c1a-9b7a-2a4f8f7b9c10';
@@ -447,5 +448,36 @@ export const EVENT_SETTINGS_MATRIX: EventSettingsMatrixRow[] = [
     input: { recurring: undefined },
     valid: false,
     path: ['recurring'],
+  },
+  {
+    name: 'a waitlist of up to 100 per time',
+    input: { waitlist: { enabled: true, maxEntries: 100 } },
+    valid: true,
+  },
+  {
+    name: 'a waitlist of nobody',
+    input: { waitlist: { enabled: true, maxEntries: 0 } },
+    valid: false,
+    path: ['waitlist', 'maxEntries'],
+  },
+  {
+    name: 'a waitlist over 100',
+    input: { waitlist: { enabled: true, maxEntries: 101 } },
+    valid: false,
+    path: ['waitlist', 'maxEntries'],
+  },
+  {
+    name: 'a group event with a waitlist',
+    input: {
+      seats: { limit: 2, showAttendees: false },
+      waitlist: { enabled: true, maxEntries: 5 },
+    },
+    valid: true,
+  },
+  {
+    name: 'waitlist left out',
+    input: { waitlist: undefined },
+    valid: false,
+    path: ['waitlist'],
   },
 ];

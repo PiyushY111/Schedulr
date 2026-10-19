@@ -87,6 +87,10 @@ export const POLICIES = {
   publicRoutingSubmitIp: policy('public-routing-submit-ip', 10, 10 * MINUTE_MS, 'closed'),
   /** Phase 13 M5: a series' preview checks up to 24 dates (read-only, so it fails open). */
   publicSeriesPreviewIp: policy('public-series-preview-ip', 30, MINUTE_MS, 'open'),
+  /** Phase 13 M6: joining a waitlist (a row and an email each); its links like approvals'. */
+  publicWaitlistJoinIp: policy('public-waitlist-join-ip', 10, 10 * MINUTE_MS, 'closed'),
+  publicWaitlistToken: policy('public-waitlist-token', 10, 10 * MINUTE_MS, 'closed'),
+  publicWaitlistIp: policy('public-waitlist-ip', 30, 10 * MINUTE_MS, 'closed'),
   /** Reserved for Phase 9 Google push callbacks (keyed by channel ID). */
   webhooksIn: policy('webhooks-in', 120, MINUTE_MS, 'closed'),
 

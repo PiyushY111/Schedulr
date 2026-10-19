@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 
 import { pickHost } from '../pick-host';
 import type { HostCandidate } from '../pick-host';
@@ -55,6 +55,26 @@ function simulate(hosts: readonly SimHost[], count: number, seed: number) {
   return counts;
 }
 
+/** Phase 13 M7: every scenario's shares next to its weights, printed once the file has run. */
+const report: string[] = [];
+const pct = (value: number) => `${(value * 100).toFixed(1)}%`;
+
+function record(scenario: string, counts: Map<string, number>, hosts: readonly SimHost[]) {
+  const total = [...counts.values()].reduce((a, b) => a + b, 0);
+  const weights = hosts.reduce((sum, h) => sum + h.weight, 0);
+  const cells = hosts.map(
+    (h) =>
+      `${h.userId} ${pct((counts.get(h.userId) ?? 0) / total)} (weight ${pct(h.weight / weights)})`,
+  );
+  report.push(`${scenario.padEnd(34)} ${cells.join('  ')}`);
+}
+
+afterAll(() => {
+  process.stdout.write(
+    `\nRound-robin fairness (share of bookings vs weight share)\n${report.join('\n')}\n`,
+  );
+});
+
 /** Each host's share of `total` is within ±10% (relative) of its weight share. */
 function expectWithinTenPercent(
   counts: Map<string, number>,
@@ -78,6 +98,7 @@ describe('round-robin fairness (Phase 13 exit criterion)', () => {
     ];
 
     const counts = simulate(hosts, 100, seed);
+    record(`50/30/20, 100 bookings, seed ${String(seed)}`, counts, hosts);
 
     expect([...counts.values()].reduce((a, b) => a + b, 0)).toBe(100);
     expectWithinTenPercent(counts, hosts, 100);
@@ -90,7 +111,10 @@ describe('round-robin fairness (Phase 13 exit criterion)', () => {
       { userId: 'c', weight: 100 },
     ];
 
-    expectWithinTenPercent(simulate(hosts, 99, 3), hosts, 99);
+    const counts = simulate(hosts, 99, 3);
+    record('equal weights, 99 bookings', counts, hosts);
+
+    expectWithinTenPercent(counts, hosts, 99);
   });
 
   it('with part-time hosts: every booking still gets a free host, shares stay reported', () => {
@@ -101,6 +125,7 @@ describe('round-robin fairness (Phase 13 exit criterion)', () => {
     ];
 
     const counts = simulate(hosts, 100, 11);
+    record('50/30/20 with part-time a and b', counts, hosts);
 
     expect([...counts.values()].reduce((a, b) => a + b, 0)).toBe(100);
     // Part-time hosts get less than their weight; nobody is starved.

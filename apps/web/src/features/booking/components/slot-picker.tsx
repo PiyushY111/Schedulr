@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarDays } from 'lucide-react';
 import * as React from 'react';
 
+import type { WaitlistTargetInput } from '@scheduler/shared';
 import { Alert, Button, cn, Skeleton, toast } from '@scheduler/ui';
 
 import { usePreferredZone } from '../../../components/time-zone-picker/index.ts';
@@ -28,6 +29,7 @@ import { MonthCalendar } from './month-calendar.tsx';
 import { SlotList } from './slot-list.tsx';
 import { TimeFormatToggle } from './time-format-toggle.tsx';
 import { TimeZoneSelect } from './time-zone-select.tsx';
+import { WaitlistTimes } from './waitlist-times.tsx';
 
 /** How far "jump to the next available date" looks ahead. */
 const LOOKAHEAD_MONTHS = 12;
@@ -60,6 +62,8 @@ interface SlotPickerProps {
   columnClassName?: string | undefined;
   /** Phase 12: extra detail under the chosen time (who joined a group session). */
   selectedDetail?: ((start: string) => React.ReactNode) | undefined;
+  /** Phase 13 M6: the event has a waitlist: full times (and days) can be waited for. */
+  onJoinWaitlist?: ((target: WaitlistTargetInput, zone: IanaZone) => void) | undefined;
 }
 
 /**
@@ -81,6 +85,7 @@ export function SlotPicker({
   onConfirm,
   columnClassName,
   selectedDetail,
+  onJoinWaitlist,
 }: SlotPickerProps) {
   const locale = browserLocale();
   const queryClient = useQueryClient();
@@ -119,6 +124,17 @@ export function SlotPicker({
     selectedDate === undefined
       ? undefined
       : slots.data?.days.find((day) => day.date === selectedDate)?.slots;
+  // Phase 13 M6: full times, and the dates with nothing but full times (still pickable).
+  const waitlistOn = onJoinWaitlist !== undefined;
+  const fullDays = React.useMemo(
+    () => (waitlistOn ? (slots.data?.full ?? []) : []),
+    [slots.data, waitlistOn],
+  );
+  const waitlistDates = React.useMemo(
+    () => new Set(fullDays.filter((day) => !(counts?.get(day.date) ?? 0)).map((day) => day.date)),
+    [fullDays, counts],
+  );
+  const dayFull = fullDays.find((day) => day.date === selectedDate)?.slots ?? [];
 
   const jumpToNextAvailable = async () => {
     setJumping(true);
@@ -151,6 +167,7 @@ export function SlotPicker({
           locale={locale}
           selected={selectedDate}
           counts={counts}
+          waitlistDates={waitlistDates}
           onSelect={(date) => {
             update({ date, month: monthOf(date), slot: undefined });
           }}
@@ -229,6 +246,19 @@ export function SlotPicker({
               if (search.slot !== undefined) onConfirm({ startUtc: search.slot, zone, format });
             }}
             selectedDetail={selectedDetail}
+          />
+        )}
+        {selectedDate !== undefined && onJoinWaitlist !== undefined && (
+          <WaitlistTimes
+            date={selectedDate}
+            full={dayFull}
+            dayFull={(daySlots?.length ?? 0) === 0}
+            zone={zone}
+            hour12={format === '12'}
+            locale={locale}
+            onJoin={(target) => {
+              onJoinWaitlist(target, zone);
+            }}
           />
         )}
         {selectedDate === undefined && slots.isSuccess && !emptyMonth && (

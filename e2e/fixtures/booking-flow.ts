@@ -7,6 +7,31 @@ import { findMessage } from './mailpit.ts';
 
 export const MAIL_TIMEOUT_MS = 30_000;
 
+const DAY_MS = 86_400_000;
+
+/**
+ * The first `weekday` (0 = Sunday) at least `minDays` after today in `timeZone`, as YYYY-MM-DD.
+ * Phase 13 specs book their own far-off day, so the earliest times other specs take never clash.
+ */
+export function dateAhead(minDays: number, weekday: number, timeZone: string): string {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date());
+  let day = Date.parse(`${today}T12:00:00Z`) + minDays * DAY_MS;
+  while (new Date(day).getUTCDay() !== weekday) day += DAY_MS;
+  return new Date(day).toISOString().slice(0, 10);
+}
+
+/** On a booking page opened with `?date=`: pick that day's first time and go to the form. */
+export async function pickFirstTimeOn(page: Page): Promise<string> {
+  const first = page
+    .getByRole('list', { name: /^Times on / })
+    .getByRole('button')
+    .first();
+  const label = (await first.textContent()) ?? '';
+  await first.click();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  return label;
+}
+
 /**
  * Open the first day with times using the keyboard only, then pick its first time. `scope` is the
  * booking page's frame when it is embedded (Phase 12); keys still go through `page`.

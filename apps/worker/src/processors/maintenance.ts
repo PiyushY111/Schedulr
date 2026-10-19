@@ -8,6 +8,7 @@ import type { JobProcessor, WorkerContext } from '../worker-factory';
 import type { ApprovalJobs } from './approvals/approvals';
 import type { HoldJobs } from './holds/holds';
 import type { PollLifecycle } from './polls/poll-lifecycle';
+import type { WaitlistJobs } from './waitlist/waitlist';
 
 export const HEARTBEAT_KEY = 'worker:heartbeat';
 export const HEARTBEAT_TTL_SECONDS = 600; // 10 minutes
@@ -34,6 +35,8 @@ export interface MaintenanceJobs {
   polls?: Pick<PollLifecycle, 'remind' | 'close' | 'reconcile'>;
   /** Phase 12 M2: a request's expiry job and the 10-minute sweep. */
   approvals?: ApprovalJobs;
+  /** Phase 13 M6: waitlist offers, their expiry, the 5-minute sweep and the "joined" email. */
+  waitlist?: WaitlistJobs;
 }
 
 export function createMaintenanceProcessor(redis: Redis, jobs: MaintenanceJobs = {}): JobProcessor {
@@ -131,6 +134,23 @@ export function createMaintenanceProcessor(redis: Redis, jobs: MaintenanceJobs =
       if (job.name === 'poll-reminder' && pollId !== undefined) return jobs.polls.remind(pollId);
       if (job.name === 'poll-close' && pollId !== undefined) return jobs.polls.close(pollId);
       if (job.name === 'poll-reconcile') return jobs.polls.reconcile();
+    }
+
+    if (jobs.waitlist !== undefined) {
+      switch (job.name) {
+        case 'waitlist-offer':
+          return jobs.waitlist.offer(
+            job.data as { eventTypeId: string; slotStartUtc: number; entryId?: string },
+          );
+        case 'waitlist-expire':
+          return jobs.waitlist.expire(job.data as { entryId: string });
+        case 'waitlist-sweep':
+          return jobs.waitlist.sweep();
+        case 'waitlist-joined':
+          return jobs.waitlist.joined(job.data as { entryId: string; leave: string });
+        default:
+          break;
+      }
     }
 
     if (jobs.approvals !== undefined) {

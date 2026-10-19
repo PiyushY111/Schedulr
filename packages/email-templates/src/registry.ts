@@ -34,6 +34,9 @@ import { PollOwnerClosed } from './templates/poll-owner-closed';
 import { PollOwnerClosing } from './templates/poll-owner-closing';
 import { PollReminder } from './templates/poll-reminder';
 import { PollVoteReceipt } from './templates/poll-vote-receipt';
+import { WaitlistExpired } from './templates/waitlist-expired';
+import { WaitlistJoined } from './templates/waitlist-joined';
+import { WaitlistOffer } from './templates/waitlist-offer';
 
 /** Same values as the Prisma `EmailCategory` enum; templates do not depend on the database. */
 export type EmailCategory = 'ACCOUNT' | 'TRANSACTIONAL' | 'REMINDER' | 'DIGEST' | 'TEST' | 'ALERT';
@@ -204,6 +207,24 @@ export const registry = {
     schemas.accountEmailChangedNoticeSchema,
     'ACCOUNT',
     () => 'Your email was changed',
+  ),
+  'waitlist.joined': def(
+    WaitlistJoined,
+    schemas.waitlistJoinedSchema,
+    'TRANSACTIONAL',
+    (d) => `You are on the waitlist: ${d.eventTitle} with ${d.hostName}`,
+  ),
+  'waitlist.offer': def(
+    WaitlistOffer,
+    schemas.waitlistOfferSchema,
+    'TRANSACTIONAL',
+    (d) => `A time opened up: ${d.eventTitle} with ${d.hostName}`,
+  ),
+  'waitlist.expired': def(
+    WaitlistExpired,
+    schemas.waitlistExpiredSchema,
+    'TRANSACTIONAL',
+    (d) => `Offer ended: ${d.eventTitle} with ${d.hostName}`,
   ),
   'poll.invite': def(
     PollInvite,

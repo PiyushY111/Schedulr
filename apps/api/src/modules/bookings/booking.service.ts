@@ -1,5 +1,5 @@
 import type { ApprovalTarget } from '@scheduler/jobs';
-import { fromIsoUtc, MINUTE_MS, toIsoUtc } from '@scheduler/scheduling';
+import { fromIsoUtc, localDateOf, MINUTE_MS, parseZone, toIsoUtc } from '@scheduler/scheduling';
 import type { EpochMs } from '@scheduler/scheduling';
 import {
   bookingRequestSchemaFor,
@@ -24,6 +24,8 @@ import { snippetGone } from '../share-snippets/service';
 import type { ResolvedSnippet, ShareSnippetService } from '../share-snippets/service';
 import { linkGone } from '../single-use-links/service';
 import type { ResolvedLink, SingleUseLinkService } from '../single-use-links/service';
+import { offerExpired } from '../waitlist/waitlist.service';
+import type { ResolvedOffer, WaitlistService } from '../waitlist/waitlist.service';
 
 import { announceBooking } from './announce';
 import { approvalExpiryOf, newApprovalTokens } from './approval/request';
@@ -101,6 +103,8 @@ export interface BookingServiceDeps {
   singleUseLinks?: Pick<SingleUseLinkService, 'resolveForBooking' | 'scopeForBooking'>;
   /** Phase 11 M6: shared-availability snippet links (resolved by their signed token). */
   shareSnippets?: Pick<ShareSnippetService, 'resolveForBooking'>;
+  /** Phase 13 M6: waitlist offers (resolved by their claim token). */
+  waitlist?: Pick<WaitlistService, 'resolveForBooking' | 'claimed'>;
   /**
    * Phase 12 M2: a request's expiry job (scheduled after commit; dropped when it is decided).
    * Never fails the request: the worker's sweep expires it anyway.
@@ -177,6 +181,8 @@ interface BookingTarget {
   slug: string;
   link: ResolvedLink | null;
   snippet?: ResolvedSnippet | null;
+  /** Phase 13 M6: booked through this waitlist offer. */
+  offer?: ResolvedOffer | null;
 }
 
 export { encryptLinks, linkAad, newTokens, TOKEN_GRACE_MS } from './links';
@@ -307,6 +313,21 @@ export function createBookingService(deps: BookingServiceDeps) {
       throw fieldError(['startUtc'], 'This link is for a different time; open it again');
   }
 
+  /**
+   * Phase 13 M6: a claim books the offered time (a day entry: any time that day, in the
+   * joiner's zone) at the length waited for, while the offer is live (410 otherwise).
+   */
+  function checkOffer(offer: ResolvedOffer, start: EpochMs, durationMin: number): void {
+    const { entry } = offer;
+    if (!offer.live) throw offerExpired();
+    if (durationMin !== entry.durationMin)
+      throw fieldError(['durationMin'], 'Book the length you waited for');
+    const sameDay =
+      entry.dayLocal !== null && localDateOf(start, parseZone(entry.timeZone)) === entry.dayLocal;
+    if (start !== entry.offeredSlot && !sameDay)
+      throw fieldError(['startUtc'], 'This offer is for a different time; open it again');
+  }
+
   /** The snippet's consume lost (another of its links booked, or it was revoked or expired). */
   function snippetGoneAfterRace(
     row: { bookingId: string | null; revokedAt: EpochMs | null; expiresAt: EpochMs } | null,
@@ -393,7 +414,7 @@ export function createBookingService(deps: BookingServiceDeps) {
 
   /** The one booking path (Phase 6), for an event by slug or through a single-use link. */
   async function book(
-    { eventType, username, slug, link, snippet = null }: BookingTarget,
+    { eventType, username, slug, link, snippet = null, offer = null }: BookingTarget,
     {
       body,
       idempotencyKey,
@@ -417,6 +438,7 @@ export function createBookingService(deps: BookingServiceDeps) {
       body,
       ...(link === null ? {} : { singleUseLinkId: link.id }),
       ...(snippet === null ? {} : { shareSnippetId: snippet.id }),
+      ...(offer === null ? {} : { waitlistEntryId: offer.entry.id }),
     });
 
     const existing = await bookings.findByIdempotencyKey(key.data);
@@ -424,13 +446,14 @@ export function createBookingService(deps: BookingServiceDeps) {
     // Phase 13 M5: refused before the bot check, so a wrong choice never spends its token.
     if (request.recurrence !== undefined) {
       checkRecurrence(eventType, request.recurrence, {
-        viaLink: link !== null || snippet !== null || consumeHold !== undefined,
+        viaLink: link !== null || snippet !== null || offer !== null || consumeHold !== undefined,
         rescheduleRequest: request.rescheduleRequestToken !== undefined,
       });
     }
     // After the replay check: retrying the request that used the link gets its booking back.
     if (link !== null) checkLink(link, fromIsoUtc(request.startUtc), request.durationMin);
     if (snippet !== null) checkSnippet(snippet, fromIsoUtc(request.startUtc), request.durationMin);
+    if (offer !== null) checkOffer(offer, fromIsoUtc(request.startUtc), request.durationMin);
     if (!(await idempotency.acquire(key.data))) {
       const settled = await idempotency.waitFor(() => bookings.findByIdempotencyKey(key.data));
       if (settled === null) throw requestInProgress();
@@ -464,15 +487,22 @@ export function createBookingService(deps: BookingServiceDeps) {
     const plan = hostPlanOf(eventType);
     const google = await availability.busyAround(eventType, start, request.durationMin);
     // A snippet link turns its own hold (when the owner held the times) into the booking.
+    // Phase 13 M6: a one-on-one offer's time is held for the claimer (a group's seat is counted).
+    const offerHold: HoldRef | undefined =
+      offer === null || seatLimit !== null
+        ? undefined
+        : { source: 'WAITLIST', sourceId: offer.entry.id, optionRef: null };
     const holdRef: HoldRef | undefined =
       snippet === null
-        ? consumeHold
+        ? (offerHold ?? consumeHold)
         : { source: 'SNIPPET', sourceId: snippet.id, optionRef: String(snippet.index) };
     try {
       // Phase 13 M3 (D5): a round-robin host who just got busy elsewhere is retried without.
       requested = await retryingRoundRobin((excluded, assigned) =>
         bookings.withHostLock(plan.lockIds, async (tx) => {
           const now = deps.clock.now();
+          if (offer !== null && !(await tx.waitlist.lockLive(offer.entry.id, now)))
+            throw offerExpired();
           const consumed =
             holdRef === undefined
               ? null
@@ -482,6 +512,7 @@ export function createBookingService(deps: BookingServiceDeps) {
             google,
             ...(consumed === null ? {} : { excludeHoldId: consumed.id }),
             ...(link === null ? {} : { link: link.scope }),
+            ...(offer === null ? {} : { waitlistEntryId: offer.entry.id }),
           };
           const checkSlot = () =>
             availability.check(eventType, start, request.durationMin, context);
@@ -504,6 +535,8 @@ export function createBookingService(deps: BookingServiceDeps) {
                     start,
                     ...groupJoinOf(row, seatLimit),
                     actor: 'invitee',
+                    now,
+                    waitlistEntryId: offer?.entry.id,
                   },
                   checkSlot,
                 );
@@ -554,6 +587,9 @@ export function createBookingService(deps: BookingServiceDeps) {
           if (link !== null && !(await tx.consumeLink(link.id, id, now)))
             throw goneAfterRace(await tx.linkTimestamps(link.id), now);
           if (consumed !== null) await tx.holds.release(eventType.ownerId, consumed.id, now);
+          // Phase 13 M6: the offer books once; a claim after its window (or a second one) loses.
+          if (offer !== null && !(await tx.waitlist.claim(offer.entry.id, id, now)))
+            throw offerExpired();
           if (snippet !== null) {
             // One booking per snippet (D9); its other times are let go at once (D8).
             if (!(await tx.consumeSnippet(snippet.id, id, now)))
@@ -604,6 +640,7 @@ export function createBookingService(deps: BookingServiceDeps) {
     });
     await idempotency.remember(key.data, confirmation);
     await afterCommit(plan.lockIds, request, holdSession);
+    if (offer !== null) await deps.waitlist?.claimed(offer.entry.id);
     if (requested !== null && approvalExpiresAt !== null)
       await deps.approvalJobs?.schedule(requested, approvalExpiresAt);
     return confirmation;
@@ -751,6 +788,26 @@ export function createBookingService(deps: BookingServiceDeps) {
     },
 
     /**
+     * Phase 13 M6: `POST /public/bookings` through a waitlist offer's claim link. The same
+     * transaction as any booking, for the offered time (or, for a day, any time that day); the
+     * offer's hold is consumed and the entry claimed atomically with the insert, so it books once.
+     */
+    async createWithWaitlist(command: LinkBookingCommand): Promise<BookingConfirmation> {
+      if (deps.waitlist === undefined) throw offerExpired();
+      const offer = await deps.waitlist.resolveForBooking(command.token);
+      return book(
+        {
+          eventType: offer.eventType,
+          username: offer.entry.username,
+          slug: offer.entry.eventSlug,
+          link: null,
+          offer,
+        },
+        { ...command, holdSession: null },
+      );
+    },
+
+    /**
      * `POST /bookings` (owner, Phase 9 M9). The same body, checks and transaction as an invitee
      * booking, on any of the owner's event types; whatever the checks refuse (a rule, hours,
      * limits, busy time) comes back overridable, and `override: true` books it anyway. Another
@@ -826,6 +883,7 @@ export function createBookingService(deps: BookingServiceDeps) {
                   start,
                   ...groupJoinOf(row, seatLimit),
                   actor: 'owner',
+                  now: deps.clock.now(),
                 },
                 checkSlot,
               );

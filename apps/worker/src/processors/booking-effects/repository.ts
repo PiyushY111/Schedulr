@@ -92,6 +92,9 @@ export interface EffectsView {
   occurrenceIndex: number | null;
   /** Phase 13 M5: the series the booking belongs to. */
   series: EffectsSeries | null;
+  /** Phase 13 M6: the event, and whether a freed time of it goes to its waitlist. */
+  eventTypeId: string;
+  waitlistEnabled: boolean;
 }
 
 /** Phase 13 M5: one date of a series' rule, and the booking that holds it now. */
@@ -189,7 +192,14 @@ const viewSelect = {
       slug: true,
       // The public page (rebook, reschedule links) is the event owner's, never a co-host's.
       owner: { select: { username: true } },
-      settings: { select: { feedbackMode: true, feedbackUrl: true, showAttendees: true } },
+      settings: {
+        select: {
+          feedbackMode: true,
+          feedbackUrl: true,
+          showAttendees: true,
+          waitlistEnabled: true,
+        },
+      },
     },
   },
   hosts: {
@@ -225,6 +235,7 @@ const viewSelect = {
   answers: { select: { labelSnapshot: true, value: true, attendeeId: true } },
   events: { where: { type: 'CALENDAR_FAILED' }, select: { detail: true } },
   occurrenceIndex: true,
+  eventTypeId: true,
   series: {
     select: {
       id: true,
@@ -413,6 +424,8 @@ export function createBookingEffectsRepository(prisma: Database, clock: Clock = 
         })),
         occurrenceIndex: row.occurrenceIndex,
         series: row.series === null ? null : seriesOf(row.series),
+        eventTypeId: row.eventTypeId,
+        waitlistEnabled: row.eventType.settings?.waitlistEnabled ?? false,
       };
     },
 

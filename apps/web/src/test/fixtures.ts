@@ -98,6 +98,7 @@ export function publicEventFixture(
       seats: null,
       requiresApproval: false,
       recurring: { enabled: false, allowedFreqs: ['WEEKLY'], maxCount: 6 },
+      waitlist: false,
       ...overrides,
     },
   };
@@ -130,6 +131,7 @@ export const defaultSettings: EventSettings = {
   seats: null,
   approval: { required: false, expiryHours: 24 },
   recurring: { enabled: false, allowedFreqs: ['WEEKLY'], maxCount: 6 },
+  waitlist: { enabled: false, maxEntries: 20 },
 };
 
 let eventTypeCount = 0;

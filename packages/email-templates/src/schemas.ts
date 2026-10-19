@@ -359,6 +359,48 @@ export type AccountNoticeData = z.output<typeof accountPasswordChangedSchema>;
 export type AccountCoHostInviteData = z.output<typeof accountCoHostInviteSchema>;
 export type AccountEmailChangedNoticeData = z.output<typeof accountEmailChangedNoticeSchema>;
 export type AccountHolidaysReviewData = z.output<typeof accountHolidaysReviewSchema>;
+/** Phase 13 M6: what a waitlist entry waits for, as the email shows it. */
+const waitlistTargetSchema = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('SLOT'), startUtc: instantSchema, endUtc: instantSchema }),
+  z.strictObject({ type: z.literal('DAY'), date: z.iso.date() }),
+]);
+
+const waitlistFields = {
+  name: nameSchema,
+  eventTitle: z.string().trim().min(1).max(200),
+  hostName: nameSchema,
+  recipientTimeZone: zoneSchema,
+};
+
+/** Phase 13 M6: on the waitlist, at this place in the line; the leave link. */
+export const waitlistJoinedSchema = z.strictObject({
+  ...waitlistFields,
+  target: waitlistTargetSchema,
+  position: z.int().min(1),
+  leaveUrl: linkSchema,
+});
+
+/** Phase 13 M6: a time freed up: claim it before `expiresAt`. */
+export const waitlistOfferSchema = z
+  .strictObject({
+    ...waitlistFields,
+    startUtc: instantSchema,
+    endUtc: instantSchema,
+    expiresAt: instantSchema,
+    claimUrl: linkSchema,
+  })
+  .refine(endsAfterStart, { message: 'endUtc must be after startUtc', path: ['endUtc'] });
+
+/** Phase 13 M6: the claim window passed; the time went to the next person. */
+export const waitlistExpiredSchema = z
+  .strictObject({
+    ...waitlistFields,
+    startUtc: instantSchema,
+    endUtc: instantSchema,
+    rebookUrl: linkSchema,
+  })
+  .refine(endsAfterStart, { message: 'endUtc must be after startUtc', path: ['endUtc'] });
+
 export type PollInviteData = z.output<typeof pollInviteSchema>;
 export type PollVoteReceiptData = z.output<typeof pollVoteReceiptSchema>;
 export type PollCancelledData = z.output<typeof pollCancelledSchema>;
@@ -370,3 +412,6 @@ export type DigestMeeting = z.output<typeof digestMeetingSchema>;
 export type DigestAgendaData = z.output<typeof digestAgendaSchema>;
 export type DigestWeeklyData = z.output<typeof digestWeeklySchema>;
 export type AlertDeliveryData = z.output<typeof alertDeliverySchema>;
+export type WaitlistJoinedData = z.output<typeof waitlistJoinedSchema>;
+export type WaitlistOfferData = z.output<typeof waitlistOfferSchema>;
+export type WaitlistExpiredData = z.output<typeof waitlistExpiredSchema>;

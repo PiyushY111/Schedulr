@@ -126,6 +126,22 @@ export function BookingPage({ page, link }: BookingPageProps) {
             pending={hold.isPending}
             onConfirm={confirm}
             columnClassName="p-5 sm:p-6"
+            onJoinWaitlist={
+              event.waitlist && link === undefined
+                ? (target, zone) => {
+                    const next = new URLSearchParams({
+                      tz: zone,
+                      duration: String(duration),
+                      ...(target.type === 'SLOT'
+                        ? { slot: target.startUtc }
+                        : { day: target.date }),
+                    });
+                    void navigate(
+                      `${paths.waitlist(host.username, event.slug)}?${next.toString()}`,
+                    );
+                  }
+                : undefined
+            }
             selectedDetail={
               event.seats?.showAttendees === true
                 ? (start) => (

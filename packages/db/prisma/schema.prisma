@@ -281,6 +281,8 @@ model EventType {
   shareSnippets         ShareSnippet[]
   /// Phase 13 M5.
   recurringSeries       RecurringSeries[]
+  /// Phase 13 M6.
+  waitlistEntries       WaitlistEntry[]
 
   @@index([ownerId, position])
   @@map("event_types")
@@ -333,6 +335,10 @@ model EventTypeSettings {
   recurringFreqs         RecurrenceFreq[] @default([WEEKLY]) @map("recurring_freqs")
   /// Phase 13 M5: the longest series an invitee may book (2 … 24, raw check).
   recurringMaxCount      Int              @default(6) @map("recurring_max_count")
+  /// Phase 13 M6: invitees may wait for a full time or day (one-on-one and group events).
+  waitlistEnabled        Boolean          @default(false) @map("waitlist_enabled")
+  /// Phase 13 M6: people waiting per time or day (1 … 100, raw check).
+  waitlistMaxEntries     Int              @default(20) @map("waitlist_max_entries")
   updatedAt              DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   eventType EventType @relation(fields: [eventTypeId], references: [id], onDelete: Cascade)
@@ -1545,6 +1551,8 @@ enum PollChoice {
 enum HoldSource {
   POLL
   SNIPPET
+  /// Phase 13 M6: a one-on-one waitlist offer (`sourceId` = the entry).
+  WAITLIST
 
   @@map("hold_source")
 }
@@ -1805,4 +1813,65 @@ model RoutingSubmission {
 
   @@index([formId, createdAt])
   @@map("routing_submissions")
+}
+
+/// Phase 13 M6: what a waitlist entry waits for.
+enum WaitlistTarget {
+  SLOT
+  DAY
+
+  @@map("waitlist_target")
+}
+
+enum WaitlistStatus {
+  WAITING
+  OFFERED
+  CLAIMED
+  EXPIRED
+  LEFT
+
+  @@map("waitlist_status")
+}
+
+/// Phase 13 M6: someone waiting for a full time (or any time on a full day) of an event. A freed
+/// time is offered to the first one waiting for 30 minutes (one-on-one: a WAITLIST slot hold;
+/// group: their seat is counted as taken), then to the next.
+model WaitlistEntry {
+  id               String         @id @default(uuid()) @db.Uuid
+  eventTypeId      String         @map("event_type_id") @db.Uuid
+  targetType       WaitlistTarget @map("target_type")
+  slotStartUtc     DateTime?      @map("slot_start_utc") @db.Timestamptz(3)
+  /// DAY targets: the date in `timeZone` (the joiner's zone).
+  dayLocal         String?        @map("day_local") @db.VarChar(10)
+  /// `slot:<ISO instant>` or `day:<YYYY-MM-DD>`: the line positions belong to (and its lock key).
+  targetKey        String         @map("target_key") @db.VarChar(40)
+  /// The meeting length waited for.
+  durationMin      Int            @map("duration_min")
+  timeZone         String         @map("time_zone")
+  email            String         @db.Citext
+  name             String         @db.VarChar(100)
+  position         Int
+  status           WaitlistStatus @default(WAITING)
+  /// The leave link (only its sha256 is stored).
+  leaveTokenHash   String         @unique @map("leave_token_hash")
+  /// The current offer's claim link (sha256); null while waiting.
+  claimTokenHash   String?        @unique @map("claim_token_hash")
+  offeredSlotUtc   DateTime?      @map("offered_slot_utc") @db.Timestamptz(3)
+  offeredAt        DateTime?      @map("offered_at") @db.Timestamptz(3)
+  offerExpiresAt   DateTime?      @map("offer_expires_at") @db.Timestamptz(3)
+  /// The booking a claim made.
+  claimedBookingId String?        @unique @map("claimed_booking_id") @db.Uuid
+  /// 'invitee' | 'owner' | 'system' (LEFT, EXPIRED).
+  endedBy          String?        @map("ended_by")
+  endedAt          DateTime?      @map("ended_at") @db.Timestamptz(3)
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  eventType EventType @relation(fields: [eventTypeId], references: [id], onDelete: Cascade)
+
+  /// Positions are a strict order within a target (joins take max + 1 under a lock).
+  @@unique([eventTypeId, targetKey, position])
+  @@index([eventTypeId, targetType, slotStartUtc, dayLocal, status, position])
+  @@index([status, offerExpiresAt])
+  @@map("waitlist_entries")
 }

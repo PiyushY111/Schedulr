@@ -67,6 +67,8 @@ const view = (overrides: Partial<EffectsView> = {}): EffectsView => ({
   coHosts: [],
   occurrenceIndex: null,
   series: null,
+  eventTypeId: '22222222-2222-4222-8222-222222222222',
+  waitlistEnabled: false,
   ...overrides,
 });
 

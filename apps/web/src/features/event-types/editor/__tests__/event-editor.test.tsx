@@ -51,6 +51,7 @@ const FULL: EventSettings = {
   seats: null,
   approval: { required: false, expiryHours: 24 },
   recurring: { enabled: false, allowedFreqs: ['WEEKLY'], maxCount: 6 },
+  waitlist: { enabled: false, maxEntries: 20 },
 };
 
 interface Captured {
@@ -618,5 +619,66 @@ describe('recurring series (Phase 13 M5)', () => {
       await screen.findByText('Events that need your approval cannot be booked as a series'),
     ).toBeInTheDocument();
     expect(captured.put).toEqual([]);
+  });
+});
+
+describe('waitlist (Phase 13 M6)', () => {
+  it('turns the waitlist on with a cap per time', async () => {
+    const { user, captured } = await open(defaultSettings, 'invitee');
+
+    await user.click(
+      screen.getByRole('switch', { name: 'Let invitees join a waitlist for full times' }),
+    );
+    const cap = screen.getByLabelText(/People waiting per time/);
+    await user.clear(cap);
+    await user.type(cap, '5');
+    await user.click(save());
+
+    await waitFor(() => {
+      expect(captured.put).toEqual([
+        { ...defaultSettings, waitlist: { enabled: true, maxEntries: 5 } },
+      ]);
+    });
+  });
+
+  it('lists who waits, offers a time now and removes someone', async () => {
+    const actions: string[] = [];
+    const entry = {
+      id: '9f000000-0000-4000-8000-000000000001',
+      target: { type: 'SLOT', startUtc: '2026-10-09T05:00:00Z', endUtc: '2026-10-09T05:30:00Z' },
+      position: 1,
+      status: 'WAITING',
+      name: 'Sam Lee',
+      email: 'sam@example.com',
+      timeZone: 'Asia/Kolkata',
+      createdAt: '2026-10-01T00:00:00Z',
+      offerExpiresAt: null,
+      offeredSlotUtc: null,
+    };
+    server.use(
+      http.get(`${API}/event-types/:id/waitlist`, () => HttpResponse.json(ok([entry]))),
+      http.post(`${API}/event-types/:id/waitlist/:entryId/offer`, () => {
+        actions.push('offer');
+        return HttpResponse.json(ok({ queued: true }), { status: 202 });
+      }),
+      http.delete(`${API}/event-types/:id/waitlist/:entryId`, () => {
+        actions.push('remove');
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const { user } = await open(defaultSettings, 'waitlist');
+
+    const table = await screen.findByRole('table', { name: 'People on the waitlist' });
+    expect(within(table).getByText('sam@example.com')).toBeInTheDocument();
+    await user.click(
+      within(table).getByRole('button', { name: 'Offer a free time to Sam Lee now' }),
+    );
+    await user.click(
+      within(table).getByRole('button', { name: 'Remove Sam Lee from the waitlist' }),
+    );
+
+    await waitFor(() => {
+      expect(actions).toEqual(['offer', 'remove']);
+    });
   });
 });

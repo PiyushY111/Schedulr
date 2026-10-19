@@ -132,6 +132,7 @@ export {
   RECURRENCE_FREQS,
   RECURRING_LIMITS,
   SLOT_STEPS,
+  WAITLIST_LIMITS,
   toSettingsRow,
 } from './schemas/event-settings';
 export type {

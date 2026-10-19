@@ -10,6 +10,9 @@ import {
   schedulePollJobs,
   scheduleApprovalExpiry,
   cancelApprovalExpiry,
+  cancelWaitlistExpiry,
+  enqueueWaitlistJoined,
+  enqueueWaitlistOffer,
   enqueuePush,
   enqueueResend,
   enqueueTestSend,
@@ -225,6 +228,9 @@ import type { VacationService } from './modules/vacations/vacations.service';
 import { createVacationService } from './modules/vacations/vacations.service';
 import { createVerificationTokenRepository } from './modules/verification/verification-token.repository';
 import { createVerificationService } from './modules/verification/verification.service';
+import { createWaitlistRepository } from './modules/waitlist/waitlist.repository';
+import { createWaitlistService } from './modules/waitlist/waitlist.service';
+import type { WaitlistService } from './modules/waitlist/waitlist.service';
 import { createCalendarWebhookRepository } from './webhooks-in/google-calendar/repository';
 import type { GoogleCalendarWebhookDeps } from './webhooks-in/google-calendar/routes';
 
@@ -246,6 +252,8 @@ export interface AppServices {
   schedules: ScheduleService;
   overrides: OverrideService;
   eventTypes: EventTypeService;
+  /** Phase 13 M6: waitlists (public join, leave and claim pages; the owner's list). */
+  waitlist: WaitlistService;
   eventSettings: EventSettingsService;
   /** Phase 13 M2: who hosts each event (collective events). */
   eventHosts: HostsService;
@@ -695,9 +703,34 @@ export function buildServices(deps: AppDeps): AppServices {
 
   const approvalJobsQueue = approvalJobsQueueFrom(deps);
   const seriesRepository = createSeriesRepository(prisma);
+  // Phase 13 M6: waitlist jobs share the maintenance queue with the approval expiries.
+  const waitlistQueue = approvalJobsQueue;
+  const lostJob = (what: string) => (error: unknown) => {
+    logger.warn({ err: error }, `Could not queue a waitlist ${what}`);
+  };
+  const waitlist = createWaitlistService({
+    repository: createWaitlistRepository(prisma, logger),
+    availability,
+    botGuard,
+    cipher,
+    jobs: {
+      // A lost "joined" email is only a lost receipt; a lost offer is caught by the next freed
+      // time or the owner's "offer now"; a lost expiry by the 5-minute sweep.
+      joined: (entryId, leave) =>
+        enqueueWaitlistJoined(waitlistQueue, { entryId, leave }).catch(lostJob('email')),
+      offer: (offer) =>
+        enqueueWaitlistOffer(waitlistQueue, offer, clock.now()).catch(lostJob('offer')),
+      cancelExpiry: (entryId) =>
+        cancelWaitlistExpiry(waitlistQueue, entryId).catch(lostJob('expiry')),
+    },
+    onAvailabilityChange,
+    clock,
+    logger,
+  });
   const bookingDeps: BookingServiceDeps & ManageServiceDeps = {
     bookings: bookingRepository,
     series: seriesRepository,
+    waitlist,
     availability,
     singleUseLinks,
     shareSnippets,
@@ -779,7 +812,9 @@ export function buildServices(deps: AppDeps): AppServices {
       createEventTypeRepository(prisma, logger),
       onAvailabilityChange,
       (ownerId) => integrations.meetReady(ownerId),
+      (ownerId, eventTypeId) => waitlist.endForEvent(ownerId, eventTypeId),
     ),
+    waitlist,
     eventSettings: createEventSettingsService({
       settings: createEventSettingsRepository(prisma, logger),
       onAvailabilityChange,

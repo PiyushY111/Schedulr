@@ -135,6 +135,21 @@ async function seedAccountA(): Promise<Owned> {
       target: { type: 'message', text: 'Alice rule' },
     },
   });
+  // Phase 13 M6: someone on A's event's waitlist.
+  const waiting = await prisma.waitlistEntry.create({
+    data: {
+      eventTypeId: eventType.id,
+      targetType: 'SLOT',
+      slotStartUtc: new Date('2026-10-05T10:00:00Z'),
+      targetKey: 'slot:2026-10-05T10:00:00Z',
+      durationMin: 30,
+      timeZone: 'UTC',
+      email: 'alice-waiter@example.test',
+      name: 'Alice waiter',
+      position: 1,
+      leaveTokenHash: 'alice-leave-hash',
+    },
+  });
   const invite = await prisma.teamInvite.create({
     data: {
       ownerId,
@@ -164,6 +179,7 @@ async function seedAccountA(): Promise<Owned> {
       '/team/members/:id': coHost.user.id,
       '/routing-forms/:id': routingForm.id,
       ':ruleId': routingRule.id,
+      ':entryId': waiting.id,
     },
     secrets: [
       eventType.id,
@@ -180,6 +196,7 @@ async function seedAccountA(): Promise<Owned> {
       'Alice routing form',
       'Alice fallback',
       coHost.user.email,
+      'alice-waiter@example.test',
     ],
   };
 }
@@ -300,6 +317,7 @@ async function snapshot() {
     routingForms,
     routingRules,
     coHosts,
+    waitlist,
   ] = await Promise.all([
     prisma.booking.findMany({ select: { uid: true, status: true, ownerNotes: true } }),
     prisma.attendee.findMany({ select: { id: true, noShow: true } }),
@@ -317,6 +335,7 @@ async function snapshot() {
       where: { role: 'CO_HOST' },
       select: { id: true, deactivatedAt: true },
     }),
+    prisma.waitlistEntry.findMany({ select: { id: true, status: true } }),
   ]);
   return {
     eventTypes,
@@ -337,5 +356,6 @@ async function snapshot() {
     routingForms,
     routingRules,
     coHosts,
+    waitlist,
   };
 }

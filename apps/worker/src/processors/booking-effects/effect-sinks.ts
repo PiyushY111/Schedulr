@@ -22,6 +22,8 @@ export interface EffectSinks {
     kind: 'created' | 'rescheduled' | 'cancelled';
     bookingId: string;
   }): Promise<unknown>;
+  /** Phase 13 M6: a time of the event freed up — offer it to its waitlist. */
+  waitlist?(offer: { eventTypeId: string; slotStartUtc: number }): Promise<unknown>;
 }
 
 export type ReminderEffect =

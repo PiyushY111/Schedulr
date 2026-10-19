@@ -114,7 +114,11 @@ test('a new booking → browser push within 5 s → the message log shows each e
   await signIn(page, seed.email, seed.password);
   await page.goto('/app/email/messages');
   await page.getByLabel('Search').fill(invitee);
-  const link = page.getByRole('link', { name: /Confirmed/ }).first();
+  // The invitee's own row: until the search applies, other bookings' rows are listed too.
+  const link = page
+    .getByRole('row', { name: new RegExp(invitee) })
+    .getByRole('link', { name: /Confirmed/ })
+    .first();
   await expect(link).toBeVisible({ timeout: 30_000 });
   await link.click();
   const timeline = page.getByRole('list', { name: 'Delivery timeline' });

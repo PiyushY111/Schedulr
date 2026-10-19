@@ -43,6 +43,7 @@ const SETTINGS: EventSettings = {
   seats: null,
   approval: { required: false, expiryHours: 24 },
   recurring: { enabled: false, allowedFreqs: ['WEEKLY'], maxCount: 6 },
+  waitlist: { enabled: false, maxEntries: 20 },
 };
 
 const EVENT: SlotEventType = {
@@ -85,6 +86,7 @@ function repositoryWith(
     findRuleSettings: vi.fn(() => Promise.resolve(null)),
     findDefaultEventType: vi.fn(() => Promise.resolve(EVENT)),
     findActiveHolds: vi.fn(() => Promise.resolve(holds)),
+    findOfferedSeats: vi.fn(() => Promise.resolve([])),
   };
 }
 

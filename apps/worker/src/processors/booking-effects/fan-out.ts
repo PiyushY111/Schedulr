@@ -175,6 +175,47 @@ async function fanOutSeriesCancelled(
   }
 }
 
+/** Phase 13 M6: changes that free a time (or a seat) of an event. */
+const FREES_TIME: ReadonlySet<string> = new Set([
+  'booking.cancelled',
+  'booking.declined',
+  'booking.attendee-cancelled',
+  'booking.attendee-moved',
+  'booking.rescheduled',
+  'booking.series-cancelled',
+]);
+
+/**
+ * Phase 13 M6: each time this change freed goes to its event's waitlist (an offer job per time;
+ * the job decides whether it is really free and who is next). A reschedule or a move frees the
+ * time left; "all future" every date it cancelled.
+ */
+async function offerFreedTimes(
+  row: OutboxRow,
+  view: EffectsView,
+  sinks: EffectSinks,
+  load: LoadView,
+): Promise<void> {
+  if (sinks.waitlist === undefined || !FREES_TIME.has(row.type)) return;
+  const payload = row.payload as { previousBookingId?: unknown; bookingIds?: unknown };
+  const freed: EffectsView[] = [];
+  if (row.type === 'booking.rescheduled' || row.type === 'booking.attendee-moved') {
+    const left =
+      typeof payload.previousBookingId === 'string' ? await load(payload.previousBookingId) : null;
+    if (left !== null) freed.push(left);
+  } else if (row.type === 'booking.series-cancelled' && Array.isArray(payload.bookingIds)) {
+    for (const id of payload.bookingIds) {
+      const date = id === view.id ? view : await load(String(id));
+      if (date !== null) freed.push(date);
+    }
+  } else {
+    freed.push(view);
+  }
+  for (const time of freed.filter((candidate) => candidate.waitlistEnabled)) {
+    await sinks.waitlist({ eventTypeId: time.eventTypeId, slotStartUtc: time.start });
+  }
+}
+
 /** Unknown or malformed outbox rows can never succeed: the relay records them and moves on. */
 export class UnknownDomainEventError extends Error {
   override readonly name = 'UnknownDomainEventError';
@@ -300,6 +341,7 @@ export async function fanOut(
 ): Promise<void> {
   const { type } = row;
   if (!isBookingEventType(type)) throw new UnknownDomainEventError(`Unknown domain event ${type}`);
+  await offerFreedTimes(row, view, sinks, load);
   if (isAttendeeEvent(type)) {
     if (!(await fanOutAttendeeEvent({ ...row, type }, view, sinks, load)))
       throw new UnknownDomainEventError(`Malformed ${type} payload`);

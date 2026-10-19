@@ -203,6 +203,8 @@ export function draftEventType(ownerId: string, durationMin: number): SlotEventT
       recurringEnabled: false,
       recurringFreqs: ['WEEKLY'],
       recurringMaxCount: 6,
+      waitlistEnabled: false,
+      waitlistMaxEntries: 20,
     },
   };
 }

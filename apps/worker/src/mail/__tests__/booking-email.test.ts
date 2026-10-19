@@ -56,6 +56,8 @@ const view: EffectsView = {
   coHosts: [],
   occurrenceIndex: null,
   series: null,
+  eventTypeId: '22222222-2222-4222-8222-222222222222',
+  waitlistEnabled: false,
 };
 const settings = { webUrl: 'https://app.test', senderName: 'Schedulr' };
 const calendar = { method: 'REQUEST' as const, ics: 'BEGIN:VCALENDAR' };

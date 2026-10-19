@@ -13,6 +13,7 @@ import { RecurringField } from './recurring-field.tsx';
 import { SeatsField } from './seats-field.tsx';
 import { settingsMessage } from './settings-form.ts';
 import type { SettingsForm } from './settings-form.ts';
+import { WaitlistField } from './waitlist-field.tsx';
 
 /** Loaded data can be invalid (FIXED without a zone): show an empty box then. */
 const zoneText = (zone: unknown) => (typeof zone === 'string' ? zone : '');
@@ -28,6 +29,7 @@ export function InviteeOptionsTab({ form }: { form: SettingsForm }) {
       <SeatsField form={form} />
       <ApprovalField form={form} />
       <RecurringField form={form} />
+      <WaitlistField form={form} />
       <Controller
         control={control}
         name="guests"

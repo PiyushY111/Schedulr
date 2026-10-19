@@ -268,3 +268,94 @@ flowchart TD
 
 - `GET /public/q/:token` is read-only, so mail scanners that open every link cannot book or consume a hold.
 - Holds, polls and bookings share one per-host lock ([ADR-0012](../adr/0012-advisory-lock-for-holds-and-bookings.md)).
+
+## 10. Co-hosts and multi-host booking
+
+Data model, constraint and assignment rules: [multi-host.md](multi-host.md).
+
+```mermaid
+flowchart TD
+    invite["Owner: Settings → Team → Send invite"] --> mail["Invite email: /auth/invite/token (hashed, expires)"]
+    mail --> accept["Co-host sets name and password"]
+    accept --> setup["Co-host connects Google Calendar, edits availability"]
+    setup --> pool["Owner adds them on the event's Hosts tab"]
+    pool --> kind{"Event kind"}
+    kind -- "collective" --> all["Slots: times every host is free"]
+    kind -- "round robin" --> any["Slots: times any host is free"]
+    all --> book["POST /public/bookings"]
+    any --> book
+    book --> lock["Booking transaction under the hosts' locks"]
+    lock --> pick{"Round robin?"}
+    pick -- "yes" --> rr["Pick by priority → weight deficit → recency"]
+    pick -- "no" --> rows
+    rr --> rows["booking_hosts rows; per-host exclusion constraint"]
+    rows --> clash{"Constraint refused a host?"}
+    clash -- "round robin, < 3 retries" --> rr
+    clash -- "otherwise" --> taken["409 SLOT_TAKEN with alternatives"]
+    rows --> ok["Booked: every host gets the invite and a calendar event"]
+```
+
+- A co-host opening an owner page is redirected to `/app/availability`; owner API routes answer 403.
+
+## 11. Routing form
+
+API: [routing-forms.md](../api/routing-forms.md).
+
+```mermaid
+flowchart TD
+    open["/:username/r/:formSlug"] --> answer["Visitor answers the fields (bot check)"]
+    answer --> submit["POST /public/routing/:username/:formSlug"]
+    submit --> rules["Rules in order: first match, else the fallback"]
+    rules --> store["Submission stored with the matched rule"]
+    store --> target{"Target"}
+    target -- "event" --> live{"Event still bookable?"}
+    live -- "no" --> fallback["Fallback target (logged)"]
+    live -- "yes" --> link["Booking page, name/email/answers prefilled, ?rs=token"]
+    target -- "external URL" --> ext["https page (+ UTM if set)"]
+    target -- "message" --> msg["Message shown on the page"]
+    link --> booked["Booking links the submission (same event, within 24 h)"]
+    booked --> stats["Owner: stats per rule, CSV export"]
+```
+
+## 12. Waitlist
+
+One-host events only (one-on-one and group).
+
+```mermaid
+flowchart TD
+    full["A time (or a whole day) is full"] --> join["/:username/:event/waitlist: name and email"]
+    join --> line["Entry WAITING at the next position; 'joined' email with a leave link"]
+    line --> freed{"A cancel, decline, reschedule or seat move frees the time"}
+    freed --> offerjob["waitlist-offer job (outbox fan-out)"]
+    offerjob --> next{"Still free? Next WAITING entry"}
+    next -- "none" --> idle["Nothing to do"]
+    next -- "found" --> offer["OFFERED: 30-minute hold (one-on-one) or seat counted (group)"]
+    offer --> claim["Email: /w/token with a countdown"]
+    claim --> book["POST /public/bookings with waitlistToken"]
+    book --> inwin{"Within 30 minutes and unclaimed?"}
+    inwin -- "yes" --> booked["Booked; entry CLAIMED"]
+    inwin -- "no" --> gone["410 OFFER_EXPIRED"]
+    offer --> expire["waitlist-expire job at the deadline (sweep every 5 min as backstop)"]
+    expire --> expired["EXPIRED; 'offer ended' email"] --> offerjob
+```
+
+- Opening `/w/:token` or the leave link changes nothing; only their buttons do.
+- Leaving while holding an offer passes it to the next person.
+
+## 13. Recurring series
+
+```mermaid
+flowchart TD
+    pick["Booking page: pick the first time"] --> repeat["How often + number of meetings"]
+    repeat --> preview["Preview: every date of the series"]
+    preview --> submit["POST /public/bookings with recurrence"]
+    submit --> tx["One transaction (15 s): every date checked and inserted"]
+    tx --> free{"All dates free?"}
+    free -- "no" --> conflict["409 SERIES_CONFLICT: the dates that clash; nothing booked"]
+    free -- "yes" --> booked["Series + one booking per date"]
+    booked --> mails["One email with a series .ics (RRULE, VTIMEZONE)"]
+    booked --> google["One Google event with RRULE; EXDATE for cancelled dates"]
+    booked --> manage["/manage/token lists the dates"]
+    manage --> one["Cancel one date: EXDATE / cancelled override"]
+    manage --> future["Cancel this and all future dates"]
+```

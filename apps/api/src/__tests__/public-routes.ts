@@ -38,6 +38,12 @@ export const PUBLIC_ROUTES = new Set([
   'POST /public/bookings/:username/:eventSlug',
   // Phase 13 M5: which dates of a series are free (read-only), rate limited per IP.
   'POST /public/series/:username/:eventSlug/preview',
+  // Phase 13 M6: joining a waitlist (bot check, per-IP limit); its leave and claim links carry
+  // the token in the path (reads never change anything).
+  'POST /public/waitlist/:username/:eventSlug',
+  'GET /public/waitlist/leave/:token',
+  'POST /public/waitlist/leave/:token',
+  'GET /public/w/:token',
   // The invitee's calendar file (M6): the ICS token in the query is the credential.
   'GET /public/bookings/:uid/ics',
   // The invitee's manage link (M7): the token in the path is the credential.

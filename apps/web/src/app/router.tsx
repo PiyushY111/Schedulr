@@ -320,6 +320,20 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
               }),
             },
             {
+              // Phase 13 M6: a waitlist offer's claim link (`w` is a reserved username).
+              path: 'w/:token',
+              lazy: async () => ({
+                Component: (await import('../routes/public/waitlist-claim.tsx')).WaitlistClaimRoute,
+              }),
+            },
+            {
+              // Phase 13 M6: the "joined" email's leave link (`waitlist` is reserved).
+              path: 'waitlist/leave/:token',
+              lazy: async () => ({
+                Component: (await import('../routes/public/waitlist-leave.tsx')).WaitlistLeaveRoute,
+              }),
+            },
+            {
               // Phase 10 M3: the built-in feedback page behind the follow-up email.
               path: 'f/:token',
               lazy: async () => ({
@@ -402,6 +416,12 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
                 Component: (await import('../routes/public/book.tsx')).BookRoute,
               }),
             },
+            {
+              path: ':username/:eventSlug/waitlist',
+              lazy: async () => ({
+                Component: (await import('../routes/public/waitlist-join.tsx')).WaitlistJoinRoute,
+              }),
+            },
           ],
         },
         {
@@ -422,6 +442,13 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
               path: ':eventSlug/book',
               lazy: async () => ({
                 Component: (await import('../routes/public/book.tsx')).BookRoute,
+              }),
+            },
+            {
+              // Phase 13 M6: join the waitlist of a full time or day.
+              path: ':eventSlug/waitlist',
+              lazy: async () => ({
+                Component: (await import('../routes/public/waitlist-join.tsx')).WaitlistJoinRoute,
               }),
             },
           ],

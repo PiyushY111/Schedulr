@@ -26,6 +26,9 @@ import type { PublicEventRow, PublicRepository } from './repository';
 const notFound = () => new NotFoundError('Not found');
 
 /** Explicit allow-list: nothing else of the event type reaches visitors. */
+/** Phase 13 M6: the kinds a waitlist works for (holds are per owner; multi-host is out). */
+export const WAITLIST_KINDS: ReadonlySet<string> = new Set(['ONE_ON_ONE', 'GROUP']);
+
 const toPublicEvent = (row: PublicEventRow): PublicEventSummary => ({
   slug: row.slug,
   title: row.title,
@@ -145,6 +148,8 @@ export function createPublicService({
         seats: settings.seats,
         requiresApproval: settings.approval.required,
         recurring: settings.recurring,
+        // Phase 13 M6: one-host events only (an offer holds the owner's time or a seat).
+        waitlist: settings.waitlist.enabled && WAITLIST_KINDS.has(row.kind),
       },
     };
   }

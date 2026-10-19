@@ -5,6 +5,7 @@ import {
   IDEMPOTENCY_KEY_HEADER,
   SHARE_SNIPPET_TOKEN_FIELD,
   SINGLE_USE_TOKEN_FIELD,
+  WAITLIST_TOKEN_FIELD,
 } from '@scheduler/shared';
 import type { BookingConfirmation, BookingRequest, BotCheck } from '@scheduler/shared';
 
@@ -22,6 +23,8 @@ export interface CreateBookingInput {
   singleUseToken?: string | undefined;
   /** Phase 11 M6: book the signed time of a shared-availability snippet link (in the body). */
   shareSnippetToken?: string | undefined;
+  /** Phase 13 M6: claim a waitlist offer (the claim token, in the body). */
+  waitlistToken?: string | undefined;
 }
 
 export function useCreateBooking() {
@@ -37,8 +40,16 @@ export function useCreateBooking() {
       idempotencyKey,
       singleUseToken,
       shareSnippetToken,
+      waitlistToken,
     }: CreateBookingInput) => {
       const payload = bot === undefined ? body : { ...body, bot };
+      if (waitlistToken !== undefined) {
+        return apiClient.post<BookingConfirmation>(
+          '/public/bookings',
+          { ...payload, [WAITLIST_TOKEN_FIELD]: waitlistToken },
+          { headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey } },
+        );
+      }
       if (shareSnippetToken !== undefined) {
         return apiClient.post<BookingConfirmation>(
           '/public/bookings',

@@ -39,6 +39,16 @@ export const slotsResponseSchema = z.object({
    * (a visitor learns nothing about the owner's rules).
    */
   unavailable: z.array(z.object({ date: isoDate, reason: z.enum(UNAVAILABLE_REASONS) })).optional(),
+  /**
+   * Phase 13 M6, public slots of events with a waitlist: times that would be offered but are
+   * taken (a booking, a full session, a held offer, a full day), by day. A day here without
+   * `days` entries is a full day.
+   */
+  full: z
+    .array(
+      z.object({ date: isoDate, slots: z.array(z.object({ start: z.string(), end: z.string() })) }),
+    )
+    .optional(),
 });
 
 export type Slot = z.infer<typeof slotSchema>;

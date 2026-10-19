@@ -42,6 +42,29 @@ describe('every registry key', () => {
   });
 });
 
+describe('waitlist emails (Phase 13 M6)', () => {
+  it('say where the person is in line, or that they are first', async () => {
+    const third = await renderTemplate('waitlist.joined', fixtures['waitlist.joined']);
+    const first = await renderTemplate('waitlist.joined', {
+      ...fixtures['waitlist.joined'],
+      position: 1,
+      target: { type: 'DAY', date: '2026-10-06' },
+    });
+
+    expect(third.text).toContain('2 people are ahead of you');
+    expect(first.text).toContain('You are first in line');
+    expect(first.text).toMatch(/any time on Tue 6\s+Oct/);
+  });
+
+  it('give the claim link and the deadline in the reader’s zone', async () => {
+    const { text, subject } = await renderTemplate('waitlist.offer', fixtures['waitlist.offer']);
+
+    expect(subject).toBe('A time opened up: Intro call with Asha Rao');
+    expect(text).toContain(fixtures['waitlist.offer'].claimUrl);
+    expect(text).toMatch(/18:00\s+\(India\s+Standard\s+Time\)/);
+  });
+});
+
 describe('booking emails', () => {
   const confirmed = fixtures['booking.confirmed.invitee'];
 
