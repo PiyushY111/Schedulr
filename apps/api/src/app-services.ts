@@ -102,6 +102,9 @@ import type { BookingActions } from './modules/bookings/owner.controller';
 import { createOwnerBookingRepository } from './modules/bookings/owner.repository';
 import { createOwnerBookingService } from './modules/bookings/owner.service';
 import type { OwnerBookingService } from './modules/bookings/owner.service';
+import { createReassignService } from './modules/bookings/round-robin/reassign.service';
+import type { ReassignService } from './modules/bookings/round-robin/reassign.service';
+import { createRoundRobinRepository } from './modules/bookings/round-robin/round-robin.repository';
 import type { CspReportService } from './modules/csp-reports/service';
 import { createCspReportService } from './modules/csp-reports/service';
 import { createUnsubscribeRepository } from './modules/email/unsubscribe.repository';
@@ -265,6 +268,8 @@ export interface AppServices {
   ics: IcsService;
   manage: ManageService;
   ownerBookings: OwnerBookingService;
+  /** Phase 13 M3: round-robin reassignment (one booking, or all of a removed co-host's). */
+  reassign: ReassignService;
   /** Phase 12 M2: approve / decline requests (owner app, bulk, one-click links). */
   approvals: ApprovalService;
   /** Phase 10 M3: request reschedule, no-show, edit location, resend; CSV export. */
@@ -835,6 +840,16 @@ export function buildServices(deps: AppDeps): AppServices {
       afterCommit: bookingDeps.afterCommit,
       approvalJobs: bookingDeps.approvalJobs,
     }),
+    reassign: createReassignService({
+      bookings: bookingRepository,
+      owner: ownerBookingRepository,
+      roundRobin: createRoundRobinRepository(prisma),
+      availability,
+      onAvailabilityChange,
+      ...(bookingDeps.afterCommit === undefined ? {} : { afterCommit: bookingDeps.afterCommit }),
+      clock,
+      logger,
+    }),
     ownerBookings: createOwnerBookingService({
       repository: ownerBookingRepository,
       manage,
@@ -934,6 +949,7 @@ export function buildServices(deps: AppDeps): AppServices {
       avatarUrl: (avatarId) => buildAvatarUrl(env.API_PUBLIC_URL, avatarId),
       onAvailabilityChange,
       logger,
+      clock,
     }),
     profile: createProfileService({
       profiles,

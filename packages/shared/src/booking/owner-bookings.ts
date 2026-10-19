@@ -139,7 +139,15 @@ export interface BookingDetail extends BookingListItem {
   emails: BookingEmailView[];
   /** Phase 11 M2: the single-use link it was booked through ("create a new link", D3). */
   singleUseLinkId: string | null;
+  /** Phase 13 M3: who hosts it (the organizer: the assigned host of a round-robin booking). */
+  host: { userId: string; name: string };
+  /** Phase 13 M3: a live, upcoming round-robin booking the owner may move to another host. */
+  reassignable: boolean;
 }
+
+/** Phase 13 M3 `POST /bookings/:uid/reassign`: a chosen host, or the next one by round robin. */
+export const bookingReassignSchema = z.strictObject({ userId: z.uuid().optional() });
+export type BookingReassign = z.infer<typeof bookingReassignSchema>;
 
 /**
  * Phase 9 M9 `POST /bookings`: the owner books someone from the calendar. The rest of the body

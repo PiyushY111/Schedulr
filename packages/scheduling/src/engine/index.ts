@@ -2,6 +2,7 @@ export * from './types';
 export * from './errors';
 export * from './compute-slots';
 export * from './multi-host/collective';
+export * from './multi-host/round-robin';
 export * from './group-by-local-date';
 export * from './schemas';
 export { expandWorkingHours } from './stages/expand-working-hours';

@@ -34,11 +34,20 @@ describe('eventHostsUpdateSchema', () => {
     expect(eventHostsUpdateSchema.safeParse({ kind: 'ONE_ON_ONE', hosts: [] }).success).toBe(true);
   });
 
-  it('does not take round robin yet (M3)', () => {
+  it('takes round robin with priorities and weights, at least two hosts (M3)', () => {
+    const hosts = [
+      { userId: A, priority: 3, weight: 50 },
+      { userId: B, priority: 1, weight: 1000 },
+    ];
+
+    expect(eventHostsUpdateSchema.safeParse({ kind: 'ROUND_ROBIN', hosts }).success).toBe(true);
+    expect(
+      eventHostsUpdateSchema.safeParse({ kind: 'ROUND_ROBIN', hosts: [{ userId: A }] }).success,
+    ).toBe(false);
     expect(
       eventHostsUpdateSchema.safeParse({
         kind: 'ROUND_ROBIN',
-        hosts: [{ userId: A }, { userId: B }],
+        hosts: [{ userId: A, priority: 4 }, { userId: B }],
       }).success,
     ).toBe(false);
   });

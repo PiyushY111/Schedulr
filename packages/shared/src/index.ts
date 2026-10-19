@@ -25,6 +25,7 @@ export {
   eventHostsSchema,
   eventHostsUpdateSchema,
   HOST_MODES,
+  HOST_PRIORITIES,
 } from './schemas/event-hosts';
 export type { EventHost, EventHosts, EventHostsUpdate, HostMode } from './schemas/event-hosts';
 export {

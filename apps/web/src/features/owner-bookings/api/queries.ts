@@ -73,6 +73,23 @@ export function useCancelOwnerBooking(uid: string) {
   });
 }
 
+/** Phase 13 M3: move a round-robin booking to another host (`userId` omitted: the next fair one). */
+export function useReassignBooking(uid: string) {
+  const queryClient = useQueryClient();
+  const store = useStoreDetail();
+  return useMutation({
+    mutationFn: (userId: string | undefined) =>
+      apiClient.post<BookingDetail>(
+        `/bookings/${encodeURIComponent(uid)}/reassign`,
+        userId === undefined ? {} : { userId },
+      ),
+    onSuccess: (detail) => {
+      store(detail);
+      void queryClient.invalidateQueries({ queryKey: BOOKINGS_KEY });
+    },
+  });
+}
+
 export function useUpdateNotes(uid: string) {
   const store = useStoreDetail();
   return useMutation({

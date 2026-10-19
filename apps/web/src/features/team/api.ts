@@ -69,3 +69,26 @@ export function useAcceptInvite(token: string) {
     },
   });
 }
+
+/** Phase 13 M3: a removed co-host's upcoming bookings (round-robin ones can be reassigned). */
+export interface HostedBooking {
+  uid: string;
+  title: string;
+  start: string;
+  roundRobin: boolean;
+}
+
+export const fetchMemberBookings = async (userId: string) =>
+  (
+    await apiClient.get<{ bookings: HostedBooking[] }>(
+      `/team/members/${encodeURIComponent(userId)}/bookings`,
+    )
+  ).bookings;
+
+export const useReassignAll = () =>
+  useMutation({
+    mutationFn: (userId: string) =>
+      apiClient.post<{ reassigned: string[]; failed: string[]; manual: string[] }>(
+        `/team/members/${encodeURIComponent(userId)}/reassign-bookings`,
+      ),
+  });

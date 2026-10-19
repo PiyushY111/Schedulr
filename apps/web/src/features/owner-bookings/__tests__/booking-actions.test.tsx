@@ -49,6 +49,8 @@ const detail = (overrides: Partial<BookingDetail> = {}): BookingDetail => ({
   ownerNotes: null,
   cancelReason: null,
   singleUseLinkId: null,
+  host: { userId: '11111111-1111-4111-8111-111111111111', name: 'Jane Doe' },
+  reassignable: false,
   chain: [],
   history: [],
   emails: [],
@@ -347,5 +349,74 @@ describe('group sessions in the drawer (Phase 12)', () => {
     expect(await screen.findByRole('menuitem', { name: 'Edit location' })).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: 'Request reschedule' })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: /to the invitee/ })).toBeNull();
+  });
+});
+
+describe('reassigning a round-robin booking (Phase 13 M3)', () => {
+  const KIM = '66666666-6666-4666-8666-666666666666';
+
+  beforeEach(() => {
+    current = detail({ reassignable: true });
+    server.use(
+      http.get(`${API}/event-types/:id/hosts`, () =>
+        HttpResponse.json(
+          ok({
+            hosts: {
+              kind: 'ROUND_ROBIN',
+              hosts: [
+                {
+                  userId: current.host.userId,
+                  name: current.host.name,
+                  email: 'jane@example.com',
+                  avatarUrl: null,
+                  role: 'OWNER',
+                  active: true,
+                  priority: 2,
+                  weight: 100,
+                },
+                {
+                  userId: KIM,
+                  name: 'Kim',
+                  email: 'kim@example.com',
+                  avatarUrl: null,
+                  role: 'CO_HOST',
+                  active: true,
+                  priority: 2,
+                  weight: 100,
+                },
+              ],
+            },
+          }),
+        ),
+      ),
+      http.post(`${API}/bookings/:uid/reassign`, async ({ request }) => {
+        const body = (await request.json()) as { userId?: string };
+        sent.push({ path: 'reassign', method: 'POST', body });
+        current = { ...current, host: { userId: body.userId ?? KIM, name: 'Kim' } };
+        return HttpResponse.json(ok(current));
+      }),
+    );
+  });
+
+  it('moves it to the chosen host and shows the new host', async () => {
+    const { user } = renderRoute('/app/bookings?booking=bk_1');
+
+    await user.click(await screen.findByRole('button', { name: 'Reassign' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Reassign booking' });
+    await user.click(within(dialog).getByRole('radio', { name: 'Kim' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Reassign' }));
+
+    await waitFor(() => {
+      expect(sent).toEqual([{ path: 'reassign', method: 'POST', body: { userId: KIM } }]);
+    });
+    expect(await screen.findByText('Kim')).toBeInTheDocument();
+  });
+
+  it('offers no Reassign for other bookings', async () => {
+    current = detail({ reassignable: false });
+    renderRoute('/app/bookings?booking=bk_1');
+
+    expect(await screen.findByText(current.host.name)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reassign' })).not.toBeInTheDocument();
   });
 });

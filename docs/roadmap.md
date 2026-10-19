@@ -25,7 +25,7 @@ Planned after launch, in roughly this order. What gets built first depends on wh
 
 ## Polish
 
-- Custom branding and a custom domain per account.
+- A custom domain per account.
 - Hindi alongside English.
 - A full WCAG 2.2 AA accessibility pass and performance budgets in CI.
 - Data export and import, two-factor sign-in (TOTP) and an audit log.

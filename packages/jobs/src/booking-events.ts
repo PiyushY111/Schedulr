@@ -24,6 +24,8 @@ export const BOOKING_EVENT_TYPES = [
   'booking.requested',
   /** Phase 12 M2: the owner declined a request, or nobody answered in time. */
   'booking.declined',
+  /** Phase 13 M3: a round-robin booking moved to another host (same time). */
+  'booking.reassigned',
 ] as const;
 export type BookingEventType = (typeof BOOKING_EVENT_TYPES)[number];
 
@@ -111,6 +113,18 @@ export const bookingEventPayloadSchemas = {
     previousSessionCancelled: z.boolean(),
     links: encryptedLinksSchema.optional(),
   }),
+  /**
+   * Phase 13 M3: `hostId` is the new host. The old host's Google event is cancelled (when they
+   * had a destination calendar) and they hear about it; the new host gets the event and a
+   * confirmation; the invitee is told the details changed.
+   */
+  'booking.reassigned': z.strictObject({
+    ...base,
+    previousHostId: z.uuid(),
+    previousHostEmail: z.email(),
+    previousHostName: z.string().min(1).max(80),
+    previousHasDestination: z.boolean(),
+  }),
 } as const satisfies Record<BookingEventType, z.ZodType>;
 
 export type BookingEventPayload<T extends BookingEventType> = z.infer<
@@ -130,6 +144,11 @@ export const BOOKING_EMAIL_KINDS = [
   'reschedule-requested',
   /** Phase 10 M3: the location changed, the time did not. */
   'details-updated',
+  /**
+   * Phase 13 M3: owner audience, a round-robin booking changed hosts — the new host gets the
+   * confirmation, the old one "moved to …" (by `to`: the view's host is the new one).
+   */
+  'reassigned',
   /** Phase 12 M2: to the invitee — the request was sent and waits for the host. */
   'request-received',
   /** Phase 12 M2: to the owner — approve or decline (one-click links). */
@@ -176,6 +195,8 @@ export const bookingEmailSchema = z.strictObject({
    * email is written for them (their name, zone and time format).
    */
   hostUserId: z.uuid().optional(),
+  /** Phase 13 M3 `reassigned`: the old host's name, for their "moved to …" email. */
+  previousHostName: z.string().min(1).max(80).optional(),
 });
 export type BookingEmailPayload = z.infer<typeof bookingEmailSchema>;
 

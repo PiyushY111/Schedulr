@@ -34,6 +34,7 @@ import { BookingHistory } from './booking-history.tsx';
 import { EmailIssueBadge } from './email-issue-badge.tsx';
 import { GroupAttendees } from './group-attendees.tsx';
 import { PrivateNotes } from './private-notes.tsx';
+import { HostRow } from './reassign-host.tsx';
 import { RequestDecision } from './request-decision.tsx';
 
 interface DrawerProps {
@@ -125,6 +126,7 @@ function Details({
             </dd>
           </>
         )}
+        <HostRow booking={booking} />
         <dt className="text-muted-foreground">Location</dt>
         <dd>
           {booking.location.label}

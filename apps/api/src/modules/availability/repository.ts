@@ -23,9 +23,9 @@ export interface SlotEventType {
   /** Phase 13 M2. */
   kind: EventKind;
   /**
-   * Phase 13 M2: who must be free, the organizer first. `[ownerId]` for one-host events; for a
-   * COLLECTIVE event its active hosts (removed co-hosts left out), the owner first when listed.
-   * Empty: a collective event without hosts offers nothing.
+   * Phase 13: the event's hosts, the owner first when listed. `[ownerId]` for one-host events; for
+   * a COLLECTIVE (all must be free) or ROUND_ROBIN (any may take it) event its active hosts
+   * (removed co-hosts left out). Empty: a multi-host event without hosts offers nothing.
    */
   hosts: readonly string[];
 }
@@ -125,9 +125,12 @@ interface EventRow {
   hostAssignments: { userId: string }[];
 }
 
-/** Phase 13 M2: the organizer first — the owner when they host, else the first assigned host. */
+/**
+ * Phase 13: the active assigned hosts of a multi-host event, the owner first when listed (the
+ * collective organizer; round robin's event zone). `[ownerId]` for every other kind.
+ */
 function hostsOf(row: EventRow): string[] {
-  if (row.kind !== 'COLLECTIVE') return [row.ownerId];
+  if (row.kind !== 'COLLECTIVE' && row.kind !== 'ROUND_ROBIN') return [row.ownerId];
   const ids = row.hostAssignments.map((host) => host.userId);
   return ids.includes(row.ownerId) ? [row.ownerId, ...ids.filter((id) => id !== row.ownerId)] : ids;
 }

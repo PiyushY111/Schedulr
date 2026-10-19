@@ -1,5 +1,5 @@
 import { bookingEventPayloadSchemas, isBookingEventType } from '@scheduler/jobs';
-import type { BookingEmailKind, BookingEventType } from '@scheduler/jobs';
+import type { BookingEmailKind, BookingEventPayload, BookingEventType } from '@scheduler/jobs';
 
 import { calendarSnapshotOf } from './calendar-snapshot';
 import type { EffectSinks, ReminderEffect } from './effect-sinks';
@@ -78,6 +78,47 @@ async function fanOutLocationUpdate(
 }
 
 /**
+ * Phase 13 M3: a round-robin booking changed hosts (same time). Its Google event leaves the old
+ * host's calendar and is written to the new host's (a new Meet link with it); the invitee and
+ * guests are told the details changed; the new host gets the confirmation, the old host a
+ * "moved to …" email (each by their own preferences for new / cancelled bookings).
+ */
+async function fanOutReassigned(
+  payload: BookingEventPayload<'booking.reassigned'>,
+  view: EffectsView,
+  sinks: EffectSinks,
+  eventId: string,
+): Promise<void> {
+  const { version, previousHostId } = payload;
+  if (payload.previousHasDestination) {
+    await sinks.cancelCalendar({ bookingId: view.rootBookingId, version, userId: previousHostId });
+  }
+  if (view.hasDestination) await sinks.upsertCalendar(calendarSnapshotOf(view, version));
+  const base = { bookingId: view.id, version };
+  const [invitee, ...rest] = view.attendees;
+  if (invitee !== undefined) {
+    await sinks.email({ ...base, kind: 'details-updated', audience: 'invitee', to: invitee.email });
+  }
+  for (const guest of rest.filter((attendee) => attendee.isGuest)) {
+    await sinks.email({ ...base, kind: 'details-updated', audience: 'guest', to: guest.email });
+  }
+  if (view.ownerChannels.created.email) {
+    await sinks.email({ ...base, kind: 'reassigned', audience: 'owner', to: view.hostEmail });
+  }
+  await sinks.email({
+    ...base,
+    kind: 'reassigned',
+    audience: 'owner',
+    to: payload.previousHostEmail,
+    previousHostName: payload.previousHostName,
+  });
+  await sinks.push?.({ userId: view.hostId, kind: 'created', bookingId: view.id });
+  await sinks.push?.({ userId: previousHostId, kind: 'cancelled', bookingId: view.id });
+  await sinks.invalidate(view.hostId, eventId);
+  await sinks.invalidate(previousHostId, eventId);
+}
+
+/**
  * Phase 12: who hears about a group session being opened or cancelled as a whole. The opener
  * (the session's only attendee when it was created) gets their links; a cancelled session tells
  * everyone who still had a seat.
@@ -149,6 +190,10 @@ export async function fanOut(
     return;
   }
   if (type === 'booking.no-show') return; // Phase 14 workflows consume it; nothing to send.
+  if (type === 'booking.reassigned') {
+    if ('previousHostId' in parsed.data) await fanOutReassigned(parsed.data, view, sinks, row.id);
+    return;
+  }
   if (type === 'booking.location-updated') {
     await fanOutLocationUpdate(view, version, 'notify' in parsed.data && parsed.data.notify, sinks);
     return;

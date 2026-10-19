@@ -22,6 +22,7 @@ export const record = (overrides: Partial<BookingRecord> = {}): BookingRecord =>
   eventTypeId: '22222222-2222-4222-8222-222222222222',
   hostId: HOST,
   hostIds: [HOST],
+  eventKind: 'ONE_ON_ONE',
   hostName: 'Jane',
   username: 'jane',
   eventSlug: 'intro',
@@ -57,6 +58,7 @@ export type FakeTx = { [K in keyof BookingTx]: ReturnType<typeof vi.fn> } & {
   slots: never;
   holds: never;
   group: never;
+  roundRobin: never;
 };
 
 export function fakeTx(current: BookingRecord | null): FakeTx {
@@ -64,6 +66,7 @@ export function fakeTx(current: BookingRecord | null): FakeTx {
     slots: undefined as never,
     holds: undefined as never,
     group: undefined as never,
+    roundRobin: undefined as never,
     decideRequest: vi.fn(),
     requestState: vi.fn(),
     revokeOwnTokens: vi.fn(() => Promise.resolve()),

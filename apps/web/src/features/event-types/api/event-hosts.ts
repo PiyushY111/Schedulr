@@ -34,3 +34,11 @@ export function useSaveEventHosts(id: string) {
     onSettled: () => queryClient.invalidateQueries({ queryKey: EVENT_TYPES_KEY }),
   });
 }
+
+/** Phase 13 M3: round-robin counts start over now. */
+export function useResetFairness(id: string) {
+  return useMutation({
+    mutationFn: () =>
+      apiClient.post<undefined>(`/event-types/${encodeURIComponent(id)}/hosts/reset-fairness`),
+  });
+}

@@ -18,6 +18,7 @@ import { BookingCancelled } from './templates/booking-cancelled';
 import { BookingConfirmedInvitee } from './templates/booking-confirmed-invitee';
 import { BookingConfirmedOwner } from './templates/booking-confirmed-owner';
 import { BookingFollowUp } from './templates/booking-follow-up';
+import { BookingHostChanged } from './templates/booking-host-changed';
 import { BookingNeedsAttention } from './templates/booking-needs-attention';
 import { BookingReminder } from './templates/booking-reminder';
 import { BookingRequestDeclined } from './templates/booking-request-declined';
@@ -104,6 +105,12 @@ export const registry = {
     schemas.bookingCancelledSchema,
     'TRANSACTIONAL',
     (d) => `Cancelled: ${d.eventTitle} with ${withWhom(d)}`,
+  ),
+  'booking.host-changed': def(
+    BookingHostChanged,
+    schemas.bookingHostChangedSchema,
+    'TRANSACTIONAL',
+    (d) => `Moved to ${d.hostName}: ${d.eventTitle} with ${d.inviteeName}`,
   ),
   'booking.needs-attention': def(
     BookingNeedsAttention,

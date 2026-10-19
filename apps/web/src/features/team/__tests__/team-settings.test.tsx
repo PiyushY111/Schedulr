@@ -113,6 +113,46 @@ describe('Team settings (owner)', () => {
   });
 });
 
+describe('after removing a co-host (Phase 13 M3)', () => {
+  it('lists what they still host and reassigns the round-robin ones', async () => {
+    let reassigned = '';
+    server.use(
+      teamOk(),
+      http.delete(`${API}/team/members/:id`, () => new HttpResponse(null, { status: 204 })),
+      http.get(`${API}/team/members/:id/bookings`, () =>
+        HttpResponse.json({
+          success: true,
+          data: {
+            bookings: [
+              { uid: 'bk_1', title: 'Demo', start: '2026-10-20T10:00:00Z', roundRobin: true },
+            ],
+          },
+        }),
+      ),
+      http.post(`${API}/team/members/:id/reassign-bookings`, ({ params }) => {
+        reassigned = String(params.id);
+        return HttpResponse.json({
+          success: true,
+          data: { reassigned: ['bk_1'], failed: [], manual: [] },
+        });
+      }),
+    );
+    const { user } = renderRoute('/app/settings/team');
+
+    await user.click(await screen.findByRole('button', { name: 'Remove Sam Lee' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }),
+    );
+    const left = await screen.findByRole('region', { name: 'Upcoming bookings of Sam Lee' });
+    expect(within(left).getByText(/Demo/)).toBeInTheDocument();
+    await user.click(within(left).getByRole('button', { name: 'Reassign all' }));
+
+    await waitFor(() => {
+      expect(reassigned).toBe(coHost.id);
+    });
+  });
+});
+
 describe('co-host view of the app', () => {
   it('hides owner-only navigation and settings sections', async () => {
     server.use(asCoHost());

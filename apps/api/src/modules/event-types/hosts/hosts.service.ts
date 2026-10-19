@@ -1,5 +1,7 @@
+import { toDbInstant } from '@scheduler/scheduling';
 import type { EventHosts, EventHostsUpdate } from '@scheduler/shared';
 
+import type { Clock } from '../../../lib/clock';
 import { fieldError, NotFoundError } from '../../../lib/errors';
 import type { Logger } from '../../../lib/logger';
 import type { AvatarUrlFn } from '../../auth/auth.mapper';
@@ -9,6 +11,7 @@ import type { HostRow, HostsRepository } from './hosts.repository';
 
 export interface HostsServiceDeps {
   repository: HostsRepository;
+  clock: Clock;
   avatarUrl: AvatarUrlFn;
   onAvailabilityChange: AvailabilityInvalidator;
   logger: Logger;
@@ -22,6 +25,7 @@ export function createHostsService({
   avatarUrl,
   onAvailabilityChange,
   logger,
+  clock,
 }: HostsServiceDeps) {
   const view = (row: HostRow) => ({
     userId: row.userId,
@@ -42,6 +46,16 @@ export function createHostsService({
 
   return {
     get,
+
+    /** Phase 13 M3: round-robin fairness counts start over from now. */
+    async resetFairness(ownerId: string, eventTypeId: string): Promise<void> {
+      const reset = await repository.resetFairness(ownerId, eventTypeId, toDbInstant(clock.now()));
+      if (!reset) throw notFound();
+      logger.info(
+        { event: 'event_type.fairness_reset', userId: ownerId, eventTypeId },
+        'Fairness reset',
+      );
+    },
 
     async replace(
       ownerId: string,

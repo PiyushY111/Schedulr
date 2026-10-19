@@ -94,6 +94,13 @@ export const fixtures = {
     cancelReason: 'Something came up — sorry! Please pick another time.',
     rebookUrl: 'https://scheduler.example.com/asha/intro',
   } satisfies Input<typeof schemas.bookingCancelledSchema>,
+  'booking.host-changed': {
+    ...meeting,
+    audience: 'owner',
+    bookingUrl: 'https://scheduler.example.com/app/bookings?booking=preview',
+    inviteeEmail: 'sam@example.com',
+    previousHostName: 'Kim Lee',
+  } satisfies Input<typeof schemas.bookingHostChangedSchema>,
   'booking.reminder': {
     ...meeting,
     ...owner,

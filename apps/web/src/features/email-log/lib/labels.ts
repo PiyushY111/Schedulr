@@ -77,6 +77,7 @@ const TEMPLATE_LABELS: Record<string, string> = {
   'booking.confirmed.owner': 'New-booking notice',
   'booking.rescheduled': 'Reschedule notice',
   'booking.cancelled': 'Cancellation notice',
+  'booking.host-changed': 'Host changed',
   'booking.reminder': 'Reminder',
   'booking.follow-up': 'Follow-up',
   'booking.reschedule-requested': 'Reschedule request',

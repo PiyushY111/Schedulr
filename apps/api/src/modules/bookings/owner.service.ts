@@ -151,6 +151,11 @@ export function createOwnerBookingService({
       })),
       history: chain.history.map((event) => ({ ...event, at: toIsoUtc(event.at) })),
       emails: emails.map(emailOf),
+      host: { userId: row.hostId, name: row.hostName },
+      reassignable:
+        row.eventKind === 'ROUND_ROBIN' &&
+        (row.status === 'CONFIRMED' || row.status === 'PENDING') &&
+        row.end > clock.now(),
     };
   }
 

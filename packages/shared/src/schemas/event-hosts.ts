@@ -2,15 +2,17 @@ import { z } from 'zod';
 
 /** Phase 13: how many hosts one event may have (the owner plus co-hosts). */
 export const EVENT_HOSTS_MAX = 20;
-/** Phase 13 M2: kinds the hosts endpoint sets (M3 adds ROUND_ROBIN). */
-export const HOST_MODES = ['ONE_ON_ONE', 'COLLECTIVE'] as const;
+/** Phase 13: kinds the hosts endpoint sets. */
+export const HOST_MODES = ['ONE_ON_ONE', 'COLLECTIVE', 'ROUND_ROBIN'] as const;
 export type HostMode = (typeof HOST_MODES)[number];
-/** A collective event needs at least two active hosts. */
+/** A collective or round-robin event needs at least two hosts. */
 export const COLLECTIVE_MIN_HOSTS = 2;
+/** Round-robin priority: 1 low · 2 medium · 3 high (only the highest free priority is used). */
+export const HOST_PRIORITIES = [1, 2, 3] as const;
 
 const hostEntrySchema = z.strictObject({
   userId: z.uuid(),
-  /** Round robin (M3): 1 high … 3 low. Ignored by collective events. */
+  /** Round robin (M3): 1 low · 2 medium · 3 high. Ignored by collective events. */
   priority: z.int().min(1).max(3).optional(),
   /** Round robin (M3): relative share. Ignored by collective events. */
   weight: z.int().min(1).max(1000).optional(),
@@ -18,7 +20,8 @@ const hostEntrySchema = z.strictObject({
 
 /**
  * `PUT /event-types/:id/hosts`. ONE_ON_ONE: the owner hosts alone (`hosts` must be empty).
- * COLLECTIVE: every listed host attends; the owner, if listed, is the organizer.
+ * COLLECTIVE: every listed host attends; the owner, if listed, is the organizer. ROUND_ROBIN: one
+ * listed host per booking, by priority, then weight, then who was booked least recently.
  */
 export const eventHostsUpdateSchema = z
   .strictObject({
@@ -37,7 +40,7 @@ export const eventHostsUpdateSchema = z
         message: 'A one-on-one event has no extra hosts',
       });
     }
-    if (value.kind === 'COLLECTIVE' && ids.length < COLLECTIVE_MIN_HOSTS) {
+    if (value.kind !== 'ONE_ON_ONE' && ids.length < COLLECTIVE_MIN_HOSTS) {
       ctx.addIssue({
         code: 'custom',
         path: ['hosts'],

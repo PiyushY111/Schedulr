@@ -88,10 +88,19 @@ export function createHostsRepository(prisma: Database) {
         .sort((a, b) => Number(b.role === 'OWNER') - Number(a.role === 'OWNER'));
     },
 
+    /** Phase 13 M3 "Reset fairness": round robin counts only bookings created from now on. */
+    async resetFairness(ownerId: string, eventTypeId: string, at: Date): Promise<boolean> {
+      const { count } = await prisma.eventType.updateMany({
+        where: { id: eventTypeId, ownerId, ...editable, kind: 'ROUND_ROBIN' },
+        data: { roundRobinSince: at },
+      });
+      return count > 0;
+    },
+
     /** Replaces every assignment and sets the kind, in one transaction. */
     async replace(
       eventTypeId: string,
-      kind: 'ONE_ON_ONE' | 'COLLECTIVE',
+      kind: 'ONE_ON_ONE' | 'COLLECTIVE' | 'ROUND_ROBIN',
       hosts: readonly NewAssignment[],
     ): Promise<void> {
       await prisma.$transaction([

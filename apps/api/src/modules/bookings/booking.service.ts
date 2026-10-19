@@ -63,13 +63,19 @@ import { groupJoinOf, joinGroupSession } from './group/join-session.service';
 import type { IdempotencyStore } from './idempotency';
 import { requestHashOf } from './idempotency';
 import { encryptLinks, newTokens } from './links';
+import { assignRoundRobinHost, retryingRoundRobin } from './round-robin/assign';
 import { newBookingUid } from './uid';
 
 export interface BookingServiceDeps {
   bookings: BookingRepository;
   availability: Pick<
     AvailabilityService,
-    'publicEventType' | 'check' | 'nextSlots' | 'busyAround' | 'eventTypeFor'
+    | 'publicEventType'
+    | 'check'
+    | 'nextSlots'
+    | 'busyAround'
+    | 'eventTypeFor'
+    | 'roundRobinCandidates'
   >;
   questions: { publicFor(eventTypeId: string): Promise<PublicQuestion[]> };
   /** Releases the booker's soft hold (never fails the booking). */
@@ -397,83 +403,101 @@ export function createBookingService(deps: BookingServiceDeps) {
         ? consumeHold
         : { source: 'SNIPPET', sourceId: snippet.id, optionRef: String(snippet.index) };
     try {
-      requested = await bookings.withHostLock(plan.lockIds, async (tx) => {
-        const now = deps.clock.now();
-        const consumed =
-          holdRef === undefined ? null : await tx.holds.findActive(eventType.ownerId, holdRef, now);
-        const checkSlot = () =>
-          availability.check(eventType, start, request.durationMin, {
+      // Phase 13 M3 (D5): a round-robin host who just got busy elsewhere is retried without.
+      requested = await retryingRoundRobin((excluded, assigned) =>
+        bookings.withHostLock(plan.lockIds, async (tx) => {
+          const now = deps.clock.now();
+          const consumed =
+            holdRef === undefined
+              ? null
+              : await tx.holds.findActive(eventType.ownerId, holdRef, now);
+          const context = {
             repository: tx.slots,
             google,
             ...(consumed === null ? {} : { excludeHoldId: consumed.id }),
             ...(link === null ? {} : { link: link.scope }),
-          });
-        const row = {
-          ...newBooking(
-            request,
-            { eventType, event, questions, location },
-            { uid, key: key.data, hash, tokens: [...tokens.rows, ...(approval?.rows ?? [])] },
-          ),
-          approvalExpiresAt,
-        };
-        // Phase 12: a group event adds an attendee to the slot's session (opening it if needed).
-        const joined =
-          seatLimit === null
-            ? null
-            : await joinGroupSession(
-                tx,
-                {
-                  eventTypeId: eventType.id,
-                  start,
-                  ...groupJoinOf(row, seatLimit),
-                  actor: 'invitee',
-                },
-                checkSlot,
-              );
-        let id = joined?.bookingId ?? '';
-        if (joined === null) {
-          const outcome = await checkSlot();
-          if (outcome !== 'ok') throw refusalFor(outcome);
-          // Phase 10 M3 (D2): a used or stale link still books, just without the link back.
-          const requestedFrom =
-            request.rescheduleRequestToken === undefined
+          };
+          const checkSlot = () =>
+            availability.check(eventType, start, request.durationMin, context);
+          const row = {
+            ...newBooking(
+              request,
+              { eventType, event, questions, location },
+              { uid, key: key.data, hash, tokens: [...tokens.rows, ...(approval?.rows ?? [])] },
+            ),
+            approvalExpiresAt,
+          };
+          // Phase 12: a group event adds an attendee to the slot's session (opening it if needed).
+          const joined =
+            seatLimit === null
               ? null
-              : await tx.consumeRescheduleRequest(
-                  hashToken(request.rescheduleRequestToken),
-                  eventType.id,
-                  now,
+              : await joinGroupSession(
+                  tx,
+                  {
+                    eventTypeId: eventType.id,
+                    start,
+                    ...groupJoinOf(row, seatLimit),
+                    actor: 'invitee',
+                  },
+                  checkSlot,
                 );
-          ({ id } = await tx.insert({
-            ...row,
-            rescheduleRequestedFromId: requestedFrom,
-            singleUseLinkId: link?.id ?? null,
-            shareSnippetId: snippet?.id ?? null,
-          }));
-        }
-        // Inserted first: the link's booking_id must reference an existing row. Losing the
-        // race here rolls the whole booking back.
-        if (link !== null && !(await tx.consumeLink(link.id, id, now)))
-          throw goneAfterRace(await tx.linkTimestamps(link.id), now);
-        if (consumed !== null) await tx.holds.release(eventType.ownerId, consumed.id, now);
-        if (snippet !== null) {
-          // One booking per snippet (D9); its other times are let go at once (D8).
-          if (!(await tx.consumeSnippet(snippet.id, id, now)))
-            throw snippetGoneAfterRace(await tx.snippetTimestamps(snippet.id), now);
-          await tx.holds.releaseBySource(eventType.ownerId, 'SNIPPET', snippet.id, now);
-        }
-        await announceBooking(tx, deps.cipher, {
-          bookingId: id,
-          hostId: plan.organizerId,
-          joined,
-          links: tokens.raw,
-          request:
-            approval === null || approvalExpiresAt === null
-              ? null
-              : { expiresAt: approvalExpiresAt, tokens: approval.raw },
-        });
-        if (approvalExpiresAt === null) return null;
-        return { bookingId: id, ...(joined === null ? {} : { attendeeId: joined.attendeeId }) };
-      });
+          let id = joined?.bookingId ?? '';
+          let hostId = plan.organizerId;
+          if (joined === null) {
+            const outcome = await checkSlot();
+            if (outcome !== 'ok') throw refusalFor(outcome);
+            if (eventType.kind === 'ROUND_ROBIN') {
+              hostId = await assignRoundRobinHost(tx, {
+                eventTypeId: eventType.id,
+                now,
+                excluded,
+                candidates: () =>
+                  availability.roundRobinCandidates(eventType, start, request.durationMin, context),
+              });
+              assigned.id = hostId;
+            }
+            // Phase 10 M3 (D2): a used or stale link still books, just without the link back.
+            const requestedFrom =
+              request.rescheduleRequestToken === undefined
+                ? null
+                : await tx.consumeRescheduleRequest(
+                    hashToken(request.rescheduleRequestToken),
+                    eventType.id,
+                    now,
+                  );
+            ({ id } = await tx.insert({
+              ...row,
+              hostId,
+              rescheduleRequestedFromId: requestedFrom,
+              singleUseLinkId: link?.id ?? null,
+              shareSnippetId: snippet?.id ?? null,
+            }));
+          }
+          // Inserted first: the link's booking_id must reference an existing row. Losing the
+          // race here rolls the whole booking back.
+          if (link !== null && !(await tx.consumeLink(link.id, id, now)))
+            throw goneAfterRace(await tx.linkTimestamps(link.id), now);
+          if (consumed !== null) await tx.holds.release(eventType.ownerId, consumed.id, now);
+          if (snippet !== null) {
+            // One booking per snippet (D9); its other times are let go at once (D8).
+            if (!(await tx.consumeSnippet(snippet.id, id, now)))
+              throw snippetGoneAfterRace(await tx.snippetTimestamps(snippet.id), now);
+            await tx.holds.releaseBySource(eventType.ownerId, 'SNIPPET', snippet.id, now);
+          }
+          await announceBooking(tx, deps.cipher, {
+            bookingId: id,
+            hostId,
+            joined,
+            links: tokens.raw,
+            request:
+              approval === null || approvalExpiresAt === null
+                ? null
+                : { expiresAt: approvalExpiresAt, tokens: approval.raw },
+          });
+          if (approvalExpiresAt === null) return null;
+          return { bookingId: id, ...(joined === null ? {} : { attendeeId: joined.attendeeId }) };
+        }),
+      );
     } catch (error) {
       if (error instanceof SeatsFullError)
         throw seatsFull(await alternatives(eventType, start, request.durationMin, link));
@@ -691,50 +715,83 @@ export function createBookingService(deps: BookingServiceDeps) {
       const plan = hostPlanOf(eventType);
       try {
         const google = await availability.busyAround(eventType, start, request.durationMin);
-        await bookings.withHostLock(plan.lockIds, async (tx) => {
-          // "Book anyway" skips the checks; the database still refuses another booking's time.
-          const checkSlot = async (): Promise<SlotCheck> => {
-            if (override) return 'ok';
-            const outcome = await availability.check(eventType, start, request.durationMin, {
-              repository: tx.slots,
-              google,
-            });
-            if (outcome !== 'ok') throw ownerOverridable(outcome);
-            return outcome;
-          };
-          const row = newBooking(
-            request,
-            { eventType, event, questions, location },
-            { uid, key: key.data, hash, tokens: tokens.rows },
-          );
-          const seatLimit = eventType.settings.seatLimit;
-          if (seatLimit !== null) {
-            // Phase 12: the owner adds someone to the group session at that time.
-            const joined = await joinGroupSession(
-              tx,
-              { eventTypeId: eventType.id, start, ...groupJoinOf(row, seatLimit), actor: 'owner' },
-              checkSlot,
+        await retryingRoundRobin((excluded, assigned) =>
+          bookings.withHostLock(plan.lockIds, async (tx) => {
+            const context = { repository: tx.slots, google };
+            // "Book anyway" skips the checks; the database still refuses another booking's time.
+            const checkSlot = async (): Promise<SlotCheck> => {
+              if (override) return 'ok';
+              const outcome = await availability.check(
+                eventType,
+                start,
+                request.durationMin,
+                context,
+              );
+              if (outcome !== 'ok') throw ownerOverridable(outcome);
+              return outcome;
+            };
+            const row = newBooking(
+              request,
+              { eventType, event, questions, location },
+              { uid, key: key.data, hash, tokens: tokens.rows },
             );
-            const links = encryptLinks(deps.cipher, joined.bookingId, tokens.raw);
-            const base = { bookingId: joined.bookingId, hostId: ownerId, version: joined.version };
-            await (joined.opened
-              ? tx.outbox('booking.created', { ...base, links })
-              : tx.outbox('booking.attendee-added', {
-                  ...base,
-                  attendeeId: joined.attendeeId,
-                  links,
-                }));
-            return;
-          }
-          await checkSlot();
-          const { id } = await tx.insert(row);
-          await tx.outbox('booking.created', {
-            bookingId: id,
-            hostId: plan.organizerId,
-            version: 1,
-            links: encryptLinks(deps.cipher, id, tokens.raw),
-          });
-        });
+            const seatLimit = eventType.settings.seatLimit;
+            if (seatLimit !== null) {
+              // Phase 12: the owner adds someone to the group session at that time.
+              const joined = await joinGroupSession(
+                tx,
+                {
+                  eventTypeId: eventType.id,
+                  start,
+                  ...groupJoinOf(row, seatLimit),
+                  actor: 'owner',
+                },
+                checkSlot,
+              );
+              const links = encryptLinks(deps.cipher, joined.bookingId, tokens.raw);
+              const base = {
+                bookingId: joined.bookingId,
+                hostId: ownerId,
+                version: joined.version,
+              };
+              await (joined.opened
+                ? tx.outbox('booking.created', { ...base, links })
+                : tx.outbox('booking.attendee-added', {
+                    ...base,
+                    attendeeId: joined.attendeeId,
+                    links,
+                  }));
+              return;
+            }
+            await checkSlot();
+            let hostId = plan.organizerId;
+            if (eventType.kind === 'ROUND_ROBIN') {
+              // Phase 13 M3: "Book anyway" may give it to any host (the constraint still guards).
+              hostId = await assignRoundRobinHost(tx, {
+                eventTypeId: eventType.id,
+                now: deps.clock.now(),
+                excluded,
+                candidates: () =>
+                  override
+                    ? Promise.resolve(eventType.hosts)
+                    : availability.roundRobinCandidates(
+                        eventType,
+                        start,
+                        request.durationMin,
+                        context,
+                      ),
+              });
+              assigned.id = hostId;
+            }
+            const { id } = await tx.insert({ ...row, hostId });
+            await tx.outbox('booking.created', {
+              bookingId: id,
+              hostId,
+              version: 1,
+              links: encryptLinks(deps.cipher, id, tokens.raw),
+            });
+          }),
+        );
       } catch (error) {
         if (error instanceof SeatsFullError)
           throw seatsFull(await alternatives(eventType, start, request.durationMin));

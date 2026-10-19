@@ -31,6 +31,7 @@ import { createOwnerBookingsController } from './modules/bookings/owner.controll
 import { ownerBookingRoutes } from './modules/bookings/owner.routes';
 import { createPublicBookingsController } from './modules/bookings/public.controller';
 import { publicBookingRoutes } from './modules/bookings/public.routes';
+import { reassignRoutes, teamBookingsRoutes } from './modules/bookings/round-robin/reassign.routes';
 import { cspReportRoutes } from './modules/csp-reports/routes';
 import { createUnsubscribeController } from './modules/email/unsubscribe.controller';
 import { unsubscribeRoutes } from './modules/email/unsubscribe.routes';
@@ -370,6 +371,13 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
     ),
     coHostReadsBookings,
   );
+  // Phase 13 M3: owner only (a POST, so the co-host read exception never applies).
+  mount(
+    owner,
+    '/bookings',
+    reassignRoutes(services.reassign, services.ownerBookings),
+    coHostReadsBookings,
+  );
   mount(
     owner,
     '/integrations',
@@ -391,6 +399,7 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
     teamRoutes(createTeamController(services.team), limits.ownerTeamInviteUser),
     requireOwner,
   );
+  mount(owner, '/team', teamBookingsRoutes(services.reassign), requireOwner);
   mount(owner, '/', profileRoutes(services.profile, limits.ownerUsernameCheckIp, views));
   mount(router, '/', owner);
   return router;

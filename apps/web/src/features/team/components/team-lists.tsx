@@ -18,14 +18,77 @@ import {
 
 import { formErrorMessage } from '../../../lib/form-errors.ts';
 import { fromIsoUtc } from '../../../lib/time.ts';
-import { useRemoveCoHost, useResendInvite, useRevokeInvite } from '../api.ts';
+import {
+  fetchMemberBookings,
+  useReassignAll,
+  useRemoveCoHost,
+  useResendInvite,
+  useRevokeInvite,
+} from '../api.ts';
+import type { HostedBooking } from '../api.ts';
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 const formatDate = (iso: string) => dateFormat.format(fromIsoUtc(iso));
 
+/** Phase 13 M3: what a removed co-host still hosts, and "Reassign all" for round robin. */
+function LeftBehind({
+  member,
+  bookings,
+  onDone,
+}: {
+  member: TeamMember;
+  bookings: HostedBooking[];
+  onDone: () => void;
+}) {
+  const reassignAll = useReassignAll();
+  const roundRobin = bookings.filter((booking) => booking.roundRobin).length;
+  return (
+    <section
+      aria-label={`Upcoming bookings of ${member.name}`}
+      className="mt-4 space-y-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm"
+    >
+      <p>
+        {`${member.name} still hosts ${String(bookings.length)} upcoming booking${bookings.length === 1 ? '' : 's'}.`}
+        {roundRobin < bookings.length &&
+          ' Bookings that are not round robin need you: open them in Bookings.'}
+      </p>
+      <ul className="list-disc pl-5">
+        {bookings.map((booking) => (
+          <li key={booking.uid}>
+            {booking.title} · {formatDate(booking.start)}
+          </li>
+        ))}
+      </ul>
+      {roundRobin > 0 && (
+        <Button
+          type="button"
+          size="sm"
+          disabled={reassignAll.isPending}
+          onClick={() => {
+            reassignAll.mutate(member.id, {
+              onSuccess: ({ reassigned, failed }) => {
+                toast.success(
+                  `Reassigned ${String(reassigned.length)}${failed.length > 0 ? `; ${String(failed.length)} had no free host` : ''}`,
+                );
+                onDone();
+              },
+              onError: (error) => toast.error(formErrorMessage(error)),
+            });
+          }}
+        >
+          Reassign all
+        </Button>
+      )}
+    </section>
+  );
+}
+
 export function MembersList({ members }: { members: TeamMember[] }) {
   const remove = useRemoveCoHost();
   const [removing, setRemoving] = React.useState<TeamMember | undefined>();
+  const [leftBehind, setLeftBehind] = React.useState<
+    { member: TeamMember; bookings: HostedBooking[] } | undefined
+  >();
 
   return (
     <>
@@ -78,8 +141,17 @@ export function MembersList({ members }: { members: TeamMember[] }) {
             <AlertDialogAction
               onClick={() => {
                 if (removing === undefined) return;
-                remove.mutate(removing.id, {
-                  onSuccess: () => toast.success(`${removing.name} was removed`),
+                const member = removing;
+                remove.mutate(member.id, {
+                  onSuccess: () => {
+                    toast.success(`${member.name} was removed`);
+                    // Best effort: the list is a convenience; the bookings page has them too.
+                    void fetchMemberBookings(member.id)
+                      .then((bookings) => {
+                        if (bookings.length > 0) setLeftBehind({ member, bookings });
+                      })
+                      .catch(() => undefined);
+                  },
                   onError: (error) => toast.error(formErrorMessage(error)),
                 });
               }}
@@ -89,6 +161,15 @@ export function MembersList({ members }: { members: TeamMember[] }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      {leftBehind !== undefined && (
+        <LeftBehind
+          member={leftBehind.member}
+          bookings={leftBehind.bookings}
+          onDone={() => {
+            setLeftBehind(undefined);
+          }}
+        />
+      )}
     </>
   );
 }

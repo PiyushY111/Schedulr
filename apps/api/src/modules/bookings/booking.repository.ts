@@ -3,6 +3,7 @@ import type {
   BookingEventType as HistoryType,
   BookingTokenPurpose,
   DecidedRequest,
+  EventKind,
   Prisma,
   RequestOutcome,
   RequestTarget,
@@ -27,6 +28,8 @@ import { createGroupTx } from './group/group.repository';
 import type { GroupTx } from './group/group.repository';
 import { snapshotOf } from './location-snapshot';
 import type { LocationSnapshot } from './location-snapshot';
+import type { RoundRobinTx } from './round-robin/round-robin.repository';
+import { createRoundRobinTx } from './round-robin/round-robin.repository';
 import type { NewTokenRow } from './token-rows';
 
 export { locationSnapshotSchema, snapshotOf } from './location-snapshot';
@@ -112,6 +115,8 @@ export interface BookingTx {
   slots: SlotsRepository;
   /** Phase 12: group sessions and their attendees. */
   group: GroupTx;
+  /** Phase 13 M3: round-robin assignment (locks, fairness counts, reassignment). */
+  roundRobin: RoundRobinTx;
   /** Phase 12 M2: the one conditional transition of a request (see `decideRequest`). */
   decideRequest(
     target: RequestTarget,
@@ -259,6 +264,8 @@ export interface BookingRecord {
   hostId: string;
   /** Phase 13 M2: every host, the organizer included (their cached slots change with it). */
   hostIds: string[];
+  /** Phase 13 M3: round-robin bookings can be reassigned. */
+  eventKind: EventKind;
   hostName: string;
   /** For the invitee's reschedule page (slots of the same event). */
   username: string;
@@ -370,7 +377,7 @@ export const recordSelect = {
   approvalExpiresAt: true,
   host: { select: { name: true } },
   // The public page is the event owner's (a collective booking's organizer may be a co-host).
-  eventType: { select: { slug: true, owner: { select: { username: true } } } },
+  eventType: { select: { slug: true, kind: true, owner: { select: { username: true } } } },
   hosts: { select: { userId: true } },
   attendees: {
     select: {
@@ -407,6 +414,7 @@ export const toRecord = (row: RecordRow): BookingRecord => ({
   eventTypeId: row.eventTypeId,
   hostId: row.hostId,
   hostIds: row.hosts.map((host) => host.userId),
+  eventKind: row.eventType.kind,
   hostName: row.host.name,
   username: row.eventType.owner.username,
   eventSlug: row.eventType.slug,
@@ -625,6 +633,7 @@ function bookingTx(tx: Prisma.TransactionClient): BookingTx {
     slots: createSlotsRepository(tx),
     holds: createDurableHoldStore(tx),
     group: createGroupTx(tx),
+    roundRobin: createRoundRobinTx(tx),
     decideRequest: (target, outcome, { now, by, reason }) =>
       decideRequest(tx, target, outcome, { now: toDbInstant(now), by, reason }),
     async requestState({ bookingId, attendeeId }) {

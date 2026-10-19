@@ -126,10 +126,19 @@ export function senderOf(view: EffectsView, forOwner: boolean, senderName: strin
 }
 
 /** Each recipient's emails dedupe apart; Phase 12 group emails are keyed by the attendee. */
-function audienceKeyOf({ audience, to, attendeeId }: BookingEmailPayload): DedupeAudience {
+function audienceKeyOf({
+  audience,
+  to,
+  attendeeId,
+  hostUserId,
+  kind,
+}: BookingEmailPayload): DedupeAudience {
   if (audience === 'guest') return `guest:${to.toLowerCase()}`;
   if (audience === 'attendee') return `attendee:${attendeeId ?? to.toLowerCase()}`;
   if (audience === 'owner' && attendeeId !== undefined) return `owner:${attendeeId}`;
+  // Phase 13: a co-host's own copy; each host of a reassignment (old and new) by address.
+  if (audience === 'owner' && hostUserId !== undefined) return `owner:h${hostUserId}`;
+  if (audience === 'owner' && kind === 'reassigned') return `owner:${to.toLowerCase()}`;
   return audience;
 }
 
@@ -273,6 +282,32 @@ export function bookingEmailInput({
           rebookUrl: `${settings.webUrl}/${view.hostUsername}/${view.eventSlug}`,
         },
       };
+    case 'reassigned':
+      // The view's host is the new one: they get the confirmation; the old host, "moved to …".
+      return payload.to.toLowerCase() === view.hostEmail.toLowerCase()
+        ? {
+            ...envelope,
+            template: 'booking.confirmed.owner',
+            dedupeKey: bookingDedupeKey.reassigned(view.id, sequence, audienceKey),
+            data: {
+              ...meeting,
+              bookingUrl: owner.bookingUrl,
+              inviteeEmail: owner.inviteeEmail,
+              answers: answersOf(view),
+            },
+          }
+        : {
+            ...envelope,
+            to: { email: payload.to },
+            calendar: undefined,
+            template: 'booking.host-changed',
+            dedupeKey: bookingDedupeKey.reassigned(view.id, sequence, audienceKey),
+            data: {
+              ...meeting,
+              ...owner,
+              previousHostName: payload.previousHostName ?? payload.to,
+            },
+          };
     case 'details-updated':
       return {
         ...envelope,

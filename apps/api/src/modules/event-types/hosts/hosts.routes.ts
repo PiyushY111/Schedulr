@@ -18,5 +18,10 @@ export function eventHostsRoutes(hosts: HostsService): Router {
     const body = req.valid.body as EventHostsUpdate;
     res.json(apiSuccess({ hosts: await hosts.replace(authOf(req).userId, idParam(req), body) }));
   });
+  // Phase 13 M3: round robin counts only bookings from now on (404 for other kinds).
+  router.post('/:id/hosts/reset-fairness', async (req, res) => {
+    await hosts.resetFairness(authOf(req).userId, idParam(req));
+    res.status(204).end();
+  });
   return router;
 }

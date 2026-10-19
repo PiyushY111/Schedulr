@@ -251,6 +251,8 @@ model EventType {
   durations       Int[]
   defaultDuration Int             @map("default_duration")
   kind            EventKind       @default(ONE_ON_ONE)
+  /// Phase 13 M3: "Reset fairness" — round-robin counts only bookings created after this.
+  roundRobinSince DateTime?       @map("round_robin_since") @db.Timestamptz(3)
   visibility      EventVisibility @default(PUBLIC)
   color           String          @default("#2563eb") @db.Char(7)
   /// Phase 5 (conferencing); not editable before then.
@@ -599,6 +601,8 @@ enum BookingEventType {
   APPROVED
   DECLINED
   EXPIRED
+  /// Phase 13 M3: a round-robin booking moved to another host (detail: { from, to }).
+  REASSIGNED
 
   @@map("booking_event_type")
 }
@@ -725,6 +729,8 @@ model Booking {
   @@index([singleUseLinkId])
   @@index([pollId])
   @@index([shareSnippetId])
+  /// Phase 13 M3: round-robin fairness counts (an event's bookings per organizer).
+  @@index([eventTypeId, hostId, createdAt])
   @@map("bookings")
 }
 
@@ -788,7 +794,7 @@ model VacationPeriod {
 model HostAssignment {
   eventTypeId    String    @map("event_type_id") @db.Uuid
   userId         String    @map("user_id") @db.Uuid
-  /// 1 (high) … 3 (low); M3 tries higher priorities first.
+  /// 1 low · 2 medium · 3 high; round robin only considers the highest priority that is free.
   priority       Int       @default(2)
   /// Relative share of round-robin bookings (M3).
   weight         Int       @default(100)

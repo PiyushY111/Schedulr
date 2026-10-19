@@ -2,6 +2,7 @@ import {
   addDays,
   checkBookingRules,
   computeCollectiveSlots,
+  computeRoundRobinSlots,
   computeSlots,
   fromDbInstant,
   DAY_MS,
@@ -18,6 +19,7 @@ import {
 import type {
   EngineInput,
   EpochMs,
+  RoundRobinHost,
   GlobalRulesContext,
   Interval,
   RuleViolation,
@@ -322,62 +324,105 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
     return full;
   }
 
+  /** Every host's input with their id, the organizer first, and the event's kind. */
+  interface HostInputs {
+    kind: SlotEventType['kind'];
+    hosts: RoundRobinHost[];
+  }
+
   /**
-   * Every host's input, the organizer first (Phase 13 M2: one for a one-host event). Null when
-   * nothing can be offered: a host without a schedule, a collective event without hosts, or a
-   * collective host whose busy time is unknown (fail closed: never offer a time someone may not
-   * have).
+   * Every host's input, the organizer first (Phase 13: one for a one-host event). Null when
+   * nothing can be offered: no hosts, a host without a schedule, or (collective) a host whose busy
+   * time is unknown (fail closed: never offer a time someone may not have). Round robin drops
+   * just that host (logged): the others can still take the booking.
    */
   async function buildInputs(
     eventType: SlotEventType,
     requested: Interval,
     duration: number,
     ignore: RunIgnore = {},
-  ): Promise<EngineInput[] | null> {
+  ): Promise<HostInputs | null> {
     const bounds = ignore.link?.bounds ?? null;
     const range = bounds === null ? requested : intersect(requested, bounds);
     if (range.end <= range.start || eventType.hosts.length === 0) return null;
     const collective = eventType.kind === 'COLLECTIVE';
-    try {
-      const inputs = await Promise.all(
-        eventType.hosts.map((hostId, index) =>
-          buildHostInput(eventType, hostId, range, duration, ignore, {
-            organizer: index === 0,
-            collective,
-          }),
-        ),
-      );
-      return inputs.every((input) => input !== null) ? inputs : null;
-    } catch (error) {
-      if (!(error instanceof BusyUnknownError)) throw error;
+    const roundRobin = eventType.kind === 'ROUND_ROBIN';
+    const unknown = (error: BusyUnknownError) => {
       deps.logger?.warn(
         { eventTypeId: eventType.id, hostId: error.userId, reason: error.reason },
-        'A collective host has unknown busy time; hiding the event slots',
+        roundRobin
+          ? 'A round-robin host has unknown busy time; leaving them out'
+          : 'A collective host has unknown busy time; hiding the event slots',
       );
-      return null;
+    };
+    const one = async (hostId: string, index: number) => {
+      try {
+        const input = await buildHostInput(eventType, hostId, range, duration, ignore, {
+          organizer: index === 0,
+          collective: collective || roundRobin,
+        });
+        return input === null ? null : { hostId, input };
+      } catch (error) {
+        if (!(error instanceof BusyUnknownError)) throw error;
+        unknown(error);
+        if (roundRobin) return null;
+        throw error;
+      }
+    };
+    try {
+      const built = await Promise.all(eventType.hosts.map(one));
+      const hosts = built.filter((host) => host !== null);
+      if (hosts.length === 0 || (!roundRobin && hosts.length !== built.length)) return null;
+      return { kind: eventType.kind, hosts };
+    } catch (error) {
+      if (error instanceof BusyUnknownError) return null;
+      throw error;
     }
   }
 
-  /** One host: the Phase 4 engine; several: the intersection (Phase 13 M2). */
-  const slotsOf = (inputs: readonly EngineInput[]): Slot[] => {
-    const [only] = inputs;
-    return inputs.length === 1 && only !== undefined
-      ? computeSlots(only)
-      : computeCollectiveSlots({ hosts: inputs });
+  /**
+   * One host: the Phase 4 engine; several: the intersection (collective, M2) or the union with
+   * who can take each slot (round robin, M3).
+   */
+  const slotsOf = ({ kind, hosts }: HostInputs): Slot[] => {
+    const [only] = hosts;
+    if (hosts.length === 1 && only !== undefined) return computeSlots(only.input);
+    if (kind === 'ROUND_ROBIN') {
+      return computeRoundRobinSlots({ hosts }).map(({ hostIds: _hostIds, ...slot }) => slot);
+    }
+    return computeCollectiveSlots({ hosts: hosts.map((host) => host.input) });
   };
 
-  const withoutRules = (inputs: readonly EngineInput[]) =>
-    inputs.map((input) => ({ ...input, globalRules: undefined }));
+  const withoutRules = (built: HostInputs): HostInputs => ({
+    ...built,
+    hosts: built.hosts.map((host) => ({
+      ...host,
+      input: { ...host.input, globalRules: undefined },
+    })),
+  });
 
   /** The first owner-wide rule of any host that refuses `candidate`. */
-  function ruleRefusing(inputs: readonly EngineInput[], candidate: Interval): RuleViolation | null {
-    for (const input of inputs) {
+  function ruleRefusing(built: HostInputs, candidate: Interval): RuleViolation | null {
+    for (const { input } of built.hosts) {
       if (input.globalRules === undefined) continue;
       const rule = checkBookingRules(candidate, input.globalRules);
       if (rule !== null) return rule;
     }
     return null;
   }
+
+  /** A booking transaction's check context, as `buildInputs` takes it. */
+  const usingOf = (context: CheckContext): RunIgnore => ({
+    bookingId: context.excludeBookingId,
+    holdIds: [
+      ...(context.excludeHoldId === undefined ? [] : [context.excludeHoldId]),
+      ...(context.excludeHoldIds ?? []),
+    ],
+    link: context.link,
+    repository: context.repository,
+    google: context.google,
+    rules: context.overrideRules === true,
+  });
 
   async function run(
     eventType: SlotEventType,
@@ -426,7 +471,7 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
     const inputs = await buildInputs(eventType, queryRange(query), duration);
     if (inputs === null) return { timeZone: query.tz, duration, days: [], unavailable: [] };
     const days = toDays(slotsOf(inputs), query.tz);
-    if (inputs.every((input) => input.globalRules === undefined))
+    if (inputs.hosts.every(({ input }) => input.globalRules === undefined))
       return { timeZone: query.tz, duration, days, unavailable: [] };
     const offered = new Set(days.map((day) => day.date));
     const unruled = groupByLocalDate(slotsOf(withoutRules(inputs)), query.tz);
@@ -471,7 +516,9 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
         to: query.to,
         variant: link === undefined ? undefined : `link:${link.id}`,
       },
-      eventType.kind === 'COLLECTIVE' ? eventType.hosts : undefined,
+      eventType.kind === 'COLLECTIVE' || eventType.kind === 'ROUND_ROBIN'
+        ? eventType.hosts
+        : undefined,
     );
     if (lookup?.value) return { result: lookup.value, cache: 'HIT' as const, ownerId };
     const result = await compute(eventType, query, duration, link);
@@ -552,22 +599,12 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
       duration: number,
       context: CheckContext = {},
     ): Promise<SlotCheck> {
-      const using = {
-        bookingId: context.excludeBookingId,
-        holdIds: [
-          ...(context.excludeHoldId === undefined ? [] : [context.excludeHoldId]),
-          ...(context.excludeHoldIds ?? []),
-        ],
-        link: context.link,
-        repository: context.repository,
-        google: context.google,
-        rules: context.overrideRules === true,
-      };
+      const using = usingOf(context);
       const inputs = await buildInputs(eventType, aroundRange(start, duration), duration, using);
       if (inputs === null) return 'unavailable';
       if (offers(slotsOf(inputs), start)) return 'ok';
       // Offered without the owner-wide stage: a rule (or vacation / pause) of some host refuses it.
-      if (inputs.some((input) => input.globalRules !== undefined)) {
+      if (inputs.hosts.some(({ input }) => input.globalRules !== undefined)) {
         if (offers(slotsOf(withoutRules(inputs)), start)) {
           const rule = ruleRefusing(inputs, { start, end: start + duration * MINUTE_MS });
           if (rule !== null) return { rule };
@@ -590,6 +627,29 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
     },
 
     /**
+     * Phase 13 M3: who of a round-robin event's hosts can take `start` right now (free, within
+     * their own rules and the event's), read like `check` (inside the booking transaction).
+     * Empty for other kinds, or when nobody can.
+     */
+    async roundRobinCandidates(
+      eventType: SlotEventType,
+      start: EpochMs,
+      duration: number,
+      context: CheckContext = {},
+    ): Promise<string[]> {
+      if (eventType.kind !== 'ROUND_ROBIN') return [];
+      const built = await buildInputs(
+        eventType,
+        aroundRange(start, duration),
+        duration,
+        usingOf(context),
+      );
+      if (built === null) return [];
+      const slot = computeRoundRobinSlots(built).find((candidate) => candidate.start === start);
+      return slot?.hostIds ?? [];
+    },
+
+    /**
      * Google busy time around `start`, read *before* a booking transaction: inside it every read
      * goes through the transaction, so waiting transactions can never starve the pool.
      */
@@ -599,7 +659,8 @@ export function createAvailabilityService(deps: AvailabilityServiceDeps) {
       duration: number,
     ): Promise<HostBusy> {
       const range = { start: start - DAY_MS, end: start + duration * MINUTE_MS + DAY_MS };
-      const failClosed = eventType.kind === 'COLLECTIVE';
+      // Multi-host: an unknown host is null (collective hides the slot; round robin skips them).
+      const failClosed = eventType.kind === 'COLLECTIVE' || eventType.kind === 'ROUND_ROBIN';
       const entries = await Promise.all(
         eventType.hosts.map(async (hostId) => {
           try {

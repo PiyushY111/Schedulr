@@ -64,6 +64,33 @@ describe('event editor: Hosts tab (Phase 13 M2)', () => {
     });
   });
 
+  it('saves round robin with each host priority and weight (Phase 13 M3)', async () => {
+    const saved = serve({ kind: 'ONE_ON_ONE', hosts: [] }, TEAM);
+    const { user } = renderRoute(`/app/event-types/${eventType.id}?tab=hosts`);
+
+    await user.click(await screen.findByRole('radio', { name: /Round robin/ }));
+    const hosts = screen.getByRole('group', { name: 'Hosts' });
+    await user.click(within(hosts).getByRole('checkbox', { name: /Jane Doe/ }));
+    await user.click(within(hosts).getByRole('checkbox', { name: /Sam Lee/ }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Priority of Sam Lee' }), 'High');
+    const weight = screen.getByRole('spinbutton', { name: 'Weight of Jane Doe' });
+    await user.clear(weight);
+    await user.type(weight, '50');
+    await user.click(screen.getByRole('button', { name: 'Save hosts' }));
+
+    await waitFor(() => {
+      expect(saved).toEqual([
+        {
+          kind: 'ROUND_ROBIN',
+          hosts: [
+            { userId: owner.id, priority: 2, weight: 50 },
+            { userId: coHost.id, priority: 3, weight: 100 },
+          ],
+        },
+      ]);
+    });
+  });
+
   it('asks the owner to invite co-hosts first when the team is just them', async () => {
     serve({ kind: 'ONE_ON_ONE', hosts: [] }, { members: [member(owner)], invites: [] });
 

@@ -114,6 +114,15 @@ export const bookingCancelledSchema = z.discriminatedUnion('audience', [
   meeting({ ...ownerFields, ...cancelFields }),
 ]);
 
+/**
+ * Phase 13 M3: to the host a round-robin booking was taken from. `hostName` is the new host;
+ * `previousHostName` is the reader.
+ */
+export const bookingHostChangedSchema = meeting({
+  ...ownerFields,
+  previousHostName: nameSchema,
+});
+
 const reminderFields = {
   /** `in 1 hour` (see describeLeadTime). */
   relative: z.string().min(1).max(40),
@@ -323,6 +332,7 @@ export type BookingConfirmedInviteeData = z.output<typeof bookingConfirmedInvite
 export type BookingConfirmedOwnerData = z.output<typeof bookingConfirmedOwnerSchema>;
 export type BookingRescheduledData = z.output<typeof bookingRescheduledSchema>;
 export type BookingCancelledData = z.output<typeof bookingCancelledSchema>;
+export type BookingHostChangedData = z.output<typeof bookingHostChangedSchema>;
 export type BookingNeedsAttentionData = z.output<typeof bookingNeedsAttentionSchema>;
 export type BookingReminderData = z.output<typeof bookingReminderSchema>;
 export type BookingFollowUpData = z.output<typeof bookingFollowUpSchema>;

@@ -243,3 +243,49 @@ describe('requests (Phase 12 M2)', () => {
     });
   });
 });
+
+describe('bookingEmailInput (Phase 13)', () => {
+  const input = (overrides: Partial<Parameters<typeof bookingEmailInput>[0]['payload']>) =>
+    bookingEmailInput({
+      payload: { ...payload, kind: 'confirmation', audience: 'owner', ...overrides },
+      view,
+      manageUrl: null,
+      rescheduleToken: null,
+      calendar,
+      settings,
+    });
+
+  it('gives a collective co-host their own dedupe key (never the organizer copy)', () => {
+    const organizer = input({ to: 'jane@example.com' });
+    const coHost = input({
+      to: 'kim@example.com',
+      hostUserId: '33333333-3333-4333-8333-333333333333',
+    });
+
+    expect(organizer.dedupeKey).toBe(`booking:${BOOKING}:confirmed:owner`);
+    expect(coHost.dedupeKey).toBe(
+      `booking:${BOOKING}:confirmed:owner:h33333333-3333-4333-8333-333333333333`,
+    );
+  });
+
+  it('a reassignment: the new host gets the confirmation, the old host "moved to"', () => {
+    const toNew = input({ kind: 'reassigned', to: 'jane@example.com' });
+    const toOld = input({
+      kind: 'reassigned',
+      to: 'old@example.com',
+      previousHostName: 'Old Host',
+    });
+
+    expect(toNew).toMatchObject({
+      template: 'booking.confirmed.owner',
+      dedupeKey: `booking:${BOOKING}:reassigned:${String(view.icsSequence)}:owner:jane@example.com`,
+    });
+    expect(toOld).toMatchObject({
+      template: 'booking.host-changed',
+      to: { email: 'old@example.com' },
+      calendar: undefined,
+      data: { hostName: 'Jane', previousHostName: 'Old Host', audience: 'owner' },
+    });
+    expect(toOld.dedupeKey).not.toBe(toNew.dedupeKey);
+  });
+});
