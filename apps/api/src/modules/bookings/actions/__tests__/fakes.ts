@@ -67,6 +67,7 @@ export function fakeTx(current: BookingRecord | null): FakeTx {
     holds: undefined as never,
     group: undefined as never,
     roundRobin: undefined as never,
+    linkRoutingSubmission: vi.fn(() => Promise.resolve(false)),
     decideRequest: vi.fn(),
     requestState: vi.fn(),
     revokeOwnTokens: vi.fn(() => Promise.resolve()),

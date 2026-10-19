@@ -94,6 +94,11 @@ export function bookingRequestSchemaFor(input: BookingRequestInput) {
     holdId: z.uuid('Send the hold id you were given').optional(),
     /** Phase 10 M3 (D2): booked from the owner's "please pick a new time" email. */
     rescheduleRequestToken: z.string().min(20).max(100).optional(),
+    /**
+     * Phase 13 M4: the opaque `rs` token of a routed booking link. Any string is accepted: an
+     * unknown or tampered one links nothing, it never refuses the booking.
+     */
+    routingToken: z.string().max(200).optional(),
     form: buildBookingSchema(input),
   });
 }

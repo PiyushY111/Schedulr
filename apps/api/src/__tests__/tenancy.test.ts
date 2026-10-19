@@ -54,6 +54,16 @@ const BODIES: Record<string, object> = {
   'patch /bookings/:uid/notes': { ownerNotes: 'Taken over' },
   'post /bookings/:uid/cancel': { reason: 'Taken over' },
   'patch /integrations/calendars/:id': { checkConflicts: false },
+  'patch /routing-forms/:id': { title: 'Taken over' },
+  'put /routing-forms/:id/fields': { fields: [] },
+  'post /routing-forms/:id/rules': {
+    match: 'all',
+    conditions: [{ fieldId: 'topic', operator: 'is_empty' }],
+    target: { type: 'message', text: 'Taken over' },
+  },
+  'patch /routing-forms/:id/rules/:ruleId': { match: 'any' },
+  'put /routing-forms/:id/rules/order': { ids: [] },
+  'post /routing-forms/:id/test': { answers: {} },
 };
 
 let prisma: PrismaClient;
@@ -108,6 +118,23 @@ async function seedAccountA(): Promise<Owned> {
   const calendar = await createCalendar(prisma, connection);
   const session = await prisma.session.findFirstOrThrow({ where: { userId: ownerId } });
   const coHost = await createCoHost(prisma, ownerId);
+  const routingForm = await prisma.routingForm.create({
+    data: {
+      ownerId,
+      slug: 'alice-routing',
+      title: 'Alice routing form',
+      fields: [{ id: 'topic', label: 'Topic', type: 'SHORT_TEXT', required: false }],
+      fallbackTarget: { type: 'message', text: 'Alice fallback' },
+    },
+  });
+  const routingRule = await prisma.routingRule.create({
+    data: {
+      formId: routingForm.id,
+      position: 0,
+      conditions: [{ fieldId: 'topic', operator: 'is_empty', negate: false }],
+      target: { type: 'message', text: 'Alice rule' },
+    },
+  });
   const invite = await prisma.teamInvite.create({
     data: {
       ownerId,
@@ -135,6 +162,8 @@ async function seedAccountA(): Promise<Owned> {
       '/integrations/calendars/:id': calendar.id,
       '/team/invites/:id': invite.id,
       '/team/members/:id': coHost.user.id,
+      '/routing-forms/:id': routingForm.id,
+      ':ruleId': routingRule.id,
     },
     secrets: [
       eventType.id,
@@ -148,6 +177,8 @@ async function seedAccountA(): Promise<Owned> {
       snippet.id,
       connection.id,
       'alice-invitee@example.test',
+      'Alice routing form',
+      'Alice fallback',
       coHost.user.email,
     ],
   };
@@ -231,6 +262,7 @@ describe('tenancy: one account never reaches another', () => {
     '/api/v1/me/sessions',
     '/api/v1/calendar/today',
     '/api/v1/team',
+    '/api/v1/routing-forms',
   ])("never lists A's data to B: GET %s", async (path) => {
     const a = await seedAccountA();
     const b = await signedInAsB();
@@ -257,23 +289,35 @@ async function snapshot() {
       prisma.shareSnippet.findMany({ select: { id: true, revokedAt: true } }),
       prisma.vacationPeriod.count(),
     ]);
-  const [bookings, attendees, pushes, connections, calendars, sessions, invites, coHosts] =
-    await Promise.all([
-      prisma.booking.findMany({ select: { uid: true, status: true, ownerNotes: true } }),
-      prisma.attendee.findMany({ select: { id: true, noShow: true } }),
-      prisma.pushSubscription.count(),
-      prisma.calendarConnection.count(),
-      prisma.calendar.findMany({ select: { id: true, checkConflicts: true } }),
-      prisma.session.findMany({
-        where: { user: { name: 'Alice Tenant' } },
-        select: { id: true, revokedAt: true },
-      }),
-      prisma.teamInvite.findMany({ select: { id: true, tokenHash: true, revokedAt: true } }),
-      prisma.user.findMany({
-        where: { role: 'CO_HOST' },
-        select: { id: true, deactivatedAt: true },
-      }),
-    ]);
+  const [
+    bookings,
+    attendees,
+    pushes,
+    connections,
+    calendars,
+    sessions,
+    invites,
+    routingForms,
+    routingRules,
+    coHosts,
+  ] = await Promise.all([
+    prisma.booking.findMany({ select: { uid: true, status: true, ownerNotes: true } }),
+    prisma.attendee.findMany({ select: { id: true, noShow: true } }),
+    prisma.pushSubscription.count(),
+    prisma.calendarConnection.count(),
+    prisma.calendar.findMany({ select: { id: true, checkConflicts: true } }),
+    prisma.session.findMany({
+      where: { user: { name: 'Alice Tenant' } },
+      select: { id: true, revokedAt: true },
+    }),
+    prisma.teamInvite.findMany({ select: { id: true, tokenHash: true, revokedAt: true } }),
+    prisma.routingForm.findMany({ select: { id: true, title: true, active: true, fields: true } }),
+    prisma.routingRule.findMany({ select: { id: true, position: true, match: true } }),
+    prisma.user.findMany({
+      where: { role: 'CO_HOST' },
+      select: { id: true, deactivatedAt: true },
+    }),
+  ]);
   return {
     eventTypes,
     schedules,
@@ -290,6 +334,8 @@ async function snapshot() {
     calendars,
     sessions,
     invites,
+    routingForms,
+    routingRules,
     coHosts,
   };
 }

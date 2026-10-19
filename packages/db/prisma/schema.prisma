@@ -104,6 +104,8 @@ model User {
   bookingHosts    BookingHost[]
   /// Phase 13 M2: the multi-host events this user is assigned to.
   hostAssignments HostAssignment[]
+  /// Phase 13 M4: routing forms that send invitees to an event, a URL or a message.
+  routingForms    RoutingForm[]
 
   sessions               Session[]
   verificationTokens     VerificationToken[]
@@ -698,28 +700,30 @@ model Booking {
   createdAt                 DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                 DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  eventType               EventType        @relation(fields: [eventTypeId], references: [id])
-  host                    User             @relation(fields: [hostId], references: [id])
+  eventType               EventType          @relation(fields: [eventTypeId], references: [id])
+  host                    User               @relation(fields: [hostId], references: [id])
   attendees               Attendee[]
+  /// Phase 13 M4: the routing form submission this booking came from.
+  routingSubmission       RoutingSubmission?
   /// Phase 13 M1: the organizer row is written by a trigger; collective events add HOST rows.
   hosts                   BookingHost[]
   answers                 Answer[]
   tokens                  BookingToken[]
   events                  BookingEvent[]
-  rescheduledFrom         Booking?         @relation("Reschedule", fields: [rescheduledFromId], references: [id])
-  rescheduledTo           Booking?         @relation("Reschedule")
+  rescheduledFrom         Booking?           @relation("Reschedule", fields: [rescheduledFromId], references: [id])
+  rescheduledTo           Booking?           @relation("Reschedule")
   emailMessages           EmailMessage[]
   scheduledJobs           ScheduledJob[]
-  rescheduleRequestedFrom Booking?         @relation("RescheduleRequest", fields: [rescheduleRequestedFromId], references: [id], onDelete: SetNull)
-  rescheduleRequestedBy   Booking[]        @relation("RescheduleRequest")
+  rescheduleRequestedFrom Booking?           @relation("RescheduleRequest", fields: [rescheduleRequestedFromId], references: [id], onDelete: SetNull)
+  rescheduleRequestedBy   Booking[]          @relation("RescheduleRequest")
   feedback                BookingFeedback?
-  singleUseLink           SingleUseLink?   @relation("BookingSingleUseLink", fields: [singleUseLinkId], references: [id], onDelete: SetNull)
-  poll                    Poll?            @relation("BookingPoll", fields: [pollId], references: [id], onDelete: SetNull)
-  shareSnippet            ShareSnippet?    @relation("BookingShareSnippet", fields: [shareSnippetId], references: [id], onDelete: SetNull)
+  singleUseLink           SingleUseLink?     @relation("BookingSingleUseLink", fields: [singleUseLinkId], references: [id], onDelete: SetNull)
+  poll                    Poll?              @relation("BookingPoll", fields: [pollId], references: [id], onDelete: SetNull)
+  shareSnippet            ShareSnippet?      @relation("BookingShareSnippet", fields: [shareSnippetId], references: [id], onDelete: SetNull)
   /// The source rows' own `bookingId` (the booking a link / poll / snippet produced).
-  usedSingleUseLink       SingleUseLink?   @relation("SingleUseLinkBooking")
-  finalizedPoll           Poll?            @relation("PollBooking")
-  takenShareSnippets      ShareSnippet[]   @relation("ShareSnippetBooking")
+  usedSingleUseLink       SingleUseLink?     @relation("SingleUseLinkBooking")
+  finalizedPoll           Poll?              @relation("PollBooking")
+  takenShareSnippets      ShareSnippet[]     @relation("ShareSnippetBooking")
 
   @@index([hostId, startUtc])
   @@index([hostId, status, startUtc])
@@ -1643,4 +1647,89 @@ model ShareSnippet {
 
   @@index([ownerId, createdAt])
   @@map("share_snippets")
+}
+
+// --- Phase 13 M4: routing forms ----------------------------------------------------------------
+// The JSON columns hold @scheduler/routing shapes (fields, conditions, targets); the API parses
+// every row through routingFormSchema at the boundary and never trusts them unparsed.
+
+enum RoutingMatch {
+  ALL
+  ANY
+
+  @@map("routing_match")
+}
+
+enum RoutingTargetType {
+  EVENT_TYPE
+  EXTERNAL_URL
+  MESSAGE
+
+  @@map("routing_target_type")
+}
+
+/// A public form at `/:username/r/:slug`; `fallbackTarget` is required (no submission is lost).
+model RoutingForm {
+  id             String   @id @default(uuid()) @db.Uuid
+  ownerId        String   @map("owner_id") @db.Uuid
+  slug           String   @db.Citext
+  title          String   @db.VarChar(120)
+  description    String?  @db.VarChar(2000)
+  /// RoutingField[] (in display order).
+  fields         Json     @default("[]")
+  /// RoutingTarget used when no rule matches.
+  fallbackTarget Json     @map("fallback_target")
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  owner       User                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  rules       RoutingRule[]
+  submissions RoutingSubmission[]
+
+  @@unique([ownerId, slug])
+  @@map("routing_forms")
+}
+
+/// One rule; the first matching rule by `position` wins.
+model RoutingRule {
+  id         String       @id @default(uuid()) @db.Uuid
+  formId     String       @map("form_id") @db.Uuid
+  position   Int
+  match      RoutingMatch @default(ALL)
+  /// RoutingCondition[].
+  conditions Json
+  /// RoutingTarget.
+  target     Json
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  form        RoutingForm         @relation(fields: [formId], references: [id], onDelete: Cascade)
+  submissions RoutingSubmission[]
+
+  @@unique([formId, position])
+  @@map("routing_rules")
+}
+
+/// One visitor's answers and where they were sent. `tokenHash`: sha256 of the opaque token in
+/// the booking link (event targets only); the booking made with it sets `bookingId`.
+model RoutingSubmission {
+  id                String            @id @default(uuid()) @db.Uuid
+  formId            String            @map("form_id") @db.Uuid
+  answers           Json
+  /// Null: the fallback (or the matched rule was deleted since).
+  matchedRuleId     String?           @map("matched_rule_id") @db.Uuid
+  targetType        RoutingTargetType @map("target_type")
+  /// The event the visitor was sent to (stats by target, and the booking link check).
+  targetEventTypeId String?           @map("target_event_type_id") @db.Uuid
+  tokenHash         String?           @unique @map("token_hash")
+  bookingId         String?           @unique @map("booking_id") @db.Uuid
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  form        RoutingForm  @relation(fields: [formId], references: [id], onDelete: Cascade)
+  matchedRule RoutingRule? @relation(fields: [matchedRuleId], references: [id], onDelete: SetNull)
+  booking     Booking?     @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+
+  @@index([formId, createdAt])
+  @@map("routing_submissions")
 }

@@ -206,6 +206,26 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
               }),
             },
             {
+              // Phase 13 M4: routing forms (owner only).
+              path: 'routing-forms',
+              loader: requireOwnerRoleLoader(queryClient),
+              children: [
+                {
+                  index: true,
+                  lazy: async () => ({
+                    Component: (await import('../routes/owner/routing/index.tsx')).RoutingFormsPage,
+                  }),
+                },
+                {
+                  path: ':id',
+                  lazy: async () => ({
+                    Component: (await import('../routes/owner/routing/editor.tsx'))
+                      .RoutingFormEditorPage,
+                  }),
+                },
+              ],
+            },
+            {
               // Phase 11 M2: single-use links.
               path: 'links',
               loader: requireOwnerRoleLoader(queryClient),
@@ -390,6 +410,13 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
           errorElement: <RouteError />,
           children: [
             { index: true, element: <Profile /> },
+            {
+              // Phase 13 M4: a routing form (`r` is a reserved event slug).
+              path: 'r/:formSlug',
+              lazy: async () => ({
+                Component: (await import('../routes/public/routing-form.tsx')).RoutingFormRoute,
+              }),
+            },
             { path: ':eventSlug', element: <EventRoute /> },
             {
               path: ':eventSlug/book',

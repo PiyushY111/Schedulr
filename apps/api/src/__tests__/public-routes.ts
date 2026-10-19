@@ -21,6 +21,9 @@ export const PUBLIC_ROUTES = new Set([
   // Google sign-in (M6): the single-use state + state cookie protect the callback.
   'GET /auth/google/start',
   'GET /auth/google/callback',
+  // Phase 13 M4: a routing form's fields (never its rules), and submitting answers.
+  'GET /public/routing/:username/:formSlug',
+  'POST /public/routing/:username/:formSlug',
   // Public profile (M8): public fields only, via toPublicProfile.
   'GET /public/users/:username',
   // Avatars: stored, re-encoded images only; the id is random and checked; rate limited per IP.

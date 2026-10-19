@@ -142,6 +142,8 @@ export function BookingForm({
   const { register, control, formState, watch } = form;
   // Phase 10 M3 (D2): booked from the owner's "please pick a new time" email.
   const requestToken = params.get('rescheduleRequest');
+  /** Phase 13 M4: a routed link's opaque token (`rs`): the booking links its submission. */
+  const routingToken = params.get('rs');
   const rescheduleRequest = useRescheduleRequest(requestToken);
   const requestData = rescheduleRequest.data;
   React.useEffect(() => {
@@ -234,6 +236,7 @@ export function BookingForm({
       ...(requestData === undefined || requestToken === null
         ? {}
         : { rescheduleRequestToken: requestToken }),
+      ...(routingToken === null || routingToken === '' ? {} : { routingToken }),
       form: values.form,
     };
     const idempotencyKey = attempt.current.for(body);

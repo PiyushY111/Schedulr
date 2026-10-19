@@ -66,6 +66,7 @@ import { pushRoutes } from './modules/push/push.routes';
 import { createQuestionsController } from './modules/questions/controller';
 import { questionsRoutes } from './modules/questions/routes';
 import { rescheduleRequestRoutes } from './modules/reschedule-requests/reschedule-requests.routes';
+import { publicRoutingRoutes, routingFormsRoutes } from './modules/routing/routing.routes';
 import { createOverridesController } from './modules/schedules/overrides.controller';
 import { createSchedulesController } from './modules/schedules/schedules.controller';
 import { schedulesRoutes } from './modules/schedules/schedules.routes';
@@ -149,6 +150,15 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
   });
   mount(router, '/auth', auth, csrf.protect);
 
+  // Phase 13 M4: first under /public (`routing` is a reserved username).
+  mount(
+    router,
+    '/public',
+    publicRoutingRoutes(services.publicRouting, {
+      view: limits.publicRoutingViewIp,
+      submit: limits.publicRoutingSubmitIp,
+    }),
+  );
   mount(router, '/public', publicProfileRoutes(services.publicProfile, limits.publicProfileIp));
   mount(router, '/public', publicAvatarRoutes(services.avatars, limits.publicAvatarIp));
   // Phase 11 M6: before the single-use link routes (it passes on their `POST /bookings`) and
@@ -278,6 +288,7 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
     requireOwner,
   );
   mount(owner, '/event-types', eventHostsRoutes(services.eventHosts), requireOwner);
+  mount(owner, '/routing-forms', routingFormsRoutes(services.routing), requireOwner);
   mount(
     owner,
     '/schedules',

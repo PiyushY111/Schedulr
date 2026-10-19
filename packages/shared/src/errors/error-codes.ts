@@ -84,6 +84,8 @@ export const ErrorCode = {
   ALREADY_SIGNED_IN: 'ALREADY_SIGNED_IN',
   /** 409: remove your co-hosts before deleting your account. */
   ACCOUNT_HAS_TEAM_MEMBERS: 'ACCOUNT_HAS_TEAM_MEMBERS',
+  /** 409: a routing form field is still used by rules (details.rules, details.fallback). */
+  FIELD_IN_USE: 'FIELD_IN_USE',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

@@ -187,6 +187,11 @@ import type { QuestionService } from './modules/questions/service';
 import { createRescheduleRequestRepository } from './modules/reschedule-requests/reschedule-requests.repository';
 import type { RescheduleRequestService } from './modules/reschedule-requests/reschedule-requests.service';
 import { createRescheduleRequestService } from './modules/reschedule-requests/reschedule-requests.service';
+import { createPublicRoutingService } from './modules/routing/public-routing.service';
+import type { PublicRoutingService } from './modules/routing/public-routing.service';
+import { createRoutingRepository } from './modules/routing/routing.repository';
+import { createRoutingService } from './modules/routing/routing.service';
+import type { RoutingService } from './modules/routing/routing.service';
 import { createOverrideRepository } from './modules/schedules/overrides.repository';
 import { createOverrideService } from './modules/schedules/overrides.service';
 import type { OverrideService } from './modules/schedules/overrides.service';
@@ -270,6 +275,9 @@ export interface AppServices {
   ownerBookings: OwnerBookingService;
   /** Phase 13 M3: round-robin reassignment (one booking, or all of a removed co-host's). */
   reassign: ReassignService;
+  /** Phase 13 M4: routing forms (owner) and their public page. */
+  routing: RoutingService;
+  publicRouting: PublicRoutingService;
   /** Phase 12 M2: approve / decline requests (owner app, bulk, one-click links). */
   approvals: ApprovalService;
   /** Phase 10 M3: request reschedule, no-show, edit location, resend; CSV export. */
@@ -840,6 +848,24 @@ export function buildServices(deps: AppDeps): AppServices {
       afterCommit: bookingDeps.afterCommit,
       approvalJobs: bookingDeps.approvalJobs,
     }),
+    ...(() => {
+      const repository = createRoutingRepository(prisma);
+      return {
+        routing: createRoutingService({
+          repository,
+          questions: questionRepository,
+          webUrl: env.WEB_PUBLIC_URL,
+          logger,
+        }),
+        publicRouting: createPublicRoutingService({
+          repository,
+          questions: questionRepository,
+          botGuard,
+          webUrl: env.WEB_PUBLIC_URL,
+          logger,
+        }),
+      };
+    })(),
     reassign: createReassignService({
       bookings: bookingRepository,
       owner: ownerBookingRepository,

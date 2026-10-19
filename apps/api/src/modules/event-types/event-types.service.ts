@@ -1,4 +1,4 @@
-import { ErrorCode, slugify } from '@scheduler/shared';
+import { ErrorCode, RESERVED_EVENT_SLUGS, slugify } from '@scheduler/shared';
 import type { EventTypeCreate, EventTypeUpdate, Location } from '@scheduler/shared';
 
 import { AppError, fieldError, NotFoundError } from '../../lib/errors';
@@ -93,12 +93,16 @@ export function createEventTypeService(
   };
 
   const freeSlug = async (ownerId: string, candidates: () => Iterable<string>, base: string) =>
-    firstFree(candidates(), await eventTypes.slugsStartingWith(ownerId, candidatePrefix(base)));
+    firstFree(candidates(), [
+      // Phase 13 M4: a title like "R" must not take the routing-form path segment.
+      ...RESERVED_EVENT_SLUGS,
+      ...(await eventTypes.slugsStartingWith(ownerId, candidatePrefix(base))),
+    ]);
 
   /** The first free candidate, chosen by the repository under the owner lock. */
   const firstFreeOf = (candidates: () => Iterable<string>, base: string): SlugChoice => ({
     prefix: candidatePrefix(base),
-    pick: (taken) => firstFree(candidates(), taken),
+    pick: (taken) => firstFree(candidates(), [...RESERVED_EVENT_SLUGS, ...taken]),
   });
 
   /** A slug update (not under the owner lock) can still take the chosen slug: pick again. */

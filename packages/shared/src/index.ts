@@ -107,6 +107,7 @@ export {
   EVENT_VISIBILITIES,
   eventTypeActiveSchema,
   eventTypeCreateSchema,
+  RESERVED_EVENT_SLUGS,
   eventTypeOrderSchema,
   eventTypeSchema,
   eventTypeUpdateSchema,

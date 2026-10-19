@@ -179,6 +179,9 @@ interface BookingTarget {
 
 export { encryptLinks, linkAad, newTokens, TOKEN_GRACE_MS } from './links';
 
+/** Phase 13 M4: a routed booking link links its submission for a day. */
+const ROUTED_LINK_TTL_MS = 24 * 60 * 60_000;
+
 export function createBookingService(deps: BookingServiceDeps) {
   const { bookings, availability, idempotency } = deps;
 
@@ -472,6 +475,16 @@ export function createBookingService(deps: BookingServiceDeps) {
               singleUseLinkId: link?.id ?? null,
               shareSnippetId: snippet?.id ?? null,
             }));
+            // Phase 13 M4: booked from a routed link — its submission records it (or nothing).
+            if (request.routingToken !== undefined) {
+              await tx.linkRoutingSubmission({
+                tokenHash: hashToken(request.routingToken),
+                bookingId: id,
+                eventTypeId: eventType.id,
+                ownerId: eventType.ownerId,
+                since: now - ROUTED_LINK_TTL_MS,
+              });
+            }
           }
           // Inserted first: the link's booking_id must reference an existing row. Losing the
           // race here rolls the whole booking back.

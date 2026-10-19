@@ -82,6 +82,9 @@ export const POLICIES = {
   publicApprovalIp: policy('public-approval-ip', 30, 10 * MINUTE_MS, 'closed'),
   /** Phase 12 M5: QR codes, share images and meta (images are rendered once, then cached). */
   publicShareIp: policy('public-share-ip', 60, MINUTE_MS, 'open'),
+  /** Phase 13 M4: the public routing form page, and its submissions (each stores a row). */
+  publicRoutingViewIp: policy('public-routing-view-ip', 60, MINUTE_MS, 'open'),
+  publicRoutingSubmitIp: policy('public-routing-submit-ip', 10, 10 * MINUTE_MS, 'closed'),
   /** Reserved for Phase 9 Google push callbacks (keyed by channel ID). */
   webhooksIn: policy('webhooks-in', 120, MINUTE_MS, 'closed'),
 

@@ -12,6 +12,7 @@ import {
   MailWarning,
   Menu,
   Plug,
+  Route,
   Settings,
 } from 'lucide-react';
 import * as React from 'react';
@@ -143,6 +144,12 @@ const navGroups: { label: string; items: NavItem[] }[] = [
       { label: 'Event types', href: '/app/event-types', icon: <CalendarClock />, ownerOnly: true },
       { label: 'Bookings', href: '/app/bookings', icon: <CalendarCheck />, ownerOnly: true },
       { label: 'Links', href: '/app/links', icon: <Link2 />, ownerOnly: true },
+      {
+        label: 'Routing forms',
+        href: '/app/routing-forms',
+        icon: <Route />,
+        ownerOnly: true,
+      },
     ],
   },
   {

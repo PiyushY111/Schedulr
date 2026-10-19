@@ -117,6 +117,17 @@ export interface BookingTx {
   group: GroupTx;
   /** Phase 13 M3: round-robin assignment (locks, fairness counts, reassignment). */
   roundRobin: RoundRobinTx;
+  /**
+   * Phase 13 M4: records the booking on the routing submission whose token hash this is —
+   * only an unlinked one of this event's owner, sent to this event, within `since`.
+   */
+  linkRoutingSubmission(link: {
+    tokenHash: string;
+    bookingId: string;
+    eventTypeId: string;
+    ownerId: string;
+    since: EpochMs;
+  }): Promise<boolean>;
   /** Phase 12 M2: the one conditional transition of a request (see `decideRequest`). */
   decideRequest(
     target: RequestTarget,
@@ -634,6 +645,19 @@ function bookingTx(tx: Prisma.TransactionClient): BookingTx {
     holds: createDurableHoldStore(tx),
     group: createGroupTx(tx),
     roundRobin: createRoundRobinTx(tx),
+    async linkRoutingSubmission({ tokenHash, bookingId, eventTypeId, ownerId, since }) {
+      const { count } = await tx.routingSubmission.updateMany({
+        where: {
+          tokenHash,
+          bookingId: null,
+          targetEventTypeId: eventTypeId,
+          createdAt: { gte: toDbInstant(since) },
+          form: { ownerId },
+        },
+        data: { bookingId },
+      });
+      return count > 0;
+    },
     decideRequest: (target, outcome, { now, by, reason }) =>
       decideRequest(tx, target, outcome, { now: toDbInstant(now), by, reason }),
     async requestState({ bookingId, attendeeId }) {
