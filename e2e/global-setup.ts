@@ -6,7 +6,7 @@ import { Redis } from 'ioredis';
 import { createPrismaClient } from '@scheduler/db';
 import { truncateAll } from '@scheduler/testing';
 
-import { E2E, SEED_FILE } from './env.ts';
+import { E2E, EMBED_BUILD_DIR, SEED_FILE, WEB_URL } from './env.ts';
 import { seedOwner } from './fixtures/seed-owner.ts';
 
 const REPO_ROOT = new URL('..', import.meta.url).pathname;
@@ -28,8 +28,22 @@ async function ensureDatabase(): Promise<void> {
   }
 }
 
-/** A clean, migrated database, an empty Redis index, and one seeded owner. */
+/** Phase 12: the embed script, pointed at this stack's web app (it checks every `url` against it). */
+function buildEmbed(): void {
+  execFileSync(
+    'pnpm',
+    ['--filter', '@scheduler/embed', 'exec', 'vite', 'build', '--outDir', EMBED_BUILD_DIR.pathname],
+    {
+      cwd: REPO_ROOT,
+      env: { ...process.env, EMBED_APP_ORIGIN: WEB_URL, EMBED_FRAME_ORIGIN: WEB_URL },
+      stdio: 'inherit',
+    },
+  );
+}
+
+/** A clean, migrated database, an empty Redis index, one seeded owner, and the embed script. */
 export default async function globalSetup(): Promise<void> {
+  buildEmbed();
   await ensureDatabase();
   execFileSync('pnpm', ['--filter', '@scheduler/db', 'db:migrate:deploy'], {
     cwd: REPO_ROOT,

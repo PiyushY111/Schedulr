@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { createTurnstileVerifier, SITEVERIFY_URL } from '../turnstile';
+import { bookingPageHostnames, createTurnstileVerifier, SITEVERIFY_URL } from '../turnstile';
 
 const ok = (body: object, status = 200) =>
   Promise.resolve(new Response(JSON.stringify(body), { status }));
@@ -119,5 +119,26 @@ describe('verifyTurnstile', () => {
     expect(await verify('XXXX.DUMMY.TOKEN.XXXX', { ip: undefined, action: 'booking' })).toEqual({
       ok: true,
     });
+  });
+});
+
+describe('bookingPageHostnames', () => {
+  it('lists each host a booking page is served from once', () => {
+    expect(
+      bookingPageHostnames({
+        WEB_PUBLIC_URL: 'https://app.example.com',
+        CORS_ORIGINS: ['https://app.example.com', 'https://www.example.com'],
+      }),
+    ).toEqual(['app.example.com', 'www.example.com']);
+  });
+
+  it('includes the embed site (Phase 12): bookings in an embed solve the check there', () => {
+    expect(
+      bookingPageHostnames({
+        WEB_PUBLIC_URL: 'https://app.example.com',
+        CORS_ORIGINS: ['https://app.example.com'],
+        EMBED_PUBLIC_URL: 'https://embed.app.example.com',
+      }),
+    ).toEqual(['app.example.com', 'embed.app.example.com']);
   });
 });

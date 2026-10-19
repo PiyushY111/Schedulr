@@ -36,6 +36,20 @@ jobs:
           SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: curl --fail --silent --show-error -X POST "${HOOK}&ref=${SHA}"
 
+      # Phase 12 M4: the embed site (scheduler-embed) is a separate static site built from the
+      # same code. Skipped with a warning until its hook secret exists, so a missing secret never
+      # blocks the main deploy.
+      - name: Trigger the embed site deploy
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_EMBED }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "::warning::RENDER_DEPLOY_HOOK_EMBED is not set; scheduler-embed was not deployed"
+            exit 0
+          fi
+          curl --fail --silent --show-error -X POST "${HOOK}&ref=${SHA}"
+
       - name: Wait for the new API version to be live
         env:
           URL: https://schedulr.piyushydv.com/api/v1/meta

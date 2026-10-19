@@ -92,6 +92,11 @@ const apiEnvObject = baseEnvSchema.extend({
   API_PUBLIC_URL: httpUrl,
   WEB_PUBLIC_URL: httpUrl,
   CORS_ORIGINS: csvUrls,
+  /**
+   * Phase 12: the embed site (e.g. `https://embed.schedulr.example`). Booking forms framed there
+   * solve Turnstile on that host, so the API accepts its tokens too. Unset = no embed site.
+   */
+  EMBED_PUBLIC_URL: optional(httpUrl),
   BULL_BOARD_ENABLED: booleanString.default(false),
   SHUTDOWN_TIMEOUT_MS: shutdownTimeoutMs,
   /** Reverse-proxy hops in front of the API (Express `trust proxy`); decides the client IP. */
@@ -254,6 +259,13 @@ export const apiEnvSchema = apiEnvObject
       if (!isHttps(env[key])) {
         ctx.addIssue({ code: 'custom', path: [key], message: 'Must use https in production' });
       }
+    }
+    if (env.EMBED_PUBLIC_URL !== undefined && !isHttps(env.EMBED_PUBLIC_URL)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['EMBED_PUBLIC_URL'],
+        message: 'Must use https in production',
+      });
     }
     if (!env.CORS_ORIGINS.every(isHttps)) {
       ctx.addIssue({

@@ -14,6 +14,9 @@ own confirmation and reminder emails.
 - Weekly availability, date overrides, vacations, holidays and global scheduling rules.
 - Google Calendar sync and automatic Google Meet links.
 - Single-use links, one-off meetings, group polls and shareable time snippets.
+- Group events with seat limits, and events where each booking waits for the owner's approval.
+- An embed script (inline, popup or floating badge) for any website, plus QR codes and link
+  previews from one Share & embed panel.
 - Confirmation, reminder, follow-up and digest emails, plus browser push notifications.
 - Double-booking is impossible: the database refuses overlapping bookings.
 - Bot protection and rate limits on every public endpoint; an admin area for email delivery.

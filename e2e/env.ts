@@ -17,6 +17,8 @@ export const E2E = {
   mailpitUrl: read('E2E_MAILPIT_URL', 'http://localhost:8025'),
   apiPort: read('E2E_API_PORT', '3200'),
   webPort: read('E2E_WEB_PORT', '5273'),
+  /** Phase 12: the plain host page for the embed journeys (another origin than the app). */
+  embedHostPort: read('E2E_EMBED_HOST_PORT', '5274'),
   ci: process.env.CI === 'true',
 } as const;
 
@@ -78,3 +80,10 @@ export const MAILER_ENV: Record<string, string> = {
 };
 
 export const SEED_FILE = new URL('./.state/seed.json', import.meta.url);
+
+/**
+ * Phase 12: `embed.js` built for this stack's web app (global setup), and the host page that
+ * loads it. `127.0.0.1` is a different site from `localhost`, so the frame is third-party.
+ */
+export const EMBED_BUILD_DIR = new URL('./.state/dist/embed/', import.meta.url);
+export const EMBED_HOST_URL = `http://127.0.0.1:${E2E.embedHostPort}`;

@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { FrameLocator, Page } from '@playwright/test';
 
 import { WEB_URL } from '../env.ts';
 
@@ -7,12 +7,18 @@ import { findMessage } from './mailpit.ts';
 
 export const MAIL_TIMEOUT_MS = 30_000;
 
-/** Open the first day with times using the keyboard only, then pick its first time. */
-export async function pickFirstTime(page: Page): Promise<string> {
-  const grid = page.getByRole('grid');
+/**
+ * Open the first day with times using the keyboard only, then pick its first time. `scope` is the
+ * booking page's frame when it is embedded (Phase 12); keys still go through `page`.
+ */
+export async function pickFirstTime(
+  page: Page,
+  scope: Page | FrameLocator = page,
+): Promise<string> {
+  const grid = scope.getByRole('grid');
   // Wait for the month's times: until then no day is marked available.
   const available = grid.getByRole('button', { name: /, \d+ times? available$/ });
-  const jump = page.getByRole('button', { name: 'Jump to the next available date' });
+  const jump = scope.getByRole('button', { name: 'Jump to the next available date' });
   await expect(available.first().or(jump)).toBeVisible();
   if (await jump.isVisible()) {
     await jump.click();
@@ -22,11 +28,11 @@ export async function pickFirstTime(page: Page): Promise<string> {
   // The grid's single tab stop is the first day with times.
   await grid.locator('button[tabindex="0"]').focus();
   await page.keyboard.press('Enter');
-  const times = page.getByRole('list', { name: /^Times on / });
+  const times = scope.getByRole('list', { name: /^Times on / });
   const first = times.getByRole('button').first();
   const label = (await first.textContent()) ?? '';
   await first.click();
-  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await scope.getByRole('button', { name: 'Next', exact: true }).click();
   return label;
 }
 

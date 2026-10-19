@@ -89,3 +89,20 @@ export function createTurnstileVerifier({
     return { ok: true };
   };
 }
+
+/**
+ * Hostnames a booking page is served from: Turnstile tokens solved elsewhere are refused. Phase
+ * 12: the embed site's too, since an embedded booking form runs the check there.
+ */
+export function bookingPageHostnames(env: {
+  WEB_PUBLIC_URL: string;
+  CORS_ORIGINS: readonly string[];
+  EMBED_PUBLIC_URL?: string | undefined;
+}): string[] {
+  const urls = [
+    env.WEB_PUBLIC_URL,
+    ...env.CORS_ORIGINS,
+    ...(env.EMBED_PUBLIC_URL === undefined ? [] : [env.EMBED_PUBLIC_URL]),
+  ];
+  return [...new Set(urls.map((url) => new URL(url).hostname))];
+}
