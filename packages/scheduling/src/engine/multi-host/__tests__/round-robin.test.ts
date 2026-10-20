@@ -184,10 +184,12 @@ describe('computeRoundRobinSlots: properties', () => {
           hostId: String(index),
           input: hostInput,
         }));
+        // Once per host, not per slot: a week of slots × hosts recomputing it times out in CI.
+        const freeByHost = inputs.map((hostInput) => freeTime(hostInput));
         for (const slot of computeRoundRobinSlots({ hosts })) {
           expect(slot.hostIds.length).toBeGreaterThan(0);
           for (const id of slot.hostIds) {
-            const free = freeTime(inputs[Number(id)] ?? input());
+            const free = freeByHost[Number(id)] ?? [];
             expect(free.some((window) => contains(window, slot))).toBe(true);
           }
         }

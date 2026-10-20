@@ -59,7 +59,9 @@ describe('slot_holds', () => {
   });
 
   it('allows the same time again once the earlier hold is released', async () => {
-    const first = await hold('10:00', { releasedAt: new Date() });
+    // One instant for both: the factory's own createdAt can land a millisecond after releasedAt.
+    const now = new Date();
+    const first = await hold('10:00', { createdAt: now, releasedAt: now });
 
     expect(await sqlState(hold('10:00', { sourceId: first.sourceId }))).toBeUndefined();
   });
