@@ -7,9 +7,11 @@ export interface SessionRecord {
   userId: string;
   role: AuthRole;
   /** What decides admin (session service, with ADMIN_EMAILS): the stored flag, email, verified. */
-  account: { isAdmin: boolean; email: string; emailVerified: boolean };
+  account: { isAdmin: boolean; email: string; emailVerified: boolean; twoFactorEnabled: boolean };
   expiresAt: Date;
   createdAt: Date;
+  /** F01: when a 2FA code was last entered for this session. */
+  stepUpAt: Date | null;
 }
 
 export interface ActiveSession {
@@ -26,6 +28,8 @@ export interface NewSession {
   userAgent: string | null;
   ipPrefix: string | null;
   expiresAt: Date;
+  /** F01: set when the session was born from a 2FA code (challenge or step-up). */
+  stepUpAt?: Date | null;
 }
 
 /** A session is live while unrevoked, before its absolute expiry and seen within the idle window. */
@@ -60,7 +64,10 @@ const withRole = {
   userId: true,
   expiresAt: true,
   createdAt: true,
-  user: { select: { role: true, isAdmin: true, email: true, emailVerifiedAt: true } },
+  stepUpAt: true,
+  user: {
+    select: { role: true, isAdmin: true, email: true, emailVerifiedAt: true, totpEnabledAt: true },
+  },
 };
 
 const toRecord = (row: {
@@ -68,7 +75,14 @@ const toRecord = (row: {
   userId: string;
   expiresAt: Date;
   createdAt: Date;
-  user: { role: AuthRole; isAdmin: boolean; email: string; emailVerifiedAt: Date | null };
+  stepUpAt: Date | null;
+  user: {
+    role: AuthRole;
+    isAdmin: boolean;
+    email: string;
+    emailVerifiedAt: Date | null;
+    totpEnabledAt: Date | null;
+  };
 }) => ({
   id: row.id,
   userId: row.userId,
@@ -77,9 +91,11 @@ const toRecord = (row: {
     isAdmin: row.user.isAdmin,
     email: row.user.email,
     emailVerified: row.user.emailVerifiedAt !== null,
+    twoFactorEnabled: row.user.totpEnabledAt !== null,
   },
   expiresAt: row.expiresAt,
   createdAt: row.createdAt,
+  stepUpAt: row.stepUpAt,
 });
 
 export function createSessionRepository(prisma: Database): SessionRepository {

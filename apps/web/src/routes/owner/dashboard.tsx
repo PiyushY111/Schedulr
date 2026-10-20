@@ -11,6 +11,7 @@ import { meQueryOptions } from '../../features/auth/api.ts';
 import { QuickToggles } from '../../features/dashboard/components/quick-toggles.tsx';
 import { TodayWidget } from '../../features/dashboard/components/today-widget.tsx';
 import { eventTypesQueryOptions } from '../../features/event-types/api/event-types.ts';
+import { TwoFactorNudge } from '../../features/two-factor/components/two-factor-nudge.tsx';
 import { VacationCard } from '../../features/vacations/components/vacation-card.tsx';
 import { apiClient } from '../../lib/api-client.ts';
 import { now } from '../../lib/clock.ts';
@@ -245,6 +246,8 @@ export function Dashboard() {
         </h1>
         <p className="text-muted-foreground">Here is your day, and what needs you next.</p>
       </header>
+
+      <TwoFactorNudge me={me} />
 
       <BookingLinkPanel me={me} />
 

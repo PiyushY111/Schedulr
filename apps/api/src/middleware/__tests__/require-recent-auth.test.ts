@@ -28,6 +28,8 @@ const owner: AuthContext = {
   role: 'OWNER',
   isAdmin: false,
   authenticatedAt: LOGIN_AT,
+  twoFactorEnabled: false,
+  stepUpAt: null,
 };
 
 describe('requireRecentAuth', () => {
@@ -48,6 +50,36 @@ describe('requireRecentAuth', () => {
 
     expect(res.status).toBe(403);
     expect(res.body.error.code).toBe('REAUTH_REQUIRED');
+  });
+
+  describe('with two-factor sign-in on (F01 step-up)', () => {
+    const withTwoFactor = (stepUpAt: number | null): AuthContext => ({
+      ...owner,
+      twoFactorEnabled: true,
+      stepUpAt,
+    });
+
+    it('lets a session through whose code was entered in the last 10 minutes', async () => {
+      await request(app(withTwoFactor(LOGIN_AT), LOGIN_AT + REAUTH_MAX_AGE_MS))
+        .post('/sensitive')
+        .expect(200);
+    });
+
+    it('answers 403 STEP_UP_REQUIRED after a fresh password-only sign-in', async () => {
+      const res = await request(app(withTwoFactor(null), LOGIN_AT + 60_000)).post('/sensitive');
+
+      expect(res.status).toBe(403);
+      expect(res.body.error.code).toBe('STEP_UP_REQUIRED');
+    });
+
+    it('answers 403 STEP_UP_REQUIRED once the code is older than 10 minutes', async () => {
+      const res = await request(
+        app(withTwoFactor(LOGIN_AT), LOGIN_AT + REAUTH_MAX_AGE_MS + 1),
+      ).post('/sensitive');
+
+      expect(res.status).toBe(403);
+      expect(res.body.error.code).toBe('STEP_UP_REQUIRED');
+    });
   });
 
   it('answers 401 without a session (auth runs first anyway)', async () => {

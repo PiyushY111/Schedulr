@@ -10,7 +10,7 @@ import type { SessionService } from '../sessions/session.service';
 import type { VerificationService } from '../verification/verification.service';
 
 import type { AuthEmails } from './auth-emails';
-import type { AuthRequestContext, SignedIn } from './auth.service';
+import type { AuthRequestContext, CompleteSignIn, SignInResult } from './auth.service';
 import { tokenInvalid } from './email-verification.service';
 import type { Lockout } from './lockout';
 import type { UserRepository } from './user.repository';
@@ -23,6 +23,8 @@ export interface PasswordResetServiceDeps {
   lockout: Lockout;
   emails: AuthEmails;
   logger: Logger;
+  /** F01: with 2FA on, a reset leads to the code step, not straight into the account. */
+  completeSignIn?: CompleteSignIn;
 }
 
 export function createPasswordResetService({
@@ -33,6 +35,10 @@ export function createPasswordResetService({
   lockout,
   emails,
   logger,
+  completeSignIn = async (user, { previousToken, meta }) => ({
+    user,
+    session: await sessions.rotate(previousToken, user.id, meta),
+  }),
 }: PasswordResetServiceDeps) {
   return {
     /**
@@ -49,8 +55,8 @@ export function createPasswordResetService({
 
     async reset(
       { token, password }: ResetPasswordInput,
-      { previousToken, meta }: AuthRequestContext,
-    ): Promise<SignedIn> {
+      request: AuthRequestContext,
+    ): Promise<SignInResult> {
       // Checked before consuming, so a weak password leaves the link usable.
       const strength = validatePasswordStrength(password);
       if (!strength.ok) {
@@ -68,7 +74,8 @@ export function createPasswordResetService({
       await sessions.forgetRevoked(revokedSessionHashes);
       // Also catches a session created between the transaction and now (old-password login race).
       await sessions.revokeAllForUser(user.id);
-      const session = await sessions.rotate(previousToken, user.id, meta);
+      // A reset proves the inbox, not the second factor: 2FA stays on and still applies.
+      const signIn = await completeSignIn(user, request);
       await lockout.reset(emailKey(user.email));
       logger.info({ event: 'auth.password_reset', userId: user.id }, 'Password reset');
       try {
@@ -76,7 +83,7 @@ export function createPasswordResetService({
       } catch (error) {
         logger.error({ err: error, userId: user.id }, 'Could not queue password-changed notice');
       }
-      return { user, session };
+      return signIn;
     },
   };
 }

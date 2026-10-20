@@ -33,6 +33,11 @@ export const POLICIES = {
   authEmailSendUser: policy('auth-email-send-user', 3, HOUR_MS, 'closed'),
   /** Emailed-token submissions (verify / reset): a reset costs an argon2 hash. */
   authTokenUseIp: policy('auth-token-use-ip', 20, 15 * MINUTE_MS, 'closed'),
+  /**
+   * F01: 2FA code submissions (sign-in, step-up, enable). Guessing is also capped per challenge
+   * (5) and by the per-email lockout; this bounds one IP across many accounts.
+   */
+  authTwoFactorIp: policy('auth-two-factor-ip', 20, 15 * MINUTE_MS, 'closed'),
   /** Google sign-in starts: each stores a 10-minute state in Redis. */
   authGoogleStartIp: policy('auth-google-start-ip', 20, 15 * MINUTE_MS, 'closed'),
 

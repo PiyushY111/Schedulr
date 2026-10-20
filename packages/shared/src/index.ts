@@ -17,6 +17,23 @@ export {
   verifyEmailSchema,
 } from './schemas/auth';
 export type { LoginInput, Me, ReauthInput, ResetPasswordInput, SignupInput } from './schemas/auth';
+export {
+  RECOVERY_CODE_COUNT,
+  recoveryCodeSchema,
+  TOTP_DIGITS,
+  totpCodeSchema,
+  TWO_FACTOR_NEXT,
+  twoFactorCodeInputSchema,
+  twoFactorVerifySchema,
+} from './schemas/two-factor';
+export type {
+  RecoveryCodes,
+  TwoFactorCodeInput,
+  TwoFactorPending,
+  TwoFactorSetup,
+  TwoFactorStatus,
+  TwoFactorVerifyInput,
+} from './schemas/two-factor';
 export { USERNAME_MAX_LENGTH, USERNAME_MIN_LENGTH, usernameSchema } from './schemas/username';
 export {
   COLLECTIVE_MIN_HOSTS,

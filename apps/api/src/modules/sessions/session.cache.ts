@@ -22,6 +22,9 @@ const cachedSessionSchema = z.object({
   isAdmin: z.boolean(),
   // Entries cached before Phase 8 lack it: they fail to parse and are re-read from Postgres.
   authenticatedAt: z.number().int(),
+  // F01: entries cached before 2FA lack these: they fail to parse and are re-read from Postgres.
+  twoFactorEnabled: z.boolean(),
+  stepUpAt: z.number().int().nullable(),
   expiresAt: z.iso.datetime(),
 });
 

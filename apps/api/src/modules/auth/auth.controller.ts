@@ -7,7 +7,7 @@ import { clearSessionCookie } from '../../lib/cookies';
 import { UnauthorizedError } from '../../lib/errors';
 import type { Csrf } from '../../middleware/csrf';
 
-import { authRequestContext, respondSignedIn } from './auth-http';
+import { authRequestContext, respondSignedIn, respondSignInResult } from './auth-http';
 import type { AuthCookieEnv } from './auth-http';
 import type { UserViews } from './auth.mapper';
 import type { AuthService, SignedIn } from './auth.service';
@@ -34,7 +34,8 @@ export function createAuthController({ auth, csrf, env, views }: AuthControllerD
   };
 
   const login: RequestHandler = async (req, res) => {
-    signIn(res, 200, await auth.login(req.valid.body as LoginInput, requestContext(req)));
+    const result = await auth.login(req.valid.body as LoginInput, requestContext(req));
+    respondSignInResult(res, { env, csrf, views }, 200, result);
   };
 
   const logout: RequestHandler = async (req, res) => {

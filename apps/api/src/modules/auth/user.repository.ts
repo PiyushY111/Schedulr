@@ -27,6 +27,9 @@ export interface UserRecord {
   teamOwnerId: string | null;
   /** Phase 13: a removed co-host; such an account can never sign in. */
   deactivatedAt: Date | null;
+  /** F01: two-factor sign-in is on since then (the secret itself stays in the 2FA module). */
+  totpEnabledAt: Date | null;
+  createdAt: Date;
 }
 
 export interface NewOwner {

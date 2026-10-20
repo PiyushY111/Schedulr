@@ -1,6 +1,13 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 
-import type { BotCheck, LoginInput, Me, PublicBotCheck, SignupInput } from '@scheduler/shared';
+import type {
+  BotCheck,
+  LoginInput,
+  Me,
+  PublicBotCheck,
+  SignupInput,
+  TwoFactorPending,
+} from '@scheduler/shared';
 
 import { ApiError, apiClient } from '../../lib/api-client.ts';
 
@@ -41,13 +48,22 @@ export const setupStatusQueryOptions = queryOptions({
   staleTime: 5 * 60_000,
 });
 
-/** Mutations whose response is the new signed-in user. */
+/** F01: signed in, or (2FA on) the password was right and the code step comes next. */
+export type SignInResponse = { me: Me } | TwoFactorPending;
+
+export const needsTwoFactor = (response: SignInResponse): response is TwoFactorPending =>
+  'next' in response;
+
+/** Where the code step lives; it sends the owner on to `next` afterwards. */
+export const twoFactorPath = (next: string) => `/auth/2fa?next=${encodeURIComponent(next)}`;
+
+/** Mutations whose response is the new signed-in user (or, with 2FA on, the code step). */
 function useSignInMutation<Input>(path: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: Input) => apiClient.post<{ me: Me }>(path, input),
-    onSuccess: ({ me }) => {
-      queryClient.setQueryData(ME_KEY, me);
+    mutationFn: (input: Input) => apiClient.post<SignInResponse>(path, input),
+    onSuccess: (response) => {
+      if (!needsTwoFactor(response)) queryClient.setQueryData(ME_KEY, response.me);
     },
   });
 }

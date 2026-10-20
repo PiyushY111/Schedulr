@@ -111,6 +111,8 @@ describe('reauthenticate (Phase 8 M3)', () => {
     role: 'OWNER' as const,
     isAdmin: false,
     authenticatedAt: 0,
+    twoFactorEnabled: false,
+    stepUpAt: null,
   };
   const reauthContext = { previousToken: 'old-cookie', meta: { ip: '203.0.113.9' } };
 

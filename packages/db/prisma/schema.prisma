@@ -63,39 +63,44 @@ enum TokenPurpose {
 
 /// An account: an OWNER of its own page, or (Phase 13) a CO_HOST invited by one.
 model User {
-  id                String     @id @default(uuid()) @db.Uuid
-  email             String     @unique @db.Citext
-  emailVerifiedAt   DateTime?  @map("email_verified_at") @db.Timestamptz(3)
+  id                  String     @id @default(uuid()) @db.Uuid
+  email               String     @unique @db.Citext
+  emailVerifiedAt     DateTime?  @map("email_verified_at") @db.Timestamptz(3)
   /// Null for Google-only accounts.
-  passwordHash      String?    @map("password_hash")
-  passwordChangedAt DateTime?  @map("password_changed_at") @db.Timestamptz(3)
-  googleSub         String?    @unique @map("google_sub")
-  username          String     @unique @db.Citext
-  name              String     @db.VarChar(80)
-  bio               String?    @db.VarChar(500)
+  passwordHash        String?    @map("password_hash")
+  passwordChangedAt   DateTime?  @map("password_changed_at") @db.Timestamptz(3)
+  googleSub           String?    @unique @map("google_sub")
+  username            String     @unique @db.Citext
+  name                String     @db.VarChar(80)
+  bio                 String?    @db.VarChar(500)
   /// `<user id>/<uuid>.webp` in the storage bucket; the URL is derived in the mapper, never stored.
-  avatarPublicId    String?    @map("avatar_public_id")
+  avatarPublicId      String?    @map("avatar_public_id")
   /// Unix time of the upload.
-  avatarVersion     Int?       @map("avatar_version")
+  avatarVersion       Int?       @map("avatar_version")
   /// IANA zone (ADR 0002).
-  timeZone          String     @default("UTC") @map("time_zone")
-  locale            String     @default("en")
-  weekStart         WeekStart  @default(MONDAY) @map("week_start")
-  timeFormat        TimeFormat @default(H24) @map("time_format")
-  role              UserRole   @default(OWNER)
+  timeZone            String     @default("UTC") @map("time_zone")
+  locale              String     @default("en")
+  weekStart           WeekStart  @default(MONDAY) @map("week_start")
+  timeFormat          TimeFormat @default(H24) @map("time_format")
+  role                UserRole   @default(OWNER)
   /// Multi-user (2026-10-16): the operator. Set for ADMIN_EMAILS once verified; opens the
   /// Email section and Bull Board, and receives delivery alerts.
-  isAdmin           Boolean    @default(false) @map("is_admin")
+  isAdmin             Boolean    @default(false) @map("is_admin")
   /// Phase 9 D4: "pause all bookings" — while set, the slot engine offers nothing.
-  bookingsPausedAt  DateTime?  @map("bookings_paused_at") @db.Timestamptz(3)
+  bookingsPausedAt    DateTime?  @map("bookings_paused_at") @db.Timestamptz(3)
   /// Phase 9: ISO 3166-1 alpha-2 of the last holiday import (the yearly job re-imports it).
-  holidayCountry    String?    @map("holiday_country") @db.Char(2)
+  holidayCountry      String?    @map("holiday_country") @db.Char(2)
   /// Phase 13 M0: the owner a CO_HOST works for (null for owners).
-  teamOwnerId       String?    @map("team_owner_id") @db.Uuid
+  teamOwnerId         String?    @map("team_owner_id") @db.Uuid
   /// Phase 13 M0: a removed co-host. Soft removal keeps their booking history; no sign-in.
-  deactivatedAt     DateTime?  @map("deactivated_at") @db.Timestamptz(3)
-  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deactivatedAt       DateTime?  @map("deactivated_at") @db.Timestamptz(3)
+  /// F01: the TOTP secret (TokenCipher, AAD `user:{id}:totp`); set only while 2FA is on.
+  totpSecretEncrypted String?    @map("totp_secret_encrypted")
+  totpEnabledAt       DateTime?  @map("totp_enabled_at") @db.Timestamptz(3)
+  /// F01 replay guard: the last accepted 30-second step; a code is good once.
+  totpLastUsedStep    BigInt?    @map("totp_last_used_step")
+  createdAt           DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   teamOwner       User?             @relation("TeamMembers", fields: [teamOwnerId], references: [id], onDelete: SetNull)
   coHosts         User[]            @relation("TeamMembers")
@@ -110,6 +115,8 @@ model User {
   recurringSeries RecurringSeries[]
 
   sessions               Session[]
+  /// F01: single-use 2FA recovery codes (argon2id hashes).
+  recoveryCodes          RecoveryCode[]
   verificationTokens     VerificationToken[]
   eventTypes             EventType[]
   schedules              Schedule[]
@@ -146,11 +153,27 @@ model Session {
   /// Absolute expiry; idle expiry is computed from lastSeenAt.
   expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
   revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(3)
+  /// F01: when a 2FA code was last entered for this session (sign-in or step-up).
+  stepUpAt   DateTime? @map("step_up_at") @db.Timestamptz(3)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, revokedAt])
   @@map("sessions")
+}
+
+/// F01: one 2FA recovery code. Ten per account, each usable once; only the argon2id hash is kept.
+model RecoveryCode {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  codeHash  String    @map("code_hash")
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("recovery_codes")
 }
 
 model VerificationToken {

@@ -220,6 +220,25 @@ export const accountCoHostInviteSchema = z.strictObject({
   ...actionFields,
   inviterName: nameSchema,
 });
+/** F01: what happened to the account's two-factor sign-in. */
+export const TWO_FACTOR_EVENTS = [
+  'enabled',
+  'disabled',
+  'recovery-code-used',
+  'too-many-attempts',
+] as const;
+/** F01: a security notice about two-factor sign-in (never suppressible: ACCOUNT). */
+export const accountTwoFactorNoticeSchema = z
+  .strictObject({
+    name: nameSchema,
+    event: z.enum(TWO_FACTOR_EVENTS),
+    /** recovery-code-used: how many unused codes remain. */
+    recoveryCodesLeft: z.int().min(0).max(10).optional(),
+  })
+  .refine((data) => data.event !== 'recovery-code-used' || data.recoveryCodesLeft !== undefined, {
+    message: 'Say how many recovery codes are left',
+    path: ['recoveryCodesLeft'],
+  });
 export const accountEmailChangedNoticeSchema = z.strictObject({
   name: nameSchema,
   newEmail: z.email(),
@@ -358,6 +377,7 @@ export type AccountEmailChangeData = z.output<typeof accountEmailChangeSchema>;
 export type AccountNoticeData = z.output<typeof accountPasswordChangedSchema>;
 export type AccountCoHostInviteData = z.output<typeof accountCoHostInviteSchema>;
 export type AccountEmailChangedNoticeData = z.output<typeof accountEmailChangedNoticeSchema>;
+export type AccountTwoFactorNoticeData = z.output<typeof accountTwoFactorNoticeSchema>;
 export type AccountHolidaysReviewData = z.output<typeof accountHolidaysReviewSchema>;
 /** Phase 13 M6: what a waitlist entry waits for, as the email shows it. */
 const waitlistTargetSchema = z.discriminatedUnion('type', [

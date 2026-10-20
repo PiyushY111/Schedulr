@@ -18,6 +18,7 @@ import { validate } from '../../../middleware/validate';
 import { authRequestContext } from '../auth-http';
 import type { AuthCookieEnv } from '../auth-http';
 import type { UserViews } from '../auth.mapper';
+import { setChallengeCookie } from '../two-factor/challenge-cookie';
 
 import type { GoogleAuthService, GoogleCallbackResult } from './google-auth.service';
 import { GOOGLE_INTENTS, OAUTH_STATE_TTL_SEC } from './oauth-state.store';
@@ -74,6 +75,13 @@ export function googleAuthRoutes({
       const fromSettings = result.intent === 'link' || result.intent === 'reauth';
       const page = result.page ?? (fromSettings ? '/app/settings/security' : '/auth/login');
       res.redirect(303, web(`${page}?error=${result.error}`));
+      return;
+    }
+    if (result.kind === 'two-factor') {
+      setChallengeCookie(res, env, result.challengeToken);
+      const page = new URL('/auth/2fa', env.WEB_PUBLIC_URL);
+      page.searchParams.set('next', result.next);
+      res.redirect(303, page.toString());
       return;
     }
     if (result.kind === 'signed-in') {

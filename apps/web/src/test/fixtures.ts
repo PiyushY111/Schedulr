@@ -27,6 +27,10 @@ export const owner: Me = {
   timeFormat: 'H24',
   hasPassword: true,
   googleLinked: false,
+  twoFactorEnabled: false,
+  // Later than any test clock: the account is never a week old, so the 2FA nudge stays out of
+  // unrelated tests (the nudge tests set their own date).
+  createdAt: '2099-01-01T00:00:00.000Z',
   isAdmin: true,
   role: 'OWNER',
 };

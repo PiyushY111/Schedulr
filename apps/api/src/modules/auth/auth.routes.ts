@@ -44,6 +44,8 @@ export interface AuthRouteDeps {
   passwordReset: ReturnType<typeof createPasswordResetController>;
   /** `/auth/google/*` (M6). */
   google: Router;
+  /** F01: `/auth/2fa/*`. */
+  twoFactor: Router;
   /** Phase 13 M0: `/auth/invites/:token` (co-host invite page data and acceptance). */
   invites: AcceptInviteController;
   limiters: AuthLimiters;
@@ -73,6 +75,7 @@ export function authRoutes({
   emailVerification,
   passwordReset,
   google,
+  twoFactor,
   invites,
   limiters,
   botGuard,
@@ -150,5 +153,6 @@ export function authRoutes({
     invites.accept,
   );
   mount(router, '/google', google);
+  mount(router, '/2fa', twoFactor);
   return router;
 }

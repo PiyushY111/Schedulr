@@ -58,6 +58,19 @@ export function sendAuthEmail(
           expiresInMinutes: TEAM_INVITE_TTL_DAYS * MINUTES_PER_DAY,
         },
       });
+    case 'two-factor-notice': {
+      const { twoFactorEvent: event, recoveryCodesLeft } = data;
+      if (event === undefined) throw new Error('A two-factor notice needs twoFactorEvent');
+      return sendEmail({
+        ...base,
+        template: 'account.two-factor-notice',
+        data: {
+          name: data.name,
+          event,
+          ...(recoveryCodesLeft === undefined ? {} : { recoveryCodesLeft }),
+        },
+      });
+    }
     case 'email-changed-notice':
       return sendEmail({
         ...base,

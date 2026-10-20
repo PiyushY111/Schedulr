@@ -137,6 +137,11 @@ export const fixtures = {
     name: 'Asha Rao',
     newEmail: 'asha@new.example.com',
   } satisfies Input<typeof schemas.accountEmailChangedNoticeSchema>,
+  'account.two-factor-notice': {
+    name: 'Asha Rao',
+    event: 'recovery-code-used',
+    recoveryCodesLeft: 9,
+  } satisfies Input<typeof schemas.accountTwoFactorNoticeSchema>,
   'waitlist.joined': {
     name: 'Sam Lee',
     eventTitle: 'Intro call',

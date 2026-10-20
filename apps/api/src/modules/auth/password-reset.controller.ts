@@ -6,7 +6,7 @@ import type { ResetPasswordInput } from '@scheduler/shared';
 import type { BackgroundTasks } from '../../lib/background';
 import type { Csrf } from '../../middleware/csrf';
 
-import { authRequestContext, respondSignedIn } from './auth-http';
+import { authRequestContext, respondSignInResult } from './auth-http';
 import type { AuthCookieEnv } from './auth-http';
 import type { UserViews } from './auth.mapper';
 import type { PasswordResetService } from './password-reset.service';
@@ -34,11 +34,11 @@ export function createPasswordResetController({
   };
 
   const reset: RequestHandler = async (req, res) => {
-    const signedIn = await service.reset(
+    const result = await service.reset(
       req.valid.body as ResetPasswordInput,
       authRequestContext(req, env),
     );
-    respondSignedIn(res, { env, csrf, views }, 200, signedIn);
+    respondSignInResult(res, { env, csrf, views }, 200, result);
   };
 
   return { forgot, reset };

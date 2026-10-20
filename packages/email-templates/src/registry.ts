@@ -3,6 +3,7 @@ import { createElement } from 'react';
 import type { FunctionComponent, ReactElement } from 'react';
 import type { z } from 'zod';
 
+import { TWO_FACTOR_SUBJECTS } from './components/two-factor-copy';
 import { formatLocalDate } from './format';
 import * as schemas from './schemas';
 import { AccountCoHostInvite } from './templates/account-co-host-invite';
@@ -11,6 +12,7 @@ import { AccountEmailChangedNotice } from './templates/account-email-changed-not
 import { AccountHolidaysReview } from './templates/account-holidays-review';
 import { AccountPasswordChanged } from './templates/account-password-changed';
 import { AccountResetPassword } from './templates/account-reset-password';
+import { AccountTwoFactorNotice } from './templates/account-two-factor-notice';
 import { AccountVerifyEmail } from './templates/account-verify-email';
 import { AlertDelivery } from './templates/alert-delivery';
 import { BookingApprovalRequested } from './templates/booking-approval-requested';
@@ -207,6 +209,12 @@ export const registry = {
     schemas.accountEmailChangedNoticeSchema,
     'ACCOUNT',
     () => 'Your email was changed',
+  ),
+  'account.two-factor-notice': def(
+    AccountTwoFactorNotice,
+    schemas.accountTwoFactorNoticeSchema,
+    'ACCOUNT',
+    (d) => TWO_FACTOR_SUBJECTS[d.event],
   ),
   'waitlist.joined': def(
     WaitlistJoined,

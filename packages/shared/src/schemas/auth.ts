@@ -99,6 +99,10 @@ export const meSchema = z.strictObject({
   timeFormat: z.enum(['H12', 'H24']),
   hasPassword: z.boolean(),
   googleLinked: z.boolean(),
+  /** F01: two-factor sign-in is on. */
+  twoFactorEnabled: z.boolean(),
+  /** F01: when the account was created (the 2FA nudge waits a week). */
+  createdAt: z.iso.datetime(),
   /** Multi-user: the operator (sees the Email section). */
   isAdmin: z.boolean(),
   /** Phase 13: a CO_HOST manages only their own calendars and availability. */

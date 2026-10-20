@@ -33,6 +33,8 @@ export function toMe(
     timeFormat: user.timeFormat,
     hasPassword: user.passwordHash !== null,
     googleLinked: user.googleSub !== null,
+    twoFactorEnabled: user.totpEnabledAt !== null,
+    createdAt: user.createdAt.toISOString(),
     isAdmin: isAdminAccount(
       { isAdmin: user.isAdmin, email: user.email, emailVerified },
       adminEmails,

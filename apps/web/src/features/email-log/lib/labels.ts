@@ -92,6 +92,7 @@ const TEMPLATE_LABELS: Record<string, string> = {
   'account.email-change': 'Confirm new email',
   'account.password-changed': 'Password changed',
   'account.email-changed-notice': 'Email changed',
+  'account.two-factor-notice': 'Two-factor sign-in',
   'account.co-host-invite': 'Co-host invite',
   'account.holidays-review': 'Holidays review',
   raw: 'Email',

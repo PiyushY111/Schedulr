@@ -170,6 +170,13 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
             { path: 'verify', element: <Verify /> },
             { path: 'forgot', element: <Forgot /> },
             { path: 'reset', element: <Reset /> },
+            {
+              // F01: the code step after the password or Google (no loader: anonymous by design).
+              path: '2fa',
+              lazy: async () => ({
+                Component: (await import('../routes/auth/two-factor.tsx')).TwoFactorChallenge,
+              }),
+            },
           ],
         },
         {

@@ -9,6 +9,7 @@ import { ChangePasswordForm } from '../../../features/settings/components/change
 import { DeleteAccountDialog } from '../../../features/settings/components/delete-account-dialog.tsx';
 import { GoogleLinkCard } from '../../../features/settings/components/google-link-card.tsx';
 import { SessionsList } from '../../../features/settings/components/sessions-list.tsx';
+import { TwoFactorCard } from '../../../features/two-factor/components/two-factor-card.tsx';
 
 export function SecuritySettings() {
   const { data: me } = useSuspenseQuery(meQueryOptions);
@@ -40,6 +41,17 @@ export function SecuritySettings() {
         </CardHeader>
         <CardContent>
           <ChangeEmailForm hasPassword={me.hasPassword} email={me.email} />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Two-factor sign-in</CardTitle>
+          <CardDescription>
+            A code from an authenticator app on your phone, asked for after your password or Google.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <TwoFactorCard me={me} />
         </CardContent>
       </Card>
       {(status?.googleEnabled === true || me.googleLinked) && (
