@@ -114,7 +114,9 @@ test('a new booking → browser push within 5 s → the message log shows each e
   await signIn(page, seed.email, seed.password);
   await page.goto('/app/email/messages');
   await page.getByLabel('Search').fill(invitee);
-  // The invitee's own row: until the search applies, other bookings' rows are listed too.
+  // The search reaches the URL after a debounce; clicking a row before then lets that URL update
+  // cancel the (lazy) navigation to the email, leaving the log on screen.
+  await expect(page).toHaveURL(new RegExp(`[?&]q=${encodeURIComponent(invitee)}`));
   const link = page
     .getByRole('row', { name: new RegExp(invitee) })
     .getByRole('link', { name: /Confirmed/ })
