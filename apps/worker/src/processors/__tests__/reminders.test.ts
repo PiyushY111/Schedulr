@@ -303,7 +303,8 @@ describe('scheduled → due → delivered', () => {
         timeout: 5000,
       })
       .toBe(1);
-    expect(await rowStatus(inviteeJob?.id)).toBe('DONE');
+    // The row is marked DONE just after the email is queued: wait for it too.
+    await expect.poll(() => rowStatus(inviteeJob?.id), { timeout: 5000 }).toBe('DONE');
   });
 });
 
