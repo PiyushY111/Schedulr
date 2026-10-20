@@ -30,6 +30,11 @@ export interface SessionMeta {
   ip?: string | undefined;
 }
 
+export interface SessionOptions {
+  /** F01: a 2FA code was just entered (challenge or step-up): the session counts as stepped up. */
+  stepUp?: boolean;
+}
+
 export interface CreatedSession {
   /** Raw cookie value. Never stored or logged; only its sha256 is persisted. */
   token: string;
@@ -59,12 +64,21 @@ export function createSessionService({
   now = () => new Date(),
   adminEmails = [],
 }: SessionServiceDeps) {
-  const toAuth = ({ id, userId, role, account, createdAt }: SessionRecord): AuthContext => ({
+  const toAuth = ({
+    id,
+    userId,
+    role,
+    account,
+    createdAt,
+    stepUpAt,
+  }: SessionRecord): AuthContext => ({
     sessionId: id,
     userId,
     role,
     isAdmin: isAdminAccount(account, adminEmails),
     authenticatedAt: createdAt.getTime(),
+    twoFactorEnabled: account.twoFactorEnabled,
+    stepUpAt: stepUpAt?.getTime() ?? null,
   });
 
   const idleSec = env.SESSION_IDLE_DAYS * 86_400;
@@ -117,7 +131,11 @@ export function createSessionService({
     await cache.revoke(tokenHashes, REVOCATION_TOMBSTONE_SEC);
   }
 
-  async function createSession(userId: string, meta: SessionMeta): Promise<CreatedSession> {
+  async function createSession(
+    userId: string,
+    meta: SessionMeta,
+    { stepUp = false }: SessionOptions = {},
+  ): Promise<CreatedSession> {
     const at = now();
     const token = generateToken();
     const tokenHash = hashToken(token);
@@ -127,6 +145,7 @@ export function createSessionService({
       userAgent: meta.userAgent?.slice(0, USER_AGENT_MAX_LENGTH) ?? null,
       ipPrefix: meta.ip === undefined ? null : (ipPrefix(meta.ip) ?? null),
       expiresAt: new Date(at.getTime() + env.SESSION_ABSOLUTE_DAYS * DAY_MS),
+      stepUpAt: stepUp ? at : null,
     });
     await cacheSession(tokenHash, record, at);
     return { token, auth: toAuth(record), expiresAt: record.expiresAt };
@@ -186,11 +205,16 @@ export function createSessionService({
      * Session-fixation defence for login / signup / Google login: revoke whatever session the
      * browser already had, then issue a brand-new one.
      */
-    async rotate(previousToken: string | undefined, userId: string, meta: SessionMeta) {
+    async rotate(
+      previousToken: string | undefined,
+      userId: string,
+      meta: SessionMeta,
+      options?: SessionOptions,
+    ) {
       if (previousToken !== undefined && TOKEN_FORMAT.test(previousToken)) {
         await dropFromCache(await repository.revokeByTokenHash(hashToken(previousToken), now()));
       }
-      return createSession(userId, meta);
+      return createSession(userId, meta, options);
     },
 
     listActive: (userId: string): Promise<ActiveSession[]> =>

@@ -7,7 +7,7 @@ import { passwordSchema } from '@scheduler/shared';
 import { Button } from '@scheduler/ui';
 
 import { FormAlert, PasswordField } from '../../components/form-field.tsx';
-import { useResetPassword } from '../../features/auth/api.ts';
+import { needsTwoFactor, twoFactorPath, useResetPassword } from '../../features/auth/api.ts';
 import { AuthCard } from '../../features/auth/components/auth-card.tsx';
 import { useLinkToken } from '../../features/auth/use-link-token.ts';
 import { formErrorMessage, serverFieldErrors, shownOnFields } from '../../lib/form-errors.ts';
@@ -35,8 +35,11 @@ export function Reset() {
     reset.mutate(
       { token: token ?? '', password },
       {
-        onSuccess: () => {
-          void navigate('/app', { replace: true });
+        onSuccess: (response) => {
+          // F01: a reset keeps 2FA on; the code step still comes before the account.
+          void navigate(needsTwoFactor(response) ? twoFactorPath('/app') : '/app', {
+            replace: true,
+          });
         },
         onError: (error) => {
           const message = serverFieldErrors(error).password;

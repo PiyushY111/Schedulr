@@ -106,6 +106,21 @@ Sent by Schedulr.",
 }
 `;
 
+exports[`every registry key > account.two-factor-notice matches its reviewed snapshot 1`] = `
+{
+  "subject": "A recovery code was used to sign in",
+  "text": "A RECOVERY CODE WAS USED TO SIGN IN
+
+Hi Asha Rao,
+
+A recovery code was just used to sign in to your account. 9 recovery codes are left; you can make new ones in Settings → Security.
+
+If this wasn't you, reset your password straight away.
+
+Sent by Schedulr.",
+}
+`;
+
 exports[`every registry key > account.verify-email matches its reviewed snapshot 1`] = `
 {
   "subject": "Verify your email",

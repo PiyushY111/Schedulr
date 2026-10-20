@@ -22,6 +22,8 @@ import { authRoutes } from './modules/auth/auth.routes';
 import { createEmailVerificationController } from './modules/auth/email-verification.controller';
 import { googleAuthRoutes } from './modules/auth/google/google-auth.routes';
 import { createPasswordResetController } from './modules/auth/password-reset.controller';
+import { createTwoFactorController } from './modules/auth/two-factor/two-factor.controller';
+import { twoFactorRoutes } from './modules/auth/two-factor/two-factor.routes';
 import { createAvailabilityController } from './modules/availability/controller';
 import { availabilityRoutes, publicSlotsRoutes } from './modules/availability/routes';
 import { avatarRoutes, publicAvatarRoutes } from './modules/avatar/avatar.routes';
@@ -143,6 +145,16 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
       startLimiter: limits.authGoogleStartIp,
       clock,
       views,
+    }),
+    twoFactor: twoFactorRoutes({
+      controller: createTwoFactorController({
+        twoFactor: services.twoFactor,
+        csrf,
+        env: deps.env,
+        views,
+      }),
+      clock,
+      codeLimiter: services.rateLimits.authTwoFactorIp,
     }),
     invites: createAcceptInviteController({
       service: services.acceptInvite,

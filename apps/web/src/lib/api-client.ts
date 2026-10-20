@@ -31,12 +31,18 @@ export class ApiError extends Error {
 
 const CSRF_HEADER = 'X-CSRF-Token';
 const REAUTH_REQUIRED = 'REAUTH_REQUIRED';
+/** F01: the account has 2FA, so the proof is a code from the authenticator app. */
+const STEP_UP_REQUIRED = 'STEP_UP_REQUIRED';
+
+export type ReauthReason = typeof REAUTH_REQUIRED | typeof STEP_UP_REQUIRED;
+const isReauthReason = (code: string): code is ReauthReason =>
+  code === REAUTH_REQUIRED || code === STEP_UP_REQUIRED;
 
 /**
- * Phase 8 M3: asks the owner to prove identity again (the re-auth dialog). Resolves true once a
- * fresh session exists, false if they cancelled.
+ * Phase 8 M3: asks the owner to prove identity again (the re-auth dialog): a password or Google,
+ * or with 2FA on a code (F01). Resolves true once a fresh session exists, false if they cancelled.
  */
-export type ReauthHandler = () => Promise<boolean>;
+export type ReauthHandler = (reason: ReauthReason) => Promise<boolean>;
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 const retryAfterOf = (response: Response) => {
@@ -117,20 +123,20 @@ export class ApiClient {
   }
 
   /**
-   * A sensitive change answered REAUTH_REQUIRED: the server rejected it before doing anything,
-   * so after the owner re-authenticates the same request is retried, once.
+   * A sensitive change answered REAUTH_REQUIRED (or STEP_UP_REQUIRED): the server rejected it
+   * before doing anything, so after the owner proves identity the same request is retried, once.
    */
   private async request<T>(method: string, path: string, options: SendOptions = {}): Promise<T> {
     try {
       return await this.requestWithCsrf<T>(method, path, options);
     } catch (error) {
-      if (!(error instanceof ApiError) || error.code !== REAUTH_REQUIRED) throw error;
+      if (!(error instanceof ApiError) || !isReauthReason(error.code)) throw error;
       const handler = this.reauthHandler;
       if (handler === undefined) throw error;
-      if (!(await handler())) {
+      if (!(await handler(error.code))) {
         throw new ApiError({
           message: 'Confirm it is you to make this change.',
-          code: REAUTH_REQUIRED,
+          code: error.code,
           status: error.status,
           requestId: error.requestId,
         });

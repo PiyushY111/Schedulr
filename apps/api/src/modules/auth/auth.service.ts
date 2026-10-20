@@ -26,12 +26,32 @@ export interface AuthServiceDeps {
   signupOpen: boolean;
   /** Runs after the owner is created (M5: issue + send the verification email). */
   onOwnerCreated?: (user: UserRecord) => Promise<void>;
+  /** F01: after the password, a session, or a 2FA challenge when the account has it on. */
+  completeSignIn?: CompleteSignIn;
 }
 
 export interface SignedIn {
   user: UserRecord;
   session: CreatedSession;
 }
+
+/** F01: the password (or Google, or a reset) was right; a 2FA code must follow. */
+export interface PendingTwoFactor {
+  user: UserRecord;
+  /** The challenge cookie's value. Only its hash is stored. */
+  challengeToken: string;
+}
+
+export type SignInResult = SignedIn | PendingTwoFactor;
+
+export const isPendingTwoFactor = (result: SignInResult): result is PendingTwoFactor =>
+  'challengeToken' in result;
+
+/** Turns a proven first factor into a session or, with 2FA on, a challenge (two-factor module). */
+export type CompleteSignIn = (
+  user: UserRecord,
+  request: AuthRequestContext,
+) => Promise<SignInResult>;
 
 /** Context from the request: the cookie the browser already had, plus client metadata. */
 export interface AuthRequestContext {
@@ -74,6 +94,10 @@ export function createAuthService({
   googleEnabled,
   signupOpen,
   onOwnerCreated = () => Promise.resolve(),
+  completeSignIn = async (user, { previousToken, meta }) => ({
+    user,
+    session: await sessions.rotate(previousToken, user.id, meta),
+  }),
 }: AuthServiceDeps) {
   async function createOwner(input: SignupInput): Promise<UserRecord> {
     const strength = validatePasswordStrength(input.password);
@@ -143,11 +167,15 @@ export function createAuthService({
       return { user, session };
     },
 
-    async login(input: LoginInput, { previousToken, meta }: AuthRequestContext): Promise<SignedIn> {
+    async login(input: LoginInput, request: AuthRequestContext): Promise<SignInResult> {
       const user = await verifyCredentials(input);
-      const session = await sessions.rotate(previousToken, user.id, meta);
-      logger.info({ event: 'auth.login', userId: user.id }, 'Logged in');
-      return { user, session };
+      const result = await completeSignIn(user, request);
+      const twoFactor = isPendingTwoFactor(result);
+      logger.info(
+        { event: twoFactor ? 'auth.login.password_ok' : 'auth.login', userId: user.id },
+        twoFactor ? 'Password accepted; waiting for the 2FA code' : 'Logged in',
+      );
+      return result;
     },
 
     /**

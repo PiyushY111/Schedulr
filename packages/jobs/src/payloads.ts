@@ -37,6 +37,8 @@ export const AUTH_EMAIL_KINDS = [
   'email-changed-notice',
   /** Phase 13 M0: an owner invites a co-host (7-day link to /auth/invite/<token>). */
   'co-host-invite',
+  /** F01: two-factor sign-in turned on/off, a recovery code used, too many wrong codes. */
+  'two-factor-notice',
 ] as const;
 
 export type AuthEmailKind = (typeof AUTH_EMAIL_KINDS)[number];
@@ -50,6 +52,12 @@ const sendAuthEmailSchema = z.strictObject({
     newEmail: z.email().optional(),
     /** co-host-invite: the owner who sent it. */
     inviterName: z.string().min(1).max(80).optional(),
+    /** two-factor-notice: what happened. */
+    twoFactorEvent: z
+      .enum(['enabled', 'disabled', 'recovery-code-used', 'too-many-attempts'])
+      .optional(),
+    /** two-factor-notice (recovery-code-used): unused codes left. */
+    recoveryCodesLeft: z.int().min(0).max(10).optional(),
   }),
 });
 

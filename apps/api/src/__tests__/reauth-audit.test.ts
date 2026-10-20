@@ -18,6 +18,11 @@ const SENSITIVE_ROUTES = [
   'DELETE /me/sessions/:id',
   // Unlinking Google sign-in (linking is checked in the start route: it is a navigation).
   'DELETE /auth/google/',
+  // F01: turning 2FA on needs a recent sign-in; with it on, these need a fresh code (step-up).
+  'POST /auth/2fa/setup',
+  'POST /auth/2fa/enable',
+  'POST /auth/2fa/recovery-codes',
+  'DELETE /auth/2fa/',
   'POST /integrations/google/connect',
   'DELETE /integrations/connections/:id',
   'PUT /integrations/destination',

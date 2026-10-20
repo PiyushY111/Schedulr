@@ -25,6 +25,13 @@ export const defaultHandlers = [
       { headers: { 'X-CSRF-Token': 'csrf-anon' } },
     ),
   ),
+  // F01: two-factor sign-in is off unless a test turns it on.
+  http.get(`${API}/auth/2fa`, () =>
+    HttpResponse.json({
+      success: true,
+      data: { enabled: false, enabledAt: null, recoveryCodesLeft: 0 },
+    }),
+  ),
   http.get(`${API}/health`, () => HttpResponse.json({ status: 'ok', uptime: 1 })),
   http.get(`${API}/integrations`, () => HttpResponse.json({ success: true, data: noIntegrations })),
   // Phase 9 M8: the vacation card on the dashboard and Availability page.

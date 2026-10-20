@@ -6,6 +6,12 @@ import type { VerificationService } from '../verification/verification.service';
 
 import type { UserRecord } from './user.repository';
 
+export interface TwoFactorNotice {
+  event: 'enabled' | 'disabled' | 'recovery-code-used' | 'too-many-attempts';
+  /** recovery-code-used: unused codes left. */
+  recoveryCodesLeft?: number;
+}
+
 export interface AuthEmailsDeps {
   verification: VerificationService;
   emailQueue: Pick<Queue, 'name' | 'add'>;
@@ -77,6 +83,29 @@ export function createAuthEmails({ verification, emailQueue, webUrl }: AuthEmail
           link: new URL(`/auth/invite/${token.token}`, webUrl).toString(),
         },
         dedupeId: `${invite.id}-${token.tokenHash.slice(0, 16)}`,
+      });
+    },
+
+    /**
+     * F01: a two-factor change or warning, to the account address. `eventId` makes it idempotent
+     * (e.g. one "too many wrong codes" email per challenge).
+     */
+    async sendTwoFactorNotice(
+      user: UserRecord,
+      notice: TwoFactorNotice,
+      eventId: string,
+    ): Promise<void> {
+      await enqueueAuthEmail(emailQueue, {
+        kind: 'two-factor-notice',
+        to: user.email,
+        data: {
+          name: user.name,
+          twoFactorEvent: notice.event,
+          ...(notice.recoveryCodesLeft === undefined
+            ? {}
+            : { recoveryCodesLeft: notice.recoveryCodesLeft }),
+        },
+        dedupeId: eventId,
       });
     },
 

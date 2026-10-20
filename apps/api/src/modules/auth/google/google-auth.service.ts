@@ -7,7 +7,8 @@ import type { Logger } from '../../../lib/logger';
 import type { AuthContext } from '../../sessions/auth-context';
 import type { CreatedSession, SessionService } from '../../sessions/session.service';
 import type { AcceptInviteService } from '../accept-invite.service';
-import type { AuthRequestContext } from '../auth.service';
+import { isPendingTwoFactor } from '../auth.service';
+import type { AuthRequestContext, CompleteSignIn } from '../auth.service';
 import { UniqueViolationError } from '../user.repository';
 import type { UserRecord, UserRepository } from '../user.repository';
 
@@ -43,6 +44,8 @@ export const GOOGLE_REAUTH_MAX_AGE_MS = 5 * 60_000;
 
 export type GoogleCallbackResult =
   | { kind: 'signed-in'; session: CreatedSession; next: string }
+  /** F01: Google proved the first factor; the 2FA page asks for the code. */
+  | { kind: 'two-factor'; challengeToken: string; next: string }
   | { kind: 'linked'; next: string }
   | {
       kind: 'failed';
@@ -85,6 +88,8 @@ export interface GoogleAuthServiceDeps {
   onOwnerCreated?: (user: UserRecord) => Promise<void>;
   /** Phase 13: co-host invite acceptance (the only way Google creates a co-host). */
   acceptInvite?: Pick<AcceptInviteService, 'acceptWithGoogle'>;
+  /** F01: a Google login of an account with 2FA goes through the same challenge as a password. */
+  completeSignIn?: CompleteSignIn;
 }
 
 /** AppError codes from invite acceptance → the codes the web app shows. */
@@ -115,6 +120,7 @@ export function createGoogleAuthService({
   signupOpen = true,
   onOwnerCreated = () => Promise.resolve(),
   acceptInvite,
+  completeSignIn,
 }: GoogleAuthServiceDeps) {
   const requireGoogle = () => {
     if (google === undefined) throw new NotFoundError('Google sign-in is not configured');
@@ -200,6 +206,20 @@ export function createGoogleAuthService({
   async function signedIn(user: UserRecord, saved: SavedOAuthState, request: AuthRequestContext) {
     const session = await sessions.rotate(request.previousToken, user.id, request.meta);
     return { kind: 'signed-in', session, next: saved.next } satisfies GoogleCallbackResult;
+  }
+
+  /** A returning account: a session, or the 2FA challenge when it has 2FA on. */
+  async function logIn(
+    user: UserRecord,
+    saved: SavedOAuthState,
+    request: AuthRequestContext,
+  ): Promise<GoogleCallbackResult> {
+    if (completeSignIn === undefined) return signedIn(user, saved, request);
+    const result = await completeSignIn(user, request);
+    if (isPendingTwoFactor(result)) {
+      return { kind: 'two-factor', challengeToken: result.challengeToken, next: saved.next };
+    }
+    return { kind: 'signed-in', session: result.session, next: saved.next };
   }
 
   async function link(
@@ -320,7 +340,7 @@ export function createGoogleAuthService({
       // Phase 13: a removed co-host can never sign in again.
       if (user?.deactivatedAt !== null) return failed('google_not_linked', 'login');
       logger.info({ event: 'auth.login_google', userId: user.id }, 'Logged in with Google');
-      return signedIn(user, saved, input.request);
+      return logIn(user, saved, input.request);
     },
 
     /** Refused without a password: the owner would have no way left to sign in. */

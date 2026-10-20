@@ -33,6 +33,13 @@ const CO_HOST_ROUTES = new Set([
   'POST /auth/reauth',
   'POST /auth/verify-email/resend',
   'DELETE /auth/google/',
+  // F01: co-hosts turn on and use their own two-factor sign-in.
+  'GET /auth/2fa/',
+  'POST /auth/2fa/setup',
+  'POST /auth/2fa/enable',
+  'POST /auth/2fa/step-up',
+  'POST /auth/2fa/recovery-codes',
+  'DELETE /auth/2fa/',
   'PUT /me/avatar/',
   'DELETE /me/avatar/',
   'GET /me/sessions',

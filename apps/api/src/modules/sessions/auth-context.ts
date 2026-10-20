@@ -13,4 +13,8 @@ export interface AuthContext {
    * Google sign-in, reset or re-auth (all rotate), so it is the session's creation time.
    */
   authenticatedAt: number;
+  /** F01: the account has two-factor sign-in on (sensitive changes then need a code). */
+  twoFactorEnabled: boolean;
+  /** F01: when a 2FA code was last entered for this session (epoch ms), or null. */
+  stepUpAt: number | null;
 }

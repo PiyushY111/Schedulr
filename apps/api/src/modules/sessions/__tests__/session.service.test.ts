@@ -105,7 +105,19 @@ describe('resolveSession', () => {
       role: 'OWNER',
       isAdmin: false,
       authenticatedAt: auth.authenticatedAt,
+      twoFactorEnabled: false,
+      stepUpAt: null,
     });
+  });
+
+  it('F01: marks a session born from a 2FA code as stepped up', async () => {
+    const sessions = build();
+    const { token, auth } = await sessions.createSession(userId, meta, { stepUp: true });
+
+    // The app stamps stepUpAt; Postgres stamps createdAt: the same moment, give or take.
+    expect(Math.abs((auth.stepUpAt ?? 0) - auth.authenticatedAt)).toBeLessThan(5_000);
+    await flushTestRedis(redis);
+    expect((await sessions.resolveSession(token))?.stepUpAt).toBe(auth.stepUpAt);
   });
 
   it('falls back to the database when Redis was flushed, and re-caches', async () => {

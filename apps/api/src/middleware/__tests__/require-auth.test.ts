@@ -38,7 +38,15 @@ describe('requireAuth + requireOwner', () => {
 
   it('passes the owner through', async () => {
     await request(
-      guarded({ userId: 'u', sessionId: 's', role: 'OWNER', isAdmin: false, authenticatedAt: 0 }),
+      guarded({
+        userId: 'u',
+        sessionId: 's',
+        role: 'OWNER',
+        isAdmin: false,
+        authenticatedAt: 0,
+        twoFactorEnabled: false,
+        stepUpAt: null,
+      }),
     )
       .get('/owner')
       .expect(200);

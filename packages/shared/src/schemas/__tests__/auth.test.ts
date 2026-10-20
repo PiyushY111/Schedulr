@@ -91,11 +91,15 @@ describe('meSchema', () => {
       timeFormat: 'H24',
       hasPassword: true,
       googleLinked: false,
+      twoFactorEnabled: true,
+      createdAt: '2026-10-01T09:00:00.000Z',
       isAdmin: false,
       role: 'OWNER',
     };
 
     expect(meSchema.parse(me)).toEqual(me);
     expect(meSchema.safeParse({ ...me, passwordHash: 'x' }).success).toBe(false);
+    // F01: whether 2FA is on, never the secret behind it.
+    expect(meSchema.safeParse({ ...me, totpSecretEncrypted: 'v1.x' }).success).toBe(false);
   });
 });

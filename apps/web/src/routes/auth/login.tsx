@@ -9,7 +9,12 @@ import { loginSchema } from '@scheduler/shared';
 import { Alert, Button } from '@scheduler/ui';
 
 import { FormAlert, PasswordField, TextField } from '../../components/form-field.tsx';
-import { setupStatusQueryOptions, useLogin } from '../../features/auth/api.ts';
+import {
+  needsTwoFactor,
+  setupStatusQueryOptions,
+  twoFactorPath,
+  useLogin,
+} from '../../features/auth/api.ts';
 import { AuthCard, AuthGoogleOption } from '../../features/auth/components/auth-card.tsx';
 import { formErrorMessage } from '../../lib/form-errors.ts';
 import { safeNext } from '../../lib/safe-next.ts';
@@ -25,6 +30,7 @@ const NOTICES: Readonly<Record<string, string>> = {
   oauth_state: 'Google sign-in expired or was interrupted. Please try again.',
   oauth_denied: 'Google sign-in was cancelled.',
   oauth_failed: 'Google sign-in failed. Please try again.',
+  two_factor_expired: 'Your sign-in expired before the code was entered. Please sign in again.',
   email_unverified: 'Your Google email address is not verified.',
 };
 
@@ -49,8 +55,8 @@ export function Login() {
 
   const onSubmit = handleSubmit((values) => {
     login.mutate(values, {
-      onSuccess: () => {
-        void navigate(next, { replace: true });
+      onSuccess: (response) => {
+        void navigate(needsTwoFactor(response) ? twoFactorPath(next) : next, { replace: true });
       },
     });
   });

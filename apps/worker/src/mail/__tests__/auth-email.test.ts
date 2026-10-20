@@ -22,6 +22,7 @@ const data = {
   link: LINK,
   newEmail: 'jane@new.example.com',
   inviterName: 'Asha Rao',
+  twoFactorEvent: 'enabled' as const,
 };
 
 let prisma: PrismaClient;
@@ -73,6 +74,29 @@ describe('auth emails through the engine', () => {
       });
     },
   );
+
+  it('F01: a two-factor notice carries the event and the codes left, and needs the event', async () => {
+    const { messageId } = await sendAuthEmail(
+      sendEmail,
+      {
+        kind: 'two-factor-notice',
+        to: 'jane@example.com',
+        data: { name: 'Jane', twoFactorEvent: 'recovery-code-used', recoveryCodesLeft: 3 },
+      },
+      'send-auth-two-factor-notice-used',
+    );
+
+    const message = await prisma.emailMessage.findUniqueOrThrow({ where: { id: messageId } });
+    expect(message.subject).toBe('A recovery code was used to sign in');
+    expect(message.textBody).toContain('3 recovery codes are left');
+    expect(() =>
+      sendAuthEmail(
+        sendEmail,
+        { kind: 'two-factor-notice', to: 'jane@example.com', data: { name: 'Jane' } },
+        'x',
+      ),
+    ).toThrow('twoFactorEvent');
+  });
 
   it('puts the token link into the verify and reset emails', async () => {
     for (const kind of ['verify-email', 'reset-password'] as const) {

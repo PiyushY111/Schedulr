@@ -75,6 +75,10 @@ import { createOAuthStateStore } from './modules/auth/google/oauth-state.store';
 import { createLockout } from './modules/auth/lockout';
 import { createPasswordResetService } from './modules/auth/password-reset.service';
 import type { PasswordResetService } from './modules/auth/password-reset.service';
+import { createTwoFactorStore } from './modules/auth/two-factor/challenge.store';
+import { createTwoFactorRepository } from './modules/auth/two-factor/two-factor.repository';
+import { createTwoFactorService } from './modules/auth/two-factor/two-factor.service';
+import type { TwoFactorService } from './modules/auth/two-factor/two-factor.service';
 import { createUserRepository } from './modules/auth/user.repository';
 import { createCalendarBusySource } from './modules/availability/busy-source';
 import { createBusyRepository } from './modules/availability/busy.repository';
@@ -241,6 +245,8 @@ export interface AppServices {
   auth: AuthService;
   emailVerification: EmailVerificationService;
   passwordReset: PasswordResetService;
+  /** F01: TOTP two-factor sign-in, recovery codes and step-up. */
+  twoFactor: TwoFactorService;
   google: GoogleAuthService;
   account: AccountService;
   accountDeletion: AccountDeletionService;
@@ -510,6 +516,22 @@ export function buildServices(deps: AppDeps): AppServices {
     logger,
   });
 
+  const cipher =
+    deps.tokenCipher ??
+    createTokenCipher(parseKeyring(env.TOKEN_ENCRYPTION_KEYS, env.TOKEN_ENCRYPTION_ACTIVE_KEY_ID));
+  const twoFactor = createTwoFactorService({
+    repository: createTwoFactorRepository(prisma),
+    store: createTwoFactorStore(redis),
+    cipher,
+    hasher,
+    users,
+    sessions,
+    lockout,
+    emails,
+    clock,
+    logger,
+  });
+
   const google = createGoogleAuthService({
     google: googleIdentityFrom(deps),
     states: createOAuthStateStore(redis),
@@ -519,12 +541,10 @@ export function buildServices(deps: AppDeps): AppServices {
     signupOpen: env.SIGNUP_MODE === 'open',
     onOwnerCreated: (user) => schedules.ensureDefault(user.id, user.timeZone),
     acceptInvite,
+    completeSignIn: twoFactor.completeSignIn,
   });
 
   const botGuard = botGuardFrom(env, logger, clock);
-  const cipher =
-    deps.tokenCipher ??
-    createTokenCipher(parseKeyring(env.TOKEN_ENCRYPTION_KEYS, env.TOKEN_ENCRYPTION_ACTIVE_KEY_ID));
   const integrations = createIntegrationsRepository(prisma, clock);
   const calendarBackend = createCalendarBackend({
     env,
@@ -1057,6 +1077,7 @@ export function buildServices(deps: AppDeps): AppServices {
       logger,
       googleEnabled: google.enabled,
       signupOpen: env.SIGNUP_MODE === 'open',
+      completeSignIn: twoFactor.completeSignIn,
       // Signup succeeds even if the email cannot be queued right now: the owner can resend.
       onOwnerCreated: async (user) => {
         await schedules.ensureDefault(user.id, user.timeZone);
@@ -1076,7 +1097,9 @@ export function buildServices(deps: AppDeps): AppServices {
       lockout,
       emails,
       logger,
+      completeSignIn: twoFactor.completeSignIn,
     }),
+    twoFactor,
     limiters: {
       signupIp: rateLimits.authSignupIp,
       signupChallengeIp: rateLimits.authSignupChallengeIp,

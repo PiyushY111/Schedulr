@@ -51,6 +51,20 @@ export const ErrorCode = {
   /** 403: a sensitive change needs the owner to prove identity again (password or Google). */
   REAUTH_REQUIRED: 'REAUTH_REQUIRED',
 
+  // F01 — two-factor sign-in
+  /** 401: the authenticator or recovery code is wrong (or was already used). */
+  TWO_FACTOR_INVALID: 'TWO_FACTOR_INVALID',
+  /** 401: the sign-in challenge is gone (expired, finished, or too many wrong codes). */
+  TWO_FACTOR_CHALLENGE_EXPIRED: 'TWO_FACTOR_CHALLENGE_EXPIRED',
+  /** 403: the account has 2FA, so a sensitive change needs a fresh code (step-up). */
+  STEP_UP_REQUIRED: 'STEP_UP_REQUIRED',
+  /** 409: 2FA is already on (setup / enable). */
+  TWO_FACTOR_ALREADY_ENABLED: 'TWO_FACTOR_ALREADY_ENABLED',
+  /** 409: 2FA is off (step-up, regenerate, disable). */
+  TWO_FACTOR_NOT_ENABLED: 'TWO_FACTOR_NOT_ENABLED',
+  /** 409: enabling without a setup in progress (it lasts 10 minutes). */
+  TWO_FACTOR_SETUP_EXPIRED: 'TWO_FACTOR_SETUP_EXPIRED',
+
   // Phase 11 — special links and polls (410: the link or poll is gone for good)
   /** 410: the single-use link already made its booking. */
   LINK_USED: 'LINK_USED',

@@ -22,6 +22,8 @@ const owner: AuthContext = {
   role: 'OWNER',
   isAdmin: false,
   authenticatedAt: LOGIN_AT,
+  twoFactorEnabled: false,
+  stepUpAt: null,
 };
 
 function app(nowMs: number) {
