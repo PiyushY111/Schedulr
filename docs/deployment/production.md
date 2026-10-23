@@ -144,6 +144,14 @@ Delete the old `RENDER_DEPLOY_HOOK_API`, `RENDER_DEPLOY_HOOK_WEB` and `RENDER_DE
 secrets. No AWS keys are stored in GitHub: the workflow signs in with GitHub's OIDC token, and the
 role trusts only jobs in this repository's `production` environment.
 
+Add these as **variables**, not secrets: the workflow reads `vars.*`, and with a secret the AWS
+sign-in fails with "Could not load credentials from any providers".
+
+The repository uses GitHub's immutable OIDC subjects (`repo:owner@ownerId/name@repoId:…`); the
+stack's `GitHubRepositorySubject` parameter must match. If the sign-in fails with "Not authorized
+to perform sts:AssumeRoleWithWebIdentity", compare it with
+`gh api repos/PiyushY111/Schedulr/actions/oidc/customization/sub`.
+
 The backup secrets (`BACKUP_*`) and the `PG_MAJOR` variable stay as they are.
 
 ## 6. First deploy

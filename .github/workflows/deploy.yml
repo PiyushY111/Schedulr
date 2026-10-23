@@ -32,6 +32,20 @@ jobs:
     env:
       AWS_REGION: ${{ vars.AWS_REGION || 'us-east-2' }}
     steps:
+      # Without the role, configure-aws-credentials only says "Could not load credentials".
+      - name: Check the deploy settings
+        env:
+          ROLE: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          INSTANCE: ${{ vars.AWS_INSTANCE_ID }}
+        run: |
+          missing=""
+          [ -n "$ROLE" ] || missing="$missing AWS_DEPLOY_ROLE_ARN"
+          [ -n "$INSTANCE" ] || missing="$missing AWS_INSTANCE_ID"
+          if [ -n "$missing" ]; then
+            echo "::error::Set these as variables (not secrets) in Settings → Environments → production:${missing}"
+            exit 1
+          fi
+
       - name: Checkout repository
         uses: actions/checkout@v4
         with:

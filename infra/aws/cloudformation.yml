@@ -37,10 +37,13 @@ Parameters:
     Default: 30
     MinValue: 20
     Description: Root disk in GB (images, Redis, logs). 30 GB is the free-tier allowance.
-  GitHubRepository:
+  GitHubRepositorySubject:
     Type: String
-    Default: PiyushY111/Schedulr
-    Description: owner/name of the repository whose `production` environment may deploy.
+    Default: PiyushY111@184664175/Schedulr@1395381519
+    Description: >-
+      The repository as GitHub's OIDC token names it: `owner@ownerId/name@repoId` (the repository
+      uses immutable subjects; `gh api repos/OWNER/NAME/actions/oidc/customization/sub` shows the
+      prefix). Its `production` environment may deploy.
   CreateGitHubOidcProvider:
     Type: String
     Default: 'true'
@@ -214,7 +217,7 @@ Resources:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
                 # Only jobs in the `production` environment (its protection rules apply).
-                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubRepository}:environment:production
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubRepositorySubject}:environment:production
       Policies:
         - PolicyName: push-images-and-deploy
           PolicyDocument:
