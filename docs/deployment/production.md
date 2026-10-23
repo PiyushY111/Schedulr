@@ -97,11 +97,11 @@ aws ssm put-parameter --region us-east-2 --type SecureString \
   --name /schedulr/production/RESEND_API_KEY --value 're_…'
 ```
 
-Or load a whole file of `NAME=value` lines (values unquoted). `.env.production` already has this
-shape:
+Or load them all from `.env.production` (git-ignored; `NAME=value` lines, values unquoted). Only
+the lines above its `# --- GitHub` heading go to AWS:
 
 ```bash
-grep -E '^[A-Z0-9_]+=' .env.production | while IFS='=' read -r name value; do
+sed '/^# --- GitHub/q' .env.production | grep -E '^[A-Z0-9_]+=' | while IFS='=' read -r name value; do
   aws ssm put-parameter --region us-east-2 --type SecureString --overwrite \
     --name "/schedulr/production/${name}" --value "${value}" > /dev/null && echo "${name}"
 done
