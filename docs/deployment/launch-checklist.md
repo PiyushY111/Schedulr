@@ -15,7 +15,7 @@ setup steps are in [production.md](production.md).
 
 ## Reliability
 
-- [ ] Uptime monitor on `/api/v1/ready` every 5 minutes, alerting the owner (on Render free this ping also keeps the service awake)
+- [ ] Uptime monitor on `/api/v1/meta` every 5 minutes, alerting the owner
 - [ ] Worker heartbeat visible in logs
 - [ ] Error logs carry request IDs, and link tokens are masked
 
@@ -23,7 +23,7 @@ setup steps are in [production.md](production.md).
 
 - [ ] Nightly database backup runs and lands in the backup bucket; one restore tested into a scratch database
 - [ ] An avatar upload works and the image loads on the public booking page
-- [ ] Production database doesn't expire (Render's free Postgres is deleted after 30 days, so use another provider)
+- [ ] Production database doesn't expire (Neon; free-tier databases elsewhere can expire)
 
 ## Email
 

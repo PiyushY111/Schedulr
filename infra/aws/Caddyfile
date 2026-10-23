@@ -1,0 +1,75 @@
+# Production edge on AWS (2026-10-23; replaces the Render static sites). Caddy terminates HTTPS
+# (Let's Encrypt, renewed automatically; certificates live in the caddy_data volume), serves the
+# web build from /srv/web and forwards /api/* to the api container, so the browser sees one origin
+# (session cookies, CORS, CSP 'self'). Baked into the web image: infra/docker/web.Dockerfile.
+#
+# The header values are literal: caddyfile.test.ts keeps them equal to buildStaticWebCsp().
+# The API sets its own headers (helmet), so these apply to the static files only.
+
+schedulr.piyushydv.com {
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy api:3100
+	}
+
+	handle {
+		root * /srv/web
+		header {
+			Content-Security-Policy "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src https://challenges.cloudflare.com https://embed.schedulr.piyushydv.com; worker-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; object-src 'none'; upgrade-insecure-requests; report-uri /api/v1/csp-reports"
+			Strict-Transport-Security "max-age=31536000; includeSubDomains"
+			X-Content-Type-Options nosniff
+			Referrer-Policy strict-origin-when-cross-origin
+			Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+			X-Frame-Options DENY
+			-Server
+		}
+		header /assets/* Cache-Control "public, max-age=31536000, immutable"
+		header /push-sw.js Cache-Control no-cache
+		# Phase 12 M3: the embed script host pages load. The versioned path is cached for a year;
+		# the plain one for five minutes, so a fix reaches every host page soon.
+		header /embed/v1/* Cache-Control "public, max-age=31536000, immutable"
+		header /embed/embed.js Cache-Control "public, max-age=300"
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+# Phase 12 M4: booking pages for embeds. The same build, on its own subdomain with its own
+# headers: framable by https pages, no X-Frame-Options. Framing is never decided by path on the
+# main site; this site serves files and /embed/* only and sends every other path to the main site.
+embed.schedulr.piyushydv.com {
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy api:3100
+	}
+
+	handle {
+		root * /srv/web
+		header {
+			Content-Security-Policy "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src https://challenges.cloudflare.com; worker-src 'self'; frame-ancestors https:; form-action 'self'; base-uri 'none'; object-src 'none'; upgrade-insecure-requests; report-uri /api/v1/csp-reports"
+			Strict-Transport-Security "max-age=31536000; includeSubDomains"
+			X-Content-Type-Options nosniff
+			Referrer-Policy strict-origin-when-cross-origin
+			Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+			-Server
+		}
+		header /assets/* Cache-Control "public, max-age=31536000, immutable"
+
+		@file {
+			file
+			not path */ /index.html
+		}
+		handle @file {
+			file_server
+		}
+		handle /embed/* {
+			rewrite * /index.html
+			file_server
+		}
+		handle {
+			redir https://schedulr.piyushydv.com{uri} permanent
+		}
+	}
+}

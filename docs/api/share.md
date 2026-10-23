@@ -31,7 +31,7 @@ Crawlers do not run JavaScript, so the tags must be in the HTML itself.
   `/:username` and `/:username/:eventSlug` (not reserved names) with a 5-second timeout and a
   10-minute edge cache, and appends `og:*`, `twitter:card`, a canonical link and, when flagged,
   `robots: noindex` to `<head>`. Any failure serves the page unchanged.
-- **Render static site:** there is no edge code, so shared links show the site's default title and
+- **Caddy (AWS, production):** there is no edge code, so shared links show the site's default title and
   description only — no per-event card. Rich previews need the Pages path (or another proxy in
   front of the site).
 

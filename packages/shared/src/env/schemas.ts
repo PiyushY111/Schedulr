@@ -111,8 +111,8 @@ const apiEnvObject = baseEnvSchema.extend({
   /** Multi-user (2026-10-16): `open` lets anyone sign up; `closed` turns sign-up off. */
   SIGNUP_MODE: z.enum(['open', 'closed']).default('open'),
   ADMIN_EMAILS: adminEmails,
-  /** Set by Render on every deploy; `/meta` reports it so the deploy workflow knows it is live. */
-  RENDER_GIT_COMMIT: optional(z.string().regex(/^[0-9a-f]{7,40}$/)),
+  /** The deployed git commit (set on deploy); `/meta` reports it so the deploy can wait for it. */
+  GIT_COMMIT: optional(z.string().regex(/^[0-9a-f]{7,40}$/)),
 
   // Sessions and CSRF
   SESSION_COOKIE_NAME: cookieName.default('sid'),

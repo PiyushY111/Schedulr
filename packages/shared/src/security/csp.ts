@@ -87,7 +87,7 @@ export function buildWebCsp({
 }
 
 /**
- * The web app's policy where the host serves fixed headers (Render static site), so no per-request
+ * The web app's policy where the host serves fixed headers (Caddy, infra/aws/Caddyfile), so no
  * nonce: scripts from this origin only (the build has no inline script; `theme-init.js` is a file)
  * and Turnstile. `/api` is proxied on the same origin, so `'self'` covers fetches and reports.
  * Inline styles are allowed (never inline scripts): toasts (sonner) and the dialog scroll lock

@@ -106,4 +106,4 @@ flowchart LR
 | Email      | React Email templates, own SMTP delivery with DKIM                   |
 | Calendar   | Google Calendar API, Google Meet                                     |
 | Testing    | Vitest, Supertest, React Testing Library, Testcontainers, Playwright |
-| Delivery   | Docker, GitHub Actions, Render                                       |
+| Delivery   | Docker, GitHub Actions, AWS (EC2, ECR, SSM), Caddy                   |

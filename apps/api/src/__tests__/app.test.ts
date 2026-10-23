@@ -13,8 +13,8 @@ describe('createApp', () => {
     expect(res.body.data.commit).toBeNull();
   });
 
-  it('reports the deployed commit Render passes in (the deploy workflow waits for it)', async () => {
-    const env = testEnv({ RENDER_GIT_COMMIT: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678' });
+  it('reports the deployed commit the host passes in (the deploy workflow waits for it)', async () => {
+    const env = testEnv({ GIT_COMMIT: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678' });
 
     const res = await request(appWith({ env })).get('/api/v1/meta');
 

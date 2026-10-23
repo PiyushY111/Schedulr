@@ -25,7 +25,7 @@ own confirmation and reminder emails.
 
 TypeScript monorepo (pnpm + Turborepo) · React, Vite, TanStack Query, Tailwind · Node.js 22,
 Express, Zod · PostgreSQL, Prisma · Redis, BullMQ · own SMTP email engine with DKIM · Vitest,
-Playwright · Docker, GitHub Actions, Render.
+Playwright · Docker, GitHub Actions, AWS (EC2, ECR, SSM), Caddy.
 
 ## Quick start
 
@@ -55,7 +55,7 @@ packages/
   jobs/       Queue names and job payloads
   email-engine/, email-templates/, integrations/, cache/, ui/, testing/, config/
 e2e/          Playwright end-to-end tests
-infra/        Dockerfiles, Render start script, dev services
+infra/        Dockerfiles, AWS stack (CloudFormation, Compose, Caddy), dev services
 docs/         Product, architecture, security, deployment and runbooks
 ```
 
@@ -74,9 +74,9 @@ Apps depend on packages, never on each other; the boundaries are enforced in CI.
 
 ## Deployment
 
-Production runs on Render from [`render.yaml`](render.yaml): a static site for the web app and one
-service running the API, worker and mailer, with Neon PostgreSQL, Render Key Value (Redis) and
-the Resend email API. Pushes to `main` deploy after CI passes. Step-by-step guide:
+Production runs on one AWS EC2 instance ([`infra/aws/`](infra/aws/)): Docker Compose runs Caddy
+(HTTPS, the web app and embed site), the API, worker and mailer, and Redis, with Neon PostgreSQL
+and the Resend email API. Pushes to `main` deploy after CI passes. Step-by-step guide:
 [docs/deployment/production.md](docs/deployment/production.md).
 
 ## Documentation

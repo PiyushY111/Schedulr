@@ -58,7 +58,7 @@ No critical or high findings.
   validated `embed_host` (https, or http on localhost), so a forged one reaches nobody.
   `booking.completed` carries no name or email.
 - **Framing.** Only `scheduler-embed` sends `frame-ancestors https:`; the main site sends
-  `'none'` and `X-Frame-Options: DENY`, the API too. Checked by `render-yaml.test.ts` and the
+  `'none'` and `X-Frame-Options: DENY`, the API too. Checked by `caddyfile.test.ts` and the
   edge middleware tests; check the live headers with `curl -I` after the deploy.
 - **Fixed in this pass:** the popup never visibly closed in a real browser (its `display:flex`
   overrode the `hidden` attribute; jsdom tests could not see it). Found by `embed.spec.ts`.
