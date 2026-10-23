@@ -1,6 +1,7 @@
-# Deploys to Render once CI is green on main (go-live plan, 2026-10-16). render.yaml sets
-# autoDeploy: false, so a failing build never ships. Rollback: Render dashboard → service →
-# Events → "Rollback" on the last good deploy (docs/deployment/production.md).
+# Deploys to AWS once CI is green on main (2026-10-23; replaces Render). Builds both images, pushes
+# them to ECR tagged with the commit, then runs infra/aws/deploy.sh on the EC2 instance through
+# SSM Run Command (no SSH): migrations first, then the new containers. Setup and rollback:
+# docs/deployment/production.md (roll back by running this workflow by hand with an older commit).
 name: Deploy
 
 on:
@@ -9,6 +10,10 @@ on:
     types: [completed]
     branches: [main]
   workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit, branch or tag to deploy (rollback); empty deploys the branch head
+        required: false
 
 concurrency:
   group: deploy-production
@@ -16,52 +21,112 @@ concurrency:
 
 permissions:
   contents: read
+  id-token: write # GitHub OIDC → the AWS deploy role; no AWS keys are stored in GitHub
 
 jobs:
   deploy:
-    name: Deploy to Render
+    name: Deploy to AWS
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     environment: production
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-2' }}
     steps:
-      - name: Trigger the API deploy
-        env:
-          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_API }}
-          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
-        run: curl --fail --silent --show-error -X POST "${HOOK}&ref=${SHA}"
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.event.workflow_run.head_sha || github.sha }}
 
-      - name: Trigger the web deploy
-        env:
-          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_WEB }}
-          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
-        run: curl --fail --silent --show-error -X POST "${HOOK}&ref=${SHA}"
+      - name: Resolve the commit
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      # Phase 12 M4: the embed site (scheduler-embed) is a separate static site built from the
-      # same code. Skipped with a warning until its hook secret exists, so a missing secret never
-      # blocks the main deploy.
-      - name: Trigger the embed site deploy
+      - name: Sign in to AWS
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Sign in to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push the app image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/docker/app.Dockerfile
+          push: true
+          tags: ${{ steps.ecr.outputs.registry }}/schedulr-app:${{ steps.commit.outputs.sha }}
+          cache-from: type=gha,scope=app
+          cache-to: type=gha,scope=app,mode=max
+
+      - name: Build and push the web image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/docker/web.Dockerfile
+          push: true
+          tags: ${{ steps.ecr.outputs.registry }}/schedulr-web:${{ steps.commit.outputs.sha }}
+          build-args: |
+            VITE_OPERATOR_NAME=${{ vars.VITE_OPERATOR_NAME }}
+            VITE_CONTACT_EMAIL=${{ vars.VITE_CONTACT_EMAIL }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,scope=web,mode=max
+
+      - name: Run the deploy on the instance
         env:
-          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_EMBED }}
-          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          INSTANCE_ID: ${{ vars.AWS_INSTANCE_ID }}
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          SHA: ${{ steps.commit.outputs.sha }}
         run: |
-          if [ -z "$HOOK" ]; then
-            echo "::warning::RENDER_DEPLOY_HOOK_EMBED is not set; scheduler-embed was not deployed"
-            exit 0
+          # The compose file and deploy script travel with the command, so the instance always
+          # runs this commit's version of both.
+          compose=$(base64 -w0 infra/aws/docker-compose.yml)
+          script=$(base64 -w0 infra/aws/deploy.sh)
+          jq -n --arg compose "$compose" --arg script "$script" \
+                --arg run "./deploy.sh ${REGISTRY} ${SHA} ${AWS_REGION}" '{commands: [
+            "set -eu",
+            "install -d -m 700 /opt/schedulr && cd /opt/schedulr",
+            "echo \($compose) | base64 -d > docker-compose.yml",
+            "echo \($script) | base64 -d > deploy.sh && chmod 700 deploy.sh",
+            $run
+          ], executionTimeout: ["900"]}' > params.json
+
+          command_id=$(aws ssm send-command --instance-ids "$INSTANCE_ID" \
+            --document-name AWS-RunShellScript --comment "deploy ${SHA}" \
+            --parameters file://params.json --query Command.CommandId --output text)
+
+          # Pulling images and the API's health check take a few minutes.
+          status=Pending
+          for attempt in $(seq 1 120); do
+            sleep 10
+            status=$(aws ssm get-command-invocation --command-id "$command_id" \
+              --instance-id "$INSTANCE_ID" --query Status --output text 2>/dev/null || echo Pending)
+            case "$status" in Pending|InProgress|Delayed) continue ;; *) break ;; esac
+          done
+          aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID" \
+            --query '[StandardOutputContent, StandardErrorContent]' --output text || true
+          if [ "$status" != Success ]; then
+            echo "::error::Deploy command ended with status ${status}"; exit 1
           fi
-          curl --fail --silent --show-error -X POST "${HOOK}&ref=${SHA}"
 
       - name: Wait for the new API version to be live
         env:
           URL: https://schedulr.piyushydv.com/api/v1/meta
-          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          SHA: ${{ steps.commit.outputs.sha }}
         run: |
-          # /meta reports RENDER_GIT_COMMIT. The old version keeps answering until the new one is
-          # healthy, so wait for this commit, not just any answer. A free build takes minutes.
-          for attempt in $(seq 1 90); do
+          # /meta reports GIT_COMMIT (the image tag). Check through the public URL, so DNS, Caddy
+          # and HTTPS are verified too.
+          for attempt in $(seq 1 30); do
             live=$(curl --silent --max-time 10 "$URL" | jq -r '.data.commit // empty' || true)
             if [ "$live" = "$SHA" ]; then
               echo "Commit ${SHA} is live after ${attempt} checks"; exit 0
             fi
             sleep 10
           done
-          echo "Commit ${SHA} did not go live; check the Render logs, roll back if needed"; exit 1
+          echo "Commit ${SHA} did not go live; check the instance (docs/deployment/production.md)"
+          exit 1

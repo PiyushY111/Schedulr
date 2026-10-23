@@ -1,0 +1,136 @@
+# Production stack on one EC2 instance (2026-10-23; replaces Render). Deployed to
+# /opt/schedulr by .github/workflows/deploy.yml through infra/aws/deploy.sh, which also writes
+# /opt/schedulr/.env: the secrets from SSM Parameter Store (/schedulr/production/*) plus
+# REGISTRY and IMAGE_TAG. Guide: docs/deployment/production.md
+#
+#   caddy    HTTPS for both sites, the web build, /api/* → api (infra/aws/Caddyfile)
+#   migrate  `prisma migrate deploy`, once per deploy; the apps start only if it succeeds
+#   api / worker / mailer   the same image, one process each
+#   redis    BullMQ queues, rate limits, caches; append-only file, so queued jobs survive restarts
+#
+# Postgres is Neon (AWS us-east-2, the same region as the instance).
+name: schedulr
+
+x-app: &app
+  image: ${REGISTRY}/schedulr-app:${IMAGE_TAG}
+  env_file: .env
+  restart: unless-stopped
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    redis:
+      condition: service_healthy
+  logging: &logging
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: '5'
+
+# Settings that are not secrets. `environment` wins over `.env`.
+x-app-env: &app-env
+  NODE_ENV: production
+  LOG_LEVEL: info
+  GIT_COMMIT: ${IMAGE_TAG}
+  REDIS_URL: redis://redis:6379
+  # --- URLs: everything public goes through the web origin (Caddy's /api proxy).
+  WEB_PUBLIC_URL: https://schedulr.piyushydv.com
+  API_PUBLIC_URL: https://schedulr.piyushydv.com
+  CORS_ORIGINS: https://schedulr.piyushydv.com
+  # Phase 12: booking forms in embeds solve the bot check on the embed site.
+  EMBED_PUBLIC_URL: https://embed.schedulr.piyushydv.com
+  # Caddy is the one proxy in front of the API. If Cloudflare's proxy (orange cloud) is ever put
+  # in front of Caddy, make this 2.
+  TRUST_PROXY: '1'
+  SESSION_COOKIE_NAME: __Host-scheduler.sid
+  # --- accounts (multi-user): anyone can sign up; ADMIN_EMAILS (a secret) names the admin.
+  SIGNUP_MODE: open
+  # --- email: Resend's HTTPS API. Mail comes From "Schedulr <schedulr@piyushydv.com>".
+  MAIL_DELIVERY_MODE: resend
+  MAILER_INBOUND_ENABLED: 'false'
+  EMAIL_DEFAULT_DOMAIN: piyushydv.com
+  EMAIL_FROM_LOCAL_PART: schedulr
+  EMAIL_FROM_NAME: Schedulr
+  # --- Google: register both callbacks on the OAuth client (sign-in, calendar connection).
+  GOOGLE_REDIRECT_URI: https://schedulr.piyushydv.com/api/v1/auth/google/callback
+  GOOGLE_OAUTH_REDIRECT_URI: https://schedulr.piyushydv.com/api/v1/integrations/google/callback
+
+services:
+  caddy:
+    image: ${REGISTRY}/schedulr-web:${IMAGE_TAG}
+    restart: unless-stopped
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp' # HTTP/3
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    logging: *logging
+
+  migrate:
+    image: ${REGISTRY}/schedulr-app:${IMAGE_TAG}
+    working_dir: /repo/packages/db
+    command: ['node_modules/.bin/prisma', 'migrate', 'deploy']
+    env_file: .env
+    environment:
+      # Neon: migrations need the direct (unpooled) URL; the apps use the pooled one.
+      DATABASE_URL: ${MIGRATE_DATABASE_URL:-${DATABASE_URL}}
+    restart: 'no'
+    logging: *logging
+
+  api:
+    <<: *app
+    working_dir: /repo/apps/api
+    command: ['node', '--enable-source-maps', 'dist/server.js']
+    environment:
+      <<: *app-env
+      API_PORT: '3100'
+      NODE_OPTIONS: --max-old-space-size=384
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:3100/health']
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    # Open requests finish on SIGTERM (SHUTDOWN_TIMEOUT_MS).
+    stop_grace_period: 30s
+
+  worker:
+    <<: *app
+    working_dir: /repo/apps/worker
+    command: ['node', '--enable-source-maps', 'dist/main.js']
+    environment:
+      <<: *app-env
+      NODE_OPTIONS: --max-old-space-size=256
+    stop_grace_period: 30s
+
+  mailer:
+    <<: *app
+    working_dir: /repo/apps/mailer
+    command: ['node', '--enable-source-maps', 'dist/main.js']
+    environment:
+      <<: *app-env
+      NODE_OPTIONS: --max-old-space-size=128
+    stop_grace_period: 30s
+
+  redis:
+    image: redis:7.4-alpine
+    # BullMQ must never lose queued jobs to eviction.
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    logging: *logging
+
+volumes:
+  caddy_data:
+  caddy_config:
+  redis_data:

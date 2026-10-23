@@ -6,7 +6,7 @@
 | [Getting started](getting-started.md)               | Run it locally, project commands, tests                            |
 | [Architecture](architecture/overview.md)            | Apps and packages, request and job flow, data model, guarantees    |
 | [Security](security.md)                             | Accounts, sessions, tenancy, tokens, abuse protection              |
-| [Deploying to production](deployment/production.md) | Render, database, email, storage, Google, DNS, backups             |
+| [Deploying to production](deployment/production.md) | AWS, database, email, storage, Google, DNS, backups                |
 | [Launch checklist](deployment/launch-checklist.md)  | What to verify before and after going live                         |
 | [Runbooks](runbooks/)                               | Day-to-day operations and incident steps                           |
 | [Architecture decision records](adr/README.md)      | Why the big technical choices were made                            |

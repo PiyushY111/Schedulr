@@ -125,7 +125,7 @@ export function apiRoutes(deps: AppDeps, services: AppServices): Router {
   router.use(ANONYMOUS_PREFIXES, rateLimit(limits.globalIp, ipKey));
 
   // Public
-  mount(router, '/', metaRoutes(deps.env.NODE_ENV, deps.env.RENDER_GIT_COMMIT ?? null));
+  mount(router, '/', metaRoutes(deps.env.NODE_ENV, deps.env.GIT_COMMIT ?? null));
   const { csrf, views } = services;
   const auth = authRoutes({
     csrf,

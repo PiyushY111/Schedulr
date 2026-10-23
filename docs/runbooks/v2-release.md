@@ -5,7 +5,7 @@ and the embed script with its own framable site. Tick the results in
 [v2-checklist.md](../launch/v2-checklist.md).
 
 The plan written for Phase 12 assumed a staging environment and feature flags. This setup has
-neither (Render free plan, see [production.md](../deployment/production.md)): there is no gradual
+neither (one instance, see [production.md](../deployment/production.md)): there is no gradual
 switch-on, so v2 is either deployed or rolled back. Test locally and in CI first.
 
 If v1 is not live yet, v2 ships as part of the first launch: do steps 1–3 and 7, then follow
@@ -56,9 +56,9 @@ Blueprint so `scheduler-embed` exists, add its DNS record and custom domain, and
 
 ## 5. Deploy
 
-Merge to `main`. `deploy.yml` waits for CI, triggers the deploy hooks and waits for
-`/api/v1/meta` to report the new commit. Migrations run at start (`infra/render/start.mjs`); a
-failing migration stops the start and Render keeps the previous version serving.
+Merge to `main`. `deploy.yml` waits for CI, deploys to the instance and waits for
+`/api/v1/meta` to report the new commit. Migrations run first (the compose `migrate` service); a
+failing migration stops the deploy and the previous containers keep serving.
 
 ## 6. Checks after the deploy (about 20 minutes)
 
@@ -88,7 +88,7 @@ Then by hand, with your own account:
    Google is connected).
 3. Put the snippet from Share & embed → Embed on a page of your own site (any https page). Book
    inline and through the popup; check that `Schedulr('on', 'booking.completed', …)` fires.
-4. Paste an event link into a social preview checker (on the Cloudflare Pages path only; Render
+4. Paste an event link into a social preview checker (on the Cloudflare Pages path only; Caddy
    shows the default site preview, see `docs/api/share.md`). Scan its QR code with a phone.
 
 ## 7. Load smoke (optional on the free plan)
@@ -108,7 +108,7 @@ latency and that nothing returns 5xx. The seat limit itself is proven by `pnpm t
 
 ## 8. Watch for 24 hours
 
-- Render logs: no `error` lines from `approvals`, `group` or `share`; worker heartbeat present.
+- Logs (`docker compose logs`, [production.md](../deployment/production.md#on-the-instance)): no `error` lines from `approvals`, `group` or `share`; worker heartbeat present.
 - Resend's log: approval and request emails delivered (each request sends two emails, so the
   100-a-day free tier runs out faster).
 - `SELECT count(*) FROM bookings WHERE status = 'PENDING' AND approval_expires_at < now();` stays
@@ -120,12 +120,13 @@ v2's migrations stay applied either way (PostgreSQL cannot drop enum values). v1
 the new columns and indexes, but its Prisma client **fails on rows that use the new enum values**:
 an event type of kind `GROUP`, or a booking or attendee that is `PENDING`, `DECLINED` or `EXPIRED`.
 
-- **Before anyone has made a group event or a request** (the first hours): Render dashboard →
-  **Rollback** `scheduler-api` and `scheduler-web` to the last v1 deploy. Check with
+- **Before anyone has made a group event or a request** (the first hours): run the Deploy
+  workflow with `ref` = the last v1 commit. Check with
   `SELECT count(*) FROM event_types WHERE kind = 'GROUP';` and
   `SELECT count(*) FROM bookings WHERE status IN ('PENDING', 'DECLINED', 'EXPIRED');` (both 0).
 - **After that:** fix forward instead. A rollback would break the owner's booking list and every
   page that reads those rows.
-- **Embeds only:** suspend `scheduler-embed` in Render. Host pages then show an empty frame and
+- **Embeds only:** point the `embed.schedulr` DNS record away (or answer it with a 404 in the
+  Caddyfile). Host pages then show an empty frame and
   nothing else breaks. Keep `/embed/v1/embed.js` on the main site once it has been published:
   other sites cache it.

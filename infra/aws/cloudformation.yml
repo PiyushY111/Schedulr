@@ -1,0 +1,258 @@
+# Schedulr production on AWS (2026-10-23; replaces Render). One stack, in us-east-2 (Ohio) next to
+# the Neon database:
+#
+#   Instance        one EC2 instance (Amazon Linux 2023, x86_64) with Docker + Compose; runs
+#                   infra/aws/docker-compose.yml from /opt/schedulr. No SSH: only 80/443 are open,
+#                   and shell access goes through SSM Session Manager.
+#   ElasticIp       the address the DNS A records point at; it survives instance replacement.
+#   App/WebRepository  ECR repositories for the two images (the last 15 of each are kept).
+#   DeployRole      assumed by GitHub Actions (OIDC, `production` environment only): pushes images,
+#                   runs infra/aws/deploy.sh on the instance through SSM Run Command.
+#
+# Secrets are SSM Parameter Store values under /schedulr/production/ (created by hand, not here,
+# so they never pass through CloudFormation). Guide: docs/deployment/production.md
+#
+#   aws cloudformation deploy --region us-east-2 --stack-name schedulr \
+#     --template-file infra/aws/cloudformation.yml --capabilities CAPABILITY_NAMED_IAM
+#
+# Note: CloudFormation looks up the latest Amazon Linux AMI on every stack update, and a newer AMI
+# replaces the instance (new disk: Caddy fetches certificates again, Redis starts empty and the
+# worker rebuilds reminders from Postgres). Update the stack when that is acceptable.
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Schedulr production (one EC2 instance, ECR, GitHub deploy role)
+
+Parameters:
+  InstanceType:
+    Type: String
+    Default: t3.small
+    AllowedValues: [t3.micro, t3.small, t3.medium]
+    Description: >-
+      t3.small (2 GB) fits the whole stack. t3.micro (1 GB) works with the swap file, but slowly.
+      x86_64 only: the deploy workflow builds amd64 images.
+  ImageId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+  VolumeSize:
+    Type: Number
+    Default: 30
+    MinValue: 20
+    Description: Root disk in GB (images, Redis, logs). 30 GB is the free-tier allowance.
+  GitHubRepository:
+    Type: String
+    Default: PiyushY111/Schedulr
+    Description: owner/name of the repository whose `production` environment may deploy.
+  CreateGitHubOidcProvider:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: >-
+      false if the account already has the token.actions.githubusercontent.com identity provider
+      (an account can have only one).
+
+Conditions:
+  CreateOidcProvider: !Equals [!Ref CreateGitHubOidcProvider, 'true']
+
+Resources:
+  AppRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: schedulr-app
+      EmptyOnDelete: true
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules":[{"rulePriority":1,"description":"Keep the last 15 images (rollbacks)",
+            "selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":15},
+            "action":{"type":"expire"}}]}
+
+  WebRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: schedulr-web
+      EmptyOnDelete: true
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules":[{"rulePriority":1,"description":"Keep the last 15 images (rollbacks)",
+            "selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":15},
+            "action":{"type":"expire"}}]}
+
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: schedulr-instance
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        # SSM agent: Run Command (deploys) and Session Manager (shell access without SSH).
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+        - arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly
+      Policies:
+        - PolicyName: read-production-secrets
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              # SecureStrings use the AWS-managed aws/ssm key, which allows decryption through
+              # SSM to anyone allowed to read the parameter.
+              - Effect: Allow
+                Action: ssm:GetParametersByPath
+                Resource:
+                  - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/schedulr/production
+                  - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/schedulr/production/*
+
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref InstanceRole]
+
+  SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Schedulr web traffic (HTTP for certificate checks and redirects, HTTPS)
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0 }
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }
+        - { IpProtocol: udp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIpv6: '::/0' }
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIpv6: '::/0' }
+        - { IpProtocol: udp, FromPort: 443, ToPort: 443, CidrIpv6: '::/0' }
+
+  LaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateData:
+        MetadataOptions:
+          # IMDSv2 only, one hop: the host (deploy.sh) gets the instance role's credentials;
+          # containers, one network hop further away, cannot.
+          HttpTokens: required
+          HttpPutResponseHopLimit: 1
+
+  Instance:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: !Ref InstanceType
+      ImageId: !Ref ImageId
+      IamInstanceProfile: !Ref InstanceProfile
+      SecurityGroupIds: [!GetAtt SecurityGroup.GroupId]
+      LaunchTemplate:
+        LaunchTemplateId: !Ref LaunchTemplate
+        Version: !GetAtt LaunchTemplate.LatestVersionNumber
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeType: gp3
+            VolumeSize: !Ref VolumeSize
+            Encrypted: true
+            DeleteOnTermination: true
+      Tags:
+        - { Key: Name, Value: schedulr }
+      # Runs once, at first boot. The stack itself goes on the instance with the first deploy.
+      UserData:
+        Fn::Base64: |
+          #!/bin/bash
+          set -euxo pipefail
+          dnf install -y docker
+          # Docker Compose v2 (Amazon Linux's docker package doesn't include it), checksum-pinned.
+          COMPOSE_VERSION=v2.40.0
+          COMPOSE_SHA256=bd5835ccbbf06a42dcb5294c65e34a4634b34447afb9ed6fc7adf18a000e0f99
+          mkdir -p /usr/local/lib/docker/cli-plugins
+          curl -fsSL -o /usr/local/lib/docker/cli-plugins/docker-compose \
+            "https://github.com/docker/compose/releases/download/${COMPOSE_VERSION}/docker-compose-linux-x86_64"
+          echo "${COMPOSE_SHA256}  /usr/local/lib/docker/cli-plugins/docker-compose" | sha256sum -c
+          chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+          systemctl enable --now docker
+          # 2 GB of swap: headroom for deploy-time overlap and memory spikes.
+          if [ ! -f /swapfile ]; then
+            fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile
+            echo '/swapfile none swap sw 0 0' >> /etc/fstab
+          fi
+          swapon -a
+          install -d -m 700 /opt/schedulr
+
+  ElasticIp:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      Tags:
+        - { Key: Name, Value: schedulr }
+
+  ElasticIpAssociation:
+    Type: AWS::EC2::EIPAssociation
+    Properties:
+      AllocationId: !GetAtt ElasticIp.AllocationId
+      InstanceId: !Ref Instance
+
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateOidcProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: schedulr-github-deploy
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - CreateOidcProvider
+                - !Ref GitHubOidcProvider
+                - !Sub arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                # Only jobs in the `production` environment (its protection rules apply).
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubRepository}:environment:production
+      Policies:
+        - PolicyName: push-images-and-deploy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: '*'
+              - Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:BatchGetImage
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:InitiateLayerUpload
+                  - ecr:UploadLayerPart
+                  - ecr:CompleteLayerUpload
+                  - ecr:PutImage
+                Resource: [!GetAtt AppRepository.Arn, !GetAtt WebRepository.Arn]
+              - Effect: Allow
+                Action: ssm:SendCommand
+                Resource:
+                  - !Sub arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Instance}
+                  - !Sub arn:aws:ssm:${AWS::Region}::document/AWS-RunShellScript
+              - Effect: Allow
+                Action: ssm:GetCommandInvocation
+                Resource: '*'
+
+Outputs:
+  PublicIp:
+    Description: Point the A records for schedulr and embed.schedulr at this address.
+    Value: !Ref ElasticIp
+  InstanceId:
+    Description: GitHub variable AWS_INSTANCE_ID.
+    Value: !Ref Instance
+  DeployRoleArn:
+    Description: GitHub variable AWS_DEPLOY_ROLE_ARN.
+    Value: !GetAtt DeployRole.Arn
+  AppRepositoryUri:
+    Value: !GetAtt AppRepository.RepositoryUri
+  WebRepositoryUri:
+    Value: !GetAtt WebRepository.RepositoryUri

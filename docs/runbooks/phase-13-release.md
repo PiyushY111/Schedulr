@@ -5,7 +5,7 @@ series and waitlists. The production release is part of v3 (Phase 15); this page
 and check sequence for it.
 
 The Phase 13 plan assumed a staging environment and feature flags (`co_hosts`, `round_robin`,
-`collective`, `routing_forms`, `recurring`, `waitlist`). This setup has neither (Render free plan,
+`collective`, `routing_forms`, `recurring`, `waitlist`). This setup has neither (one instance,
 see [v2-release.md](v2-release.md)), so Phase 13 is either deployed or rolled back. Each feature is
 off until an owner turns it on for an event (event kind, recurring, waitlist), invites a co-host
 or publishes a routing form, so a fresh deploy changes nothing for existing events.
@@ -37,7 +37,7 @@ Run the **Backup** workflow and restore it into a scratch Neon branch, as in
 
 ## 3. Migrations
 
-Fourteen migrations, applied in order at start by `infra/render/start.mjs`:
+Fourteen migrations, applied in order by the compose `migrate` service before the apps start:
 
 | Migration                                             | Notes                                                       |
 | ----------------------------------------------------- | ----------------------------------------------------------- |
@@ -87,7 +87,7 @@ Then by hand, with your own account and a second email address:
 
 ## 5. Watch for 24 hours
 
-- Render logs: no `error` lines from `routing`, `waitlist`, `round-robin` or `series`;
+- Logs (`docker compose logs`): no `error` lines from `routing`, `waitlist`, `round-robin` or `series`;
   `routing.target_unavailable` warnings mean a rule points at a turned-off event.
 - `SELECT count(*) FROM waitlist_entries WHERE status = 'OFFERED' AND offer_expires_at < now() - interval '10 minutes';`
   stays at 0 (the 5-minute sweep expires anything overdue).
@@ -98,7 +98,7 @@ The migrations stay applied (PostgreSQL cannot drop enum values). Earlier code i
 tables, but its Prisma client fails on rows that use the new enum values: a `CO_HOST` user, an
 event of kind `COLLECTIVE` or `ROUND_ROBIN`, or a `WAITLIST` hold.
 
-- **Before anyone used them:** Render → **Rollback** to the last deploy. Check first that
+- **Before anyone used them:** run the Deploy workflow with `ref` = the last good commit. Check first that
   `SELECT count(*) FROM users WHERE role = 'CO_HOST';` and
   `SELECT count(*) FROM event_types WHERE kind IN ('COLLECTIVE', 'ROUND_ROBIN');` are both 0.
 - **After that:** fix forward.
