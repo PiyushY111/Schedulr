@@ -83,3 +83,8 @@ and the Resend email API. Pushes to `main` deploy after CI passes. Step-by-step 
 
 Everything else is in [docs/](docs/README.md): product overview, architecture, security,
 deployment, runbooks and architecture decision records.
+
+## License
+
+[MIT](LICENSE). Third-party code included in this repo is listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
