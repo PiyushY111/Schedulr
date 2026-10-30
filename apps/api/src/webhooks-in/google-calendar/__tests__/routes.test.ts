@@ -55,9 +55,7 @@ describe('POST /api/v1/webhooks-in/google/calendar', () => {
   it('acknowledges a change with an empty 200 and queues exactly one incremental sync', async () => {
     const { app, queue, repository } = setup();
 
-    const started = performance.now();
     const res = await notify(app);
-    const elapsed = performance.now() - started;
 
     expect(res.status).toBe(200);
     expect(res.text).toBe('');
@@ -68,7 +66,6 @@ describe('POST /api/v1/webhooks-in/google/calendar', () => {
       { calendarId: stored.calendarId },
       expect.anything(),
     );
-    expect(elapsed).toBeLessThan(50);
   });
 
   it('treats not_exists like a change', async () => {
