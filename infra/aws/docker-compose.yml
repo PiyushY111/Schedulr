@@ -8,13 +8,19 @@
 #   api / worker / mailer   the same image, one process each
 #   redis    BullMQ queues, rate limits, caches; append-only file, so queued jobs survive restarts
 #
-# Postgres is Neon (AWS us-east-2, the same region as the instance).
+# Postgres is RDS in the same region and VPC (2026-11-28; replaces Neon). deploy.sh downloads the
+# RDS certificate bundle to /opt/schedulr/rds-ca.pem; the app containers trust it through
+# NODE_EXTRA_CA_CERTS, so DATABASE_URL can use sslmode=verify-full.
 name: schedulr
+
+x-rds-ca: &rds-ca ./rds-ca.pem:/etc/ssl/rds-ca.pem:ro
 
 x-app: &app
   image: ${REGISTRY}/schedulr-app:${IMAGE_TAG}
   env_file: .env
   restart: unless-stopped
+  volumes:
+    - *rds-ca
   depends_on:
     migrate:
       condition: service_completed_successfully
@@ -32,6 +38,7 @@ x-app-env: &app-env
   LOG_LEVEL: info
   GIT_COMMIT: ${IMAGE_TAG}
   REDIS_URL: redis://redis:6379
+  NODE_EXTRA_CA_CERTS: /etc/ssl/rds-ca.pem
   # --- URLs: everything public goes through the web origin (Caddy's /api proxy).
   WEB_PUBLIC_URL: https://schedulr.piyushydv.com
   API_PUBLIC_URL: https://schedulr.piyushydv.com
@@ -76,7 +83,8 @@ services:
     command: ['node_modules/.bin/prisma', 'migrate', 'deploy']
     env_file: .env
     environment:
-      # Neon: migrations need the direct (unpooled) URL; the apps use the pooled one.
+      # Prisma's migration engine accepts sslmode=require but not verify-full, so migrations use
+      # their own URL (same host and user as DATABASE_URL).
       DATABASE_URL: ${MIGRATE_DATABASE_URL:-${DATABASE_URL}}
     restart: 'no'
     logging: *logging

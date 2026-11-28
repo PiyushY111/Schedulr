@@ -1,6 +1,8 @@
-# Schedulr production on AWS (2026-10-23; replaces Render). One stack, in us-east-2 (Ohio) next to
-# the Neon database:
+# Schedulr production on AWS (2026-10-23; replaces Render). One stack, in us-east-2 (Ohio):
 #
+#   Database        RDS PostgreSQL (2026-11-28; replaces Neon), private: only the instance's
+#                   security group can connect. Backed up once every two weeks by
+#                   .github/workflows/backup.yml (RDS daily backups off: DbBackupRetentionDays).
 #   Instance        one EC2 instance (Amazon Linux 2023, x86_64) with Docker + Compose; runs
 #                   infra/aws/docker-compose.yml from /opt/schedulr. No SSH: only 80/443 are open,
 #                   and shell access goes through SSM Session Manager.
@@ -44,6 +46,30 @@ Parameters:
       The repository as GitHub's OIDC token names it: `owner@ownerId/name@repoId` (the repository
       uses immutable subjects; `gh api repos/OWNER/NAME/actions/oidc/customization/sub` shows the
       prefix). Its `production` environment may deploy.
+  DbInstanceClass:
+    Type: String
+    Default: db.t4g.micro
+    AllowedValues: [db.t4g.micro, db.t4g.small]
+    Description: db.t4g.micro (1 GB) is the smallest class and is enough for this app.
+  DbEngineVersion:
+    Type: String
+    Default: '18'
+    Description: >-
+      Postgres major version. Keep it equal to the database the data comes from (Neon ran 18),
+      and to the Backup workflow's PG_MAJOR variable.
+  DbStorage:
+    Type: Number
+    Default: 20
+    MinValue: 20
+    Description: Database disk in GB (gp3). 20 GB is the minimum and the free-tier allowance.
+  DbBackupRetentionDays:
+    Type: Number
+    Default: 0
+    MinValue: 0
+    MaxValue: 35
+    Description: >-
+      Days of RDS automatic daily backups (point-in-time restore). 0 turns them off: the owner
+      chose a backup once every two weeks only (the Backup workflow). 1-35 turns them back on.
   CreateGitHubOidcProvider:
     Type: String
     Default: 'true'
@@ -105,9 +131,13 @@ Resources:
               # SSM to anyone allowed to read the parameter.
               - Effect: Allow
                 Action: ssm:GetParametersByPath
+                # /schedulr/backup/* is read only by infra/aws/backup.sh on the host, so the
+                # backup passphrase and bucket key never reach the app containers' .env.
                 Resource:
                   - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/schedulr/production
                   - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/schedulr/production/*
+                  - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/schedulr/backup
+                  - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/schedulr/backup/*
 
   InstanceProfile:
     Type: AWS::IAM::InstanceProfile
@@ -125,6 +155,48 @@ Resources:
         - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIpv6: '::/0' }
         - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIpv6: '::/0' }
         - { IpProtocol: udp, FromPort: 443, ToPort: 443, CidrIpv6: '::/0' }
+
+  # Postgres is reachable only from the instance's security group: no public address, no other
+  # inbound rule. Both groups are in the account's default VPC, like the instance.
+  DatabaseSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Schedulr Postgres (from the app instance only)
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId: !GetAtt SecurityGroup.GroupId
+
+  Database:
+    Type: AWS::RDS::DBInstance
+    # Deleting the stack or replacing the database leaves a final snapshot behind.
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      DBInstanceIdentifier: schedulr
+      Engine: postgres
+      EngineVersion: !Ref DbEngineVersion
+      AutoMinorVersionUpgrade: true
+      DBInstanceClass: !Ref DbInstanceClass
+      AllocatedStorage: !Ref DbStorage
+      StorageType: gp3
+      StorageEncrypted: true
+      DBName: schedulr
+      MasterUsername: schedulr
+      # RDS generates the password and keeps it in Secrets Manager (output DatabaseSecretArn), so
+      # it never passes through CloudFormation. Copy it into the DATABASE_URL parameter by hand.
+      ManageMasterUserPassword: true
+      PubliclyAccessible: false
+      VPCSecurityGroups: [!GetAtt DatabaseSecurityGroup.GroupId]
+      MultiAZ: false
+      BackupRetentionPeriod: !Ref DbBackupRetentionDays
+      # Sunday 08:00-09:00 UTC (13:30-14:30 IST): minor version patches.
+      PreferredMaintenanceWindow: sun:08:00-sun:09:00
+      DeletionProtection: true
+      CopyTagsToSnapshot: true
+      Tags:
+        - { Key: Name, Value: schedulr }
 
   LaunchTemplate:
     Type: AWS::EC2::LaunchTemplate
@@ -255,6 +327,12 @@ Outputs:
   DeployRoleArn:
     Description: GitHub variable AWS_DEPLOY_ROLE_ARN.
     Value: !GetAtt DeployRole.Arn
+  DatabaseEndpoint:
+    Description: Host for DATABASE_URL (reachable from the instance only).
+    Value: !GetAtt Database.Endpoint.Address
+  DatabaseSecretArn:
+    Description: Secrets Manager secret with the database user's generated password.
+    Value: !GetAtt Database.MasterUserSecret.SecretArn
   AppRepositoryUri:
     Value: !GetAtt AppRepository.RepositoryUri
   WebRepositoryUri:

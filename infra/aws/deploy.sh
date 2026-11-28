@@ -36,6 +36,19 @@ for p in sorted(params, key=lambda p: p["Name"]):
 printf "REGISTRY=%s\nIMAGE_TAG=%s\n" "$REGISTRY" "$TAG" >> .env.next
 mv .env.next .env
 
+# The RDS certificate authorities. node-postgres checks the database's certificate (sslmode
+# verify-full), and RDS certificates are not signed by a CA Node trusts out of the box. Refreshed
+# on every deploy; an existing copy is kept if AWS can't be reached.
+RDS_CA_URL=https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
+if curl -fsSL --max-time 30 -o rds-ca.pem.next "$RDS_CA_URL" \
+  && grep -q 'BEGIN CERTIFICATE' rds-ca.pem.next; then
+  chmod 644 rds-ca.pem.next && mv rds-ca.pem.next rds-ca.pem
+else
+  rm -f rds-ca.pem.next
+  test -s rds-ca.pem || { echo "could not download ${RDS_CA_URL}" >&2; exit 1; }
+  echo "kept the existing rds-ca.pem (download failed)" >&2
+fi
+
 aws ecr get-login-password --region "$REGION" \
   | docker login --username AWS --password-stdin "$REGISTRY"
 
