@@ -3,10 +3,10 @@
 Schedulr stores files in an S3-compatible bucket: Backblaze B2, Cloudflare R2 or AWS S3. Both
 buckets stay **private**; nothing in them is public.
 
-| What       | Bucket        | Written by                  | Read by                                    |
-| ---------- | ------------- | --------------------------- | ------------------------------------------ |
-| Avatars    | media bucket  | the API                     | the API (`GET /api/v1/public/avatars/...`) |
-| DB backups | backup bucket | the nightly Backup workflow | you, when restoring                        |
+| What       | Bucket        | Written by                      | Read by                                    |
+| ---------- | ------------- | ------------------------------- | ------------------------------------------ |
+| Avatars    | media bucket  | the API                         | the API (`GET /api/v1/public/avatars/...`) |
+| DB backups | backup bucket | the Backup workflow (1st, 15th) | you, when restoring                        |
 
 ## How avatars work
 
@@ -31,7 +31,7 @@ lost when it restarts. Production refuses to start without them.
 2. On each bucket choose **Lifecycle Settings**:
    - `schedulr-media`: **Keep only the last version of the file**. B2 keeps deleted files as
      hidden versions otherwise.
-   - `schedulr-backups`: a custom rule with prefix `db/`, _days from uploading to hiding_ `30`,
+   - `schedulr-backups`: a custom rule with prefix `db/`, _days from uploading to hiding_ `60`,
      _days from hiding to deleting_ `1`.
 3. The bucket page shows the **Endpoint**, for example `s3.us-west-004.backblazeb2.com`. The
    region is the part after `s3.`.
@@ -46,13 +46,14 @@ lost when it restarts. Production refuses to start without them.
 | `STORAGE_ACCESS_KEY_ID`     | the key's `keyID`                            |
 | `STORAGE_SECRET_ACCESS_KEY` | the key's `applicationKey` (shown only once) |
 
-The `BACKUP_STORAGE_*` GitHub secrets take the same shape, with the backup bucket and its key.
+The backup settings (`/schedulr/backup/STORAGE_*` in Parameter Store) take the same shape, with the
+backup bucket and its key.
 
 ## Cloudflare R2 setup
 
 1. **R2 → Create bucket**: `schedulr-media` and `schedulr-backups`. Leave public access off.
 2. On `schedulr-backups` → **Settings → Object lifecycle rules**: delete objects with prefix `db/`
-   after 30 days.
+   after 60 days (four twice-monthly backups).
 3. **R2 → Manage API tokens → Create API token**: **Object Read & Write**, limited to the one
    bucket. Create one token per bucket.
 

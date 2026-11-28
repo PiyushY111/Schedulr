@@ -75,7 +75,7 @@ Apps depend on packages, never on each other; the boundaries are enforced in CI.
 ## Deployment
 
 Production runs on one AWS EC2 instance ([`infra/aws/`](infra/aws/)): Docker Compose runs Caddy
-(HTTPS, the web app and embed site), the API, worker and mailer, and Redis, with Neon PostgreSQL
+(HTTPS, the web app and embed site), the API, worker and mailer, and Redis, with Amazon RDS PostgreSQL
 and the Resend email API. Pushes to `main` deploy after CI passes. Step-by-step guide:
 [docs/deployment/production.md](docs/deployment/production.md).
 

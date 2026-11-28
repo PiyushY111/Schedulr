@@ -313,8 +313,7 @@ export function PrivacyRoute() {
           only for that:
         </p>
         <List>
-          <li>Render: hosting of the website and servers</li>
-          <li>Neon: the database</li>
+          <li>Amazon Web Services: hosting of the website, servers and database</li>
           <li>Resend: sending email</li>
           <li>Backblaze or Cloudflare: storing profile photos and encrypted backups</li>
           <li>Cloudflare: the Turnstile bot check</li>
